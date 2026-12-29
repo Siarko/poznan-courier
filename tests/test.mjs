@@ -1,6 +1,5 @@
-import {createRequire} from 'module';const require=createRequire(import.meta.url);
-const {chromium}=require('playwright');import fs from 'fs';
-const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']}).catch(()=>chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']}));
+import {launch} from './browser.mjs';import fs from 'fs';
+const b=await launch();
 const p=await b.newPage({viewport:{width:960,height:540}});
 p.on('console',m=>['error','warning'].includes(m.type())&&console.log('LOG',m.text().slice(0,400)));p.on('pageerror',e=>console.log('ERR',e.message,e.stack?.slice(0,300)));
 await p.route('**/*',r=>{const u=r.request().url();if(u.includes('three.module'))return r.fulfill({contentType:'text/javascript',body:fs.readFileSync('node_modules/three/build/three.module.min.js')});if(u.startsWith('http://x.test')){const n=new URL(u).pathname.slice(1)||'index.html';return r.fulfill({contentType:n.endsWith('.js')?'text/javascript':n.endsWith('.json')?'application/json':'text/html',body:n=='index.html'?fs.readFileSync('../game/'+n,'utf8').replace('Math.floor(z/GS)))||NONE','Math.floor(z/GS)))||(window.TD||NONE)'):fs.readFileSync('../game/'+n)})}return r.abort()});

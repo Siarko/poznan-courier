@@ -1,5 +1,6 @@
 import { onRamp } from './garages.js';
 import * as THREE from 'three';
+import { Batch, M4, CYL } from './batch.js';
 import { voxGeo, voxelize, meshVox, voxMaterial, shadowInstanced } from './voxel.js';
 import { FULL, withBand, buildKit, kitDepthMaterial } from './lod.js';
 import { createFlow, readStreets, readRoutes, turnRound } from './flow.js';
@@ -8,10 +9,12 @@ import { FLEET, KINDS, paletteOf, pickKind, buildVehicle } from './fleet.js';
 const SHADOWS = 290, SWITCH = [120, 132], MARGIN = 25; // world units from the camera; the margin covers its distance from the car
 const { min, max, abs, atan2, PI, floor, random, sign } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, rr = (a, b) => a + random() * (b - a), hypot = (a, b, c = 0) => Math.sqrt(a * a + b * b + c * c); // Math.hypot is slow and allocates
 
-export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
+/* driver: position of the player, whom vehicles give way to. They appear around it, unless update() gets another point */
+export function createTraffic({ scene, driver, smashFx, base = new URL('./', import.meta.url).href }) {
   const NC = 230, RAD = 560, CS = 200, group = new THREE.Group(); scene.add(group); group.visible = false; const NT = { value: 0 }, clock = { value: 0 }, ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   /* paint tints only white voxels; lights and windows keep their own colour and glow at night */
   const makeMat = () => { const mat = voxMaterial({ roughness: .6 }), f = mat.onBeforeCompile, L = h => { const c = new THREE.Color(h); return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`; }; mat.onBeforeCompile = s => { f(s); s.uniforms.nt = NT; s.vertexShader = 'varying vec3 vRw;\n' + s.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\nvRw=color;if(min(color.r,min(color.g,color.b))<.95)vColor.xyz=color;'); s.fragmentShader = 'varying vec3 vRw;uniform float nt;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `if(distance(vRw,${L('#fff6d8')})<.02)totalEmissiveRadiance+=vec3(1.,.9,.65)*(.25+nt*3.2);else if(distance(vRw,${L('#c5221a')})<.02)totalEmissiveRadiance+=vec3(1.,.06,.03)*(.15+nt*1.8);else if(distance(vRw,${L('#ffb52e')})<.02)totalEmissiveRadiance+=vec3(1.,.5,.06)*(.3+nt*1.4);else if(distance(vRw,${L('#2b3a46')})<.0012)totalEmissiveRadiance+=vec3(1.,.78,.45)*smoothstep(.5,1.,nt)*.8;`); }; mat.customProgramCacheKey = () => 'traffic'; return mat; }, levels = kit => [withBand(makeMat(), [-2, -1, ...SWITCH], kit), withBand(makeMat(), [...SWITCH, ...FULL.slice(2)], kit)], painted = levels(true), plain = levels(false);
+  const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
   let frame = 0, turns = 0, E = null, flow = null, net = null, posts = [], tracks = [], hour = 12, routes = [], K = 1, time = 0; const cars = [], pt = [], boxes = [], pool = [];
   const B = (b, x, y, z, w, h, l, c) => b.box(x, y, z, w, h, l, c), wheels = (b, zs, x, r = .4) => { for (const z of zs) for (const s of [-1, 1]) b.geom(CYL, M4(s * x, r, z, 0, 0, PI / 2, r, .28, r), '#17181a'); };
   const coach = (L, body, stripe, roof, o = {}) => { const b = new Batch(), w = o.w || 2.5, h = o.h || 3; B(b, 0, .35, 0, w, h * .36, L, body); B(b, 0, .35 + h * .36, 0, w - .08, h * .36, L - .1, '#2b3a46'); for (let z = -L / 2 + 1.1; z < L / 2 - .5; z += 1.6) for (const s of [-1, 1]) B(b, s * (w / 2 - .06), .35 + h * .36, z, .12, h * .36, .22, body); B(b, 0, .35 + h * .72, 0, w, h * .16, L, roof); B(b, 0, .35 + h * .3, 0, w + .06, .18, L + .04, stripe); if (o.panto) { B(b, 0, .35 + h * .88, 0, 1.5, .3, L * .5, '#8a9094'); } if (o.front) { for (const s of [-1, 1]) B(b, s * w * .34, .6, L / 2, .34, .22, .1, '#fff6d8'); B(b, 0, h * .86, L / 2, 1.5, .28, .08, '#ffb52e'); } if (o.rear) for (const s of [-1, 1]) B(b, s * w * .36, .8, -L / 2, .3, .26, .1, '#c5221a'); wheels(b, o.wh || [-L * .3, L * .3], w / 2 - .08, o.r || .45); return b; };
@@ -28,7 +31,7 @@ export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
     kinds.forEach((k, i) => { const f = FLEET[k], o = FLEET[f.far]; Object.assign(MOD[k], { m, part: [i, farKinds.indexOf(f.far || k)], stretch: o && V(f.width / o.width, f.height / o.height, f.length / o.length) }); });
   }
 
-  const load = Promise.all(['traffic', 'flow', 'signals'].map(f => fetch(base + `poznan/${f}.json`).then(r => r.json()))).then(([D, daily, signals]) => {
+  const load = Promise.all(['traffic', 'flow', 'signals'].map(f => fetch(base + `data/${f}.json`).then(r => r.json()))).then(([D, daily, signals]) => {
     E = readStreets(D); if (signals.streets != E.length) signals = null; // made from another map
     flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS }); for (const q of E) if (onRamp(q.p)) flow.live[q.i * 2] = flow.live[q.i * 2 + 1] = 0; flow.setHour(hour); net = createJunctions(E, flow, signals); posts = signals?.posts || []; for (const k in signals?.tracks) tracks[k] = signals.tracks[k];
     for (const [at, q] of readRoutes(D).entries()) { q.cross = signals?.routes[at] || []; q.tracks = signals?.routeTracks[at]; q.on = []; if (signals?.flip.includes(at)) turnRound(q); routes.push(q); const gap = q.k == 'p' ? 5200 : q.k == 't' ? 2500 : 2300, n = max(1, Math.round(q.L / gap)); for (let i = 0; i < n; i++) pt.push({ r: q, k: q.k, s: (i + random() * .6) / n * q.L, v: 0, vm: q.k == 'p' ? rr(19, 26) : q.k == 't' ? rr(9.5, 12) : rr(10, 13), stop: rr(100, 500), hold: 0, id: pt.length, ty: q.k == 'p' ? ['pf', 'pm', 'pm', 'pr'] : q.k == 't' ? ['tf', 'tm', 'tm', 'tr'] : ['bus'], dead: 0, hp: [], ix: 0, claims: [], next: 0, ask: 0, wait: 0, len: 0 }); q.on.push(...pt.slice(-n)); }
@@ -195,8 +198,8 @@ export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
     c.s += c.v * dt; if (c.claims.length) release(c, c.dead); if (c.s > q.L) { c.s = 0; c.v = 0; c.next = 0; release(c, true); } at(q, c.s, 1, 0, c); { const was = c.near; c.near = hypot(PT.x - px, PT.z - pz) < 1100; if (c.near && !was) for (const o of close) if (o.near && o.O && o != c && (o.k == 'p') == (c.k == 'p') && abs(o.O[0].y - PT.y) < 4 && hypot(o.O[0].x - PT.x, o.O[0].z - PT.z) < 75) { c.near = false; if (!close.includes(c)) c.s += 80; break; } if (c.near && !was) close.push(c); } if (!c.near) { c.O = c.M = null; if (c.claims.length) release(c, true); return; }
     c.O ||= c.ty.map(() => ({})); c.M ||= c.ty.map(() => new THREE.Matrix4()); let s = c.s; for (let i = 0; i < tr; i++) { const m = MOD[c.ty[i]], h = m.L * .34; c.us ||= []; const u = c.us[i] ||= {}; at(q, s - m.L / 2 + h, 1, 0, u); F.x = PT.x; F.y = PT.y; F.z = PT.z; at(q, s - m.L / 2 - h, 1, 0, u); const y = c.k == 'p' ? .28 : .05; c.M[i].copy(pose(c.O[i], F.x, F.y + y, F.z, PT.x, PT.y + y, PT.z)); s -= m.L + (c.k == 'p' ? .7 : .35); if (s < 0 || c.gone?.[i]) { c.O[i].x = c.O[i].x + (c.gone?.[i] ? 0 : 0); if (c.gone?.[i]) continue; } draw(m, c.O[i], px, py, pz); if (abs(c.O[i].x - px) < 44 && abs(c.O[i].z - pz) < 44) box(c.O[i], m, c, i); }
   }
-  function update(dt, eye = st.p) {
-    if (!E || !group.visible) return; time += dt; frame++; clock.value = time % CYCLE; const px = eye.x / K, pz = eye.z / K, py = eye.y / K; player.copy(st.p).divideScalar(K); boxes.length = 0;
+  function update(dt, eye = driver) {
+    if (!E || !group.visible) return; time += dt; frame++; clock.value = time % CYCLE; const px = eye.x / K, pz = eye.z / K, py = eye.y / K; player.copy(driver).divideScalar(K); boxes.length = 0;
     for (let i = cars.length - 1; i >= 0; i--) if (cars[i].gone || hypot(cars[i].x - px, cars[i].z - pz) > RAD + 60) { release(cars[i], true); cars.splice(i, 1); }
     flow.around(px, pz); const first = api.fresh, want = flow.target(); api.fresh = false; for (let i = 0; i < (first ? 1600 : 7) && cars.length < want; i++) spawn(px, pz, first);
     if (cars.length > want * 1.15 + 3) { const c = cars[random() * cars.length | 0]; if (hypot(c.x - px, c.z - pz) > 300) c.gone = 1; }

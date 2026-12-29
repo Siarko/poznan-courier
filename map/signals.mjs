@@ -1,6 +1,6 @@
 // Stop lines, signal posts, and where bus and tram routes cross junctions, from the finished tiles and traffic.json. Run it last.
 // usage: node signals.mjs DIR   (writes DIR/signals.json; it only fits the traffic.json it was made from)
-import fs from 'fs'; import { createFlow, readStreets, readRoutes, turnRound } from '../game/flow.js'; import { createJunctions, lanes } from '../game/junctions.js';
+import fs from 'fs'; import { createFlow, readStreets, readRoutes, turnRound } from '../game/city/flow.js'; import { createJunctions, lanes } from '../game/city/junctions.js';
 const T = 500, R = 9000, dir = process.argv[2], read = f => JSON.parse(fs.readFileSync(dir + '/' + f)), { min, max, abs, hypot, floor, round } = Math;
 const D = read('traffic.json'), E = readStreets(D), lines = readRoutes(D), flow = createFlow(E, read('flow.json'), { reach: 500, limit: 200 }), net = createJunctions(E, flow);
 

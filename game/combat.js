@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { voxelize, meshVox, cloneVox, carve, voxMaterial, voxGeo, createDebris } from './voxel.js';
+import { voxelize, meshVox, cloneVox, carve, voxMaterial, voxGeo, createDebris } from './city/voxel.js';
 import { storage } from './storage.js';
 import { createRack } from './rack.js';
 

@@ -17,7 +17,7 @@ Odpowiadamy po polsku.
 - Hotfix powstaje z `main`. Claude może go scalić sam, ale dopiero gdy M to potwierdzi. Potem hotfix trafia też do bieżącego release.
 
 ## Artefakt
-Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693ea-d0f7-4736-844c-2f219c77a5e5`). Pliki w artefakcie to zawartość `game/` bez `package.json`.
+Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693ea-d0f7-4736-844c-2f219c77a5e5`). Pliki w artefakcie to zawartość `game/` bez `package.json`, razem z katalogiem `city/`.
 
 ## Założenia gry
 - Model lotu jak w GTA San Andreas z kodem na latające auta: auto umie stać w powietrzu, samo się poziomuje, ma odczuwalny środek masy. Q/E to odchylenie. Wyjątek od San Andreas (życzenie M): S w locie hamuje do ok. 62 km/h, a po puszczeniu auto trzyma prędkość i leci poziomo, dopóki nie dostanie W albo turbo. Kto nie używa S, leci dokładnie jak wcześniej.
@@ -30,12 +30,34 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 ## Układ współrzędnych
 - Metry od Starego Rynku (52.4083, 16.9340): x na wschód, z na południe. Wysokość względem 52 m n.p.m., woda Warty ma 0.
 - Świat gry = metry × K (SK, domyślnie 1,3).
-- Kwadraty 500 m, promień danych 9000 m, 81 plików `poznan/rI_J.json` po 4×4 kwadraty, `traffic.json` z siecią ulic, `signals.json` z liniami zatrzymania, sygnalizatorami i przejazdami przez tory oraz `flow.json` z natężeniem ruchu na nich (dziesiątki aut na dobę, dwie liczby na odcinek: zgodnie z jego kierunkiem i przeciwnie).
+- Kwadraty 500 m, promień danych 9000 m, 81 plików `city/data/rI_J.json` po 4×4 kwadraty, `traffic.json` z siecią ulic, `signals.json` z liniami zatrzymania, sygnalizatorami i przejazdami przez tory oraz `flow.json` z natężeniem ruchu na nich (dziesiątki aut na dobę, dwie liczby na odcinek: zgodnie z jego kierunkiem i przeciwnie).
 
-## Pliki gry
+## Podział na mapę i grę
+`game/city/` to mapa Poznania do użycia w innych projektach, reszta `game/` to gra. Decyzja M z 2026-12-29: mapa ma w przyszłości trafić do własnego repozytorium razem z `map/` i narzędziami do edycji.
+- Mapa nie importuje niczego spoza `game/city/` (sprawdza to `node city.mjs`). Gra korzysta z mapy przez `createMap` w `map.js` i dostaje od niej zdarzenia (`effects`): punkty, napisy i dźwięki należą do gry.
+- Ruch uliczny i garaże podziemne to warstwy: `traffic: false` i `garages: false` je wyłączają. Bez garaży ulica nad nimi jest cała.
+- Światło, niebo i pory dnia (`sky.js`) oraz woda (`water.js`) są osobno, bo projekt może mieć własne.
+- `game/city/index.html` to demo samej mapy: https://siarko.github.io/poznan-courier/preview/city/. Tam sprawdzaj zmiany mapy, które nie dotyczą gry.
+
+### Pliki gry (`game/`)
 | Plik | Rola |
 |---|---|
-| `index.html` | silnik, model jazdy i lotu, sterowanie, interfejs |
+| `index.html` | silnik, model jazdy i lotu, sterowanie, interfejs, wyspa |
+| `combat.js` | wrogowie, pociski, tryby |
+| `rack.js` | szuflady z rakietami po bokach auta i model rakiety gracza |
+| `courier.js` | zlecenia, garaże, nawigacja (`PL` = garaże, `JOBS` = zlecenia) |
+| `profiler.js` | profiler (klawisz B): czas procesora i karty, przycięcia z przyczyną. Doczytywany przy włączeniu, podmienia mierzone funkcje i oddaje je po wyłączeniu |
+| `storage.js` | zapisy gry, osobne dla podglądu release |
+
+### Pliki mapy (`game/city/`)
+| Plik | Rola |
+|---|---|
+| `map.js` | wejście: `createMap` łączy miasto, ruch i garaże |
+| `index.html` | demo: wolna kamera, pory dnia, warstwy, siatka, wybuch pod X |
+| `sky.js`, `water.js` | słońce, niebo, odbicia i pory dnia (`TIMES`); woda |
+| `batch.js` | składanie brył z trójkątów (`Batch`, `M4`, `CYL`) |
+| `solids.js` | czy punkt leży w bryle zwróconej przez `city.near` |
+| `data/` | dane miasta z `map/` |
 | `city.js` | doczytywanie kwadratów, kolizje, niszczenie, drobne obiekty |
 | `tile.js` | geometria i tekstura jednego kwadratu, działa w `city-worker.js` |
 | `terrain-mesh.js` | siatka terenu: rzadka na płaskim, gęsta przy nierównościach i lejach; cztery poziomy (`TOLERANCE`), progi odległości w `TERRAIN_LOD` w `city.js` |
@@ -45,21 +67,16 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `junctions.js` | skrzyżowania: które węzły sieci tworzą jedno, tory przejazdu i ich kolizje, fazy świateł, pierwszeństwo, pasy ruchu |
 | `signals.js` | lampy sygnalizatorów: jedno wywołanie rysowania, kolor liczy karta graficzna |
 | `fleet.js` | rodzaje pojazdów w ruchu: tabela `FLEET` (udziały według klasy ulicy, wymiary, odporność) i ich modele |
-| `combat.js` | wrogowie, pociski, tryby |
-| `rack.js` | szuflady z rakietami po bokach auta i model rakiety gracza |
-| `courier.js` | zlecenia, garaże, nawigacja (`PL` = garaże, `JOBS` = zlecenia) |
 | `garages.js` | garaże podziemne: plan (`plan()` i funkcja na każdy garaż w `GARAGES`), wysokość podłogi, wycięcie rampy z danych mapy; bez three.js, bo używa go też `city-worker.js` |
 | `garage-view.js` | bryły i kolizje garażu, światło jarzeniówek, brama, zarys na radarze |
 | `clouds.js`, `voxel.js` | chmury; kostkowanie siatek i odłamki |
 | `wireframe.js` | podgląd siatki trójkątów (klawisz G) |
 | `freecam.js` | wolna kamera (klawisz K): auto i pościg stoją, a miasto, ruch i cienie idą za kamerą. Położenie to `x,wysokość,z,kierunek,pochylenie` w metrach mapy i stopniach (kierunek 0 = północ, 90 = wschód); link `…/#poznan=położenie` otwiera grę w tym miejscu |
-| `profiler.js` | profiler (klawisz B): czas procesora i karty, przycięcia z przyczyną. Doczytywany przy włączeniu, podmienia mierzone funkcje i oddaje je po wyłączeniu |
 | `landmarks.js` | silnik modeli (`Vol`), paleta, pierwsze zabytki |
 | `landmarks2.js`, `landmarks3.js` | dalsze modele, w `landmarks3.js` chlebak, Posnania, Bałtyk, Altum, Arena |
 | `landmark-view.js` | pokazywanie, kolizje i walenie się modeli |
 | `bridges.js`, `bridge-data.js` | mosty z własnym modelem; dane generuje `map/bridge_data.py` |
 | `details.js` | 32 rodzaje drobiazgów |
-| `storage.js` | zapisy gry, osobne dla podglądu release |
 
 ### Klucze w danych kwadratu
 `b` budynki, `r` drogi, `l` zieleń i place, `w` woda, `t` drzewa, `k` pasy na przęsłach (10. pole = leży na płycie), `m` płyty mostów, `q` filary, `h` teren, `f` płoty, `p` ławki, kosze i słupy, `z` detale `[rodzaj, x, z, kąt]`, `d` wysokości rzeczy stojących na mostach, `o` latarnie, `s` sygnalizacja (gra bierze sygnalizatory z `signals.json`, stąd tylko odległość linii zatrzymania), `u` przystanki, `c` auta, `x` przejścia, `e` linie energetyczne, `n` nazwy, `rt` tory na ziemi `[klasa, początek x, z, y, koniec x, z, y]` (decymetry, wysokość w centymetrach): leżą na własnym gładkim profilu, bo siatka terenu co 5 m tylko go przybliża.
@@ -122,12 +139,12 @@ Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, 
 1. `pip install -r map/requirements.txt`, potem w `map/`: `gcc -O3 -shared -fPIC burn.c -o burn.so -lm`.
 2. Do `map/` wrzuć `poznan.osm.pbf` (wycinek BBBike, ok. 43 MB, nie trzymamy go w repo).
 3. `python3 prep.py` (ok. 2,5 min) tworzy `out/`. Woła `traffic.py` i `details.py`.
-4. `python3 bridge_data.py` odświeża `game/bridge-data.js`.
+4. `python3 bridge_data.py` odświeża `game/city/bridge-data.js`.
 5. `node flow.mjs out --streets` (ok. 45 s) tworzy `out/flow.json` i porównuje go z pomiarami. `flow.json` musi pochodzić z tego samego przebiegu co `traffic.json`.
 6. W `tests/`: `node clean.mjs ../map/out` usuwa drobiazgi stojące w modelach.
 7. W `map/`: `node junctions.mjs out` porządkuje skrzyżowania i mosty: linie, barierki, płoty, sygnalizację i słupy na jezdni, wjazdy. Uruchamiaj raz, na świeżych danych.
 8. W `map/`: `node signals.mjs out` (ok. 10 s) tworzy `out/signals.json`.
-9. Skopiuj `map/out` do `game/poznan`.
+9. Skopiuj `map/out` do `game/city/data`.
 
 Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań drzewa mogą stanąć w modelu. Sprawdza to `pr.mjs`, a wyjątki są w `NOTREE`.
 
@@ -151,6 +168,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
 - `spot`: zrzuty dowolnych miejsc z pliku `F=widoki.json`, `{nazwa: [x, y, z, cel x, y, z]}`
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
-- bez przeglądarki: `node jn.mjs ../game/poznan` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node lights.mjs [minuty] [miejsce]` skrzyżowania: pojazdy wjeżdżające w siebie, przejazdy na czerwonym, przepustowość, czekanie i czas procesora (`WHERE=5` = najgorsze miejsca, `PAIRS=1` = opis par, `SEED=1` = powtarzalny przebieg; zatory widać dopiero po ok. 10 minutach ruchu na Kaponierze), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node smooth.mjs ../game/poznan [-v]` równość dróg i torów: odstępstwo nawierzchni od profilu, zmiana nachylenia na 8 m, spadki (`-v` = 30 najgorszych miejsc; przy tunelach bywają fałszywe trafienia), `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
+- `node city.mjs` (ok. 1 min): mapa bez gry: granica importów, demo z warstwami i bez, zrzuty `output/city_*.jpg`
+- bez przeglądarki: `node jn.mjs ../game/city/data` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node lights.mjs [minuty] [miejsce]` skrzyżowania: pojazdy wjeżdżające w siebie, przejazdy na czerwonym, przepustowość, czekanie i czas procesora (`WHERE=5` = najgorsze miejsca, `PAIRS=1` = opis par, `SEED=1` = powtarzalny przebieg; zatory widać dopiero po ok. 10 minutach ruchu na Kaponierze), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node smooth.mjs ../game/city/data [-v]` równość dróg i torów: odstępstwo nawierzchni od profilu, zmiana nachylenia na 8 m, spadki (`-v` = 30 najgorszych miejsc; przy tunelach bywają fałszywe trafienia), `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/city/data/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/city/data/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 
 Po większej zmianie: `fin`, `reg` i zrzuty miejsc, których dotyczyła.

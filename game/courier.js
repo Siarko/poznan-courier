@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { voxGeo, voxMaterial } from './voxel.js';
+import { voxGeo, voxMaterial } from './city/voxel.js';
 import { storage } from './storage.js';
-import { GARAGES, toMap, rampY } from './garages.js';
+import { GARAGES, toMap, rampY } from './city/garages.js';
 const { hypot, atan2, sin, cos, min, max, abs, floor, random, PI, sqrt, sign } = Math;
 const rr = (a, b) => a + random() * (b - a), clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => { a = (a + PI) % (2 * PI); return a < 0 ? a + PI : a - PI; };
 

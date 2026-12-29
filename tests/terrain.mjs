@@ -1,7 +1,7 @@
 import fs from 'fs';
-import { terrain, sampler, GN } from '../game/tile.js';
-import { terrainLevels, TOLERANCE } from '../game/terrain-mesh.js';
-const dir = process.argv[2] || '../game/poznan/', S = GN + 1, L = TOLERANCE.length, sum = Array(L).fill(0), top = Array(L).fill(0), gap = Array(L).fill(0), crack = Array(L).fill(0), mid = Array(L).fill(0), borders = new Map(); let n = 0, ms = 0, slow = 0, bad = 0;
+import { terrain, sampler, GN } from '../game/city/tile.js';
+import { terrainLevels, TOLERANCE } from '../game/city/terrain-mesh.js';
+const dir = process.argv[2] || '../game/city/data/', S = GN + 1, L = TOLERANCE.length, sum = Array(L).fill(0), top = Array(L).fill(0), gap = Array(L).fill(0), crack = Array(L).fill(0), mid = Array(L).fill(0), borders = new Map(); let n = 0, ms = 0, slow = 0, bad = 0;
 const fail = (...a) => { if (bad++ < 10) console.log('BAD', ...a); };
 const areaAndError = (t, idx, h, count) => {
   const at = sampler(h); let area = 0, err = 0, half = 0; for (let e = 0; e < count; e += 3) {

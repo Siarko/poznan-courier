@@ -3,7 +3,7 @@
 import fs from 'node:fs'; import { loadTraffic, PLACES, TIMES } from './traffic-lib.mjs';
 const { T, st } = await loadTraffic(), { E } = T.net();
 const deg = new Map(); for (const e of E) for (const n of [e.a, e.b]) deg.set(n, (deg.get(n) || 0) + 1);
-const daily = JSON.parse(fs.readFileSync(new URL('../game/poznan/flow.json', import.meta.url)));
+const daily = JSON.parse(fs.readFileSync(new URL('../game/city/data/flow.json', import.meta.url)));
 const min = +process.argv[2] || 2, dt = 1 / 30;
 for (const [name, [x, z]] of Object.entries(PLACES)) if (!process.argv[3] || process.argv[3] == name) for (const [tn, t] of TIMES) {
   T.setTime(t); T.reset(); st.p.set(x, 500, z); const last = new WeakMap(); let uturn = 0, dead = 0, seen = 0, stop = [0, 0, 0, 0], all = [0, 0, 0, 0], over = 0, quiet = 0, jam = 0, slides = 0, spins = 0, moved = 0, worst = 0, sharpest = 0, was = new WeakMap(), ms = 0, frames = 0;

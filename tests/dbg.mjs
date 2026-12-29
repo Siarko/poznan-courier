@@ -1,4 +1,4 @@
-import {pre} from './pre.mjs';import {tools} from './lib2.mjs';import {SITES} from '../game/landmarks.js';
+import {pre} from './pre.mjs';import {tools} from './lib2.mjs';import {SITES} from '../game/city/landmarks.js';
 export default async(q)=>{const{p,shot}=q;await pre(p);const L=await tools(q);await p.evaluate("game.setTime(1);game.combat.begin('free');run(.2,{})");
 await p.evaluate("window.WW=(l,u,v)=>{const[c,q]=l.s.a;return[(l.s.x+u*c-v*q)*1.3,(l.s.z+u*q+v*c)*1.3]}");
 for(const[k,u0,v0,u1,v1,V,T]of [['rocha',-125,3.6,120,3.6,18,8],['rocha',-60,-1.5,60,-1.5,15,6],['dworcowy1',-110,5.3,100,5.3,18,8],['teatralny',-34,-1.6,20,-1.6,12,3],['berd1',-104,0,90,0,13,14]]){const x=SITES[k].x,z=SITES[k].z;await L.fill(x*1.3,z*1.3,700);for(let i=0;i<500;i++){if(await p.evaluate(`(()=>{for(let i=0;i<30;i++)game.city.update(${x*1.3},${z*1.3},0,0,true);return !!game.city.lm.L.${k}?.ready})()`))break;await p.waitForTimeout(20)}
