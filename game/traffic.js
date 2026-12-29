@@ -39,11 +39,18 @@ export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
   const lane = (e, d, l) => e.one ? (e.w > 6 ? (l ? 1 : -1) * e.w / 4 : 0) : e.w > 9 ? (l ? e.w / 2 - 1.9 : 1.8) : e.w / 4;
   function spawn(px, pz, first) {
     const o = flow.spot(); if (!o || o.q.L < 14) return; const e = o.q, d = o.d, s = clamp(o.s, 4, e.L - 4), ln = random() < .5; at(e, s, d, lane(e, d, ln), {}); const D = hypot(PT.x - px, PT.z - pz); if (D > RAD || !first && D < 260) return; const m = pickKind(e.c), { paint, pace, extra } = MOD[m]; for (const c of cars) if (c.e == e && c.d == d && abs(c.s - s) < 13 + MOD[c.m].extra + extra) return;
-    cars.push({ e, d, s, v: 6, m, ln, col: paint[random() * paint.length | 0], vm: [24, 16, 14, 9.5][e.c] * pace * rr(.85, 1.15), u: {}, u2: {}, nx: null, nn: null, ended: false, wait: 0, w: 0, x: PT.x, y: PT.y, z: PT.z, a: 0 });
+    cars.push({ e, d, s, v: 6, m, ln, col: paint[random() * paint.length | 0], vm: [24, 16, 14, 9.5][e.c] * pace * rr(.85, 1.15), u: {}, u2: {}, nx: null, nn: null, ended: false, wait: 0, bend: 0, ax: null, w: 0, x: PT.x, y: PT.y, z: PT.z, a: 0 });
   }
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), EU = new THREE.Euler(0, 0, 0, 'YXZ'), P0 = V(), S1 = V(1, 1, 1), F = {}, G = {};
   const pose = (o, fx, fy, fz, bx, by, bz) => { o.x = (fx + bx) / 2; o.y = (fy + by) / 2; o.z = (fz + bz) / 2; const L = hypot(fx - bx, fz - bz) || 1e-3; o.a = atan2(fx - bx, fz - bz); o.p = -atan2(fy - by, L); return M.compose(P0.set(o.x, o.y + .03, o.z), Q.setFromEuler(EU.set(o.p, o.a, 0)), S1); };
-  const axle = (c, s, R) => { if (s > c.e.L && c.nx) at(c.nx[0], s - c.e.L, c.nx[1], lane(c.nx[0], c.nx[1], c.ln), c.u2); else if (s < 0 && c.pv) at(c.pv[0], c.pv[0].L + s, c.pv[1], lane(c.pv[0], c.pv[1], c.ln), seek()); else at(c.e, s, c.d, lane(c.e, c.d, c.ln), c.u); R.x = PT.x; R.y = PT.y; R.z = PT.z; return R; };
+  const axle = (c, s, R) => { const over = s - c.e.L; if (over > 0 && c.nn && over > c.nx[0].L) at(c.nn[0], over - c.nx[0].L, c.nn[1], lane(c.nn[0], c.nn[1], c.ln), seek()); else if (over > 0 && c.nx) at(c.nx[0], over, c.nx[1], lane(c.nx[0], c.nx[1], c.ln), c.u2); else if (s < 0 && c.pv) at(c.pv[0], c.pv[0].L + s, c.pv[1], lane(c.pv[0], c.pv[1], c.ln), seek()); else at(c.e, s, c.d, lane(c.e, c.d, c.ln), c.u); R.x = PT.x; R.y = PT.y; R.z = PT.z; return R; };
+  /* The path has corners and steps sideways between streets, so the front axle only chases a point ahead of it, and the rear axle is towed. */
+  function steer(c, h, dt) {
+    const look = 3.5 + c.v * .2, A = c.ax; axle(c, c.s - h, G); if (!A) { axle(c, c.s + h, F); c.ax = [F.x, F.y, F.z, G.x, G.y, G.z]; return; }
+    if (c.v < .01) return; axle(c, c.s + h + look, F); const k = min(1, c.v * dt / look); A[0] += (F.x - A[0]) * k; A[1] += (F.y - A[1]) * k; A[2] += (F.z - A[2]) * k;
+    const x = A[0] - A[3], z = A[2] - A[5], l = 2 * h / (hypot(x, z) || 1), aim = hypot(F.x - A[0], F.z - A[2]) || 1; A[3] = A[0] - x * l; A[4] = G.y; A[5] = A[2] - z * l;
+    c.bend = 1 - ((F.x - A[0]) * x + (F.z - A[2]) * z) * l / (2 * h * aim);
+  }
   const lists = new Map();
   const newBox = () => { const b = { b: {}, ref: null, i: 0, m: null, v: [0, 0], hit: v => hit(b, v) }; return b; };
   const box = (o, m, ref, i) => { const b = pool[boxes.length] ||= newBox(), q = b.b; q.x = o.x * K; q.z = o.z * K; q.y0 = (o.y - .3) * K; q.y1 = (o.y + m.h) * K; q.hx = m.w * K; q.hz = m.L / 2 * K; q.c = Math.cos(o.a); q.s = Math.sin(o.a); b.ref = ref; b.i = i; b.m = m; boxes.push(b); };
@@ -75,11 +82,12 @@ export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
   function driveCar(c, dt, px, py, pz) {
     follow(c); const L = c.e.L, l = lists.get(flow.id(c.e, c.d)), left = L - c.s; let gap = 99, go = c.vm; for (const o of l) if (o != c && o.s > c.s && sameLane(c.e, o, c)) { gap = min(gap, o.s - c.s - MOD[o.m].extra); break; }
     if (left < 45 && c.nx) { gap = min(gap, left + tail(c, c.nx[0], c.nx[1])); if (c.nn && left + c.nx[0].L < 30) gap = min(gap, left + c.nx[0].L + tail(c, c.nn[0], c.nn[1])); at(c.nx[0], 0, c.nx[1], 0, seek()); const tx = PT.dx, tz = PT.dz; at(c.e, L, c.d, 0, seek()); const tn = PT.dx * tx + PT.dz * tz; if (tn < .75) go = min(go, 5.5 + max(0, left - 5) * .35); if (left > 5 && !(c.inside && L < 35) && flow.red(c.e, c.d, time)) gap = min(gap, left - 2); else if (left < 16 && left > 4 && c.wait < 4 && mustYield(c)) { gap = min(gap, left + 1.5); c.wait += dt; } }
+    if (c.bend > .06) go = min(go, max(4.5, 9 - c.bend * 12));
     const fx = Math.sin(c.a), fz = Math.cos(c.a), ox = px - c.x, oz = pz - c.z, ah = ox * fx + oz * fz; if (ah > 0 && ah < 16 && abs(ox * fz - oz * fx) < 2.4 && py - c.y < 3.4 && py > c.y - 2) gap = min(gap, ah);
     for (const q of slow) { const ex = q.x - c.x, ez = q.z - c.z; if (ex * ex + ez * ez > 500) continue; const h = ex * fx + ez * fz; if (h > 2 && h < 19 && abs(ex * fz - ez * fx) < 4.4 && abs(q.y - c.y) < 3) gap = min(gap, h - 3); }
     if ((c.w -= dt) > 0) gap = 0; go = min(go, max(0, (gap - 6.5 - MOD[c.m].extra) * .9)); c.v += clamp(go - c.v, -11 * dt, 3.2 * dt); c.s += c.v * dt; if (c.v < .2) c.idle = (c.idle || 0) + dt; else c.idle = 0; if (c.idle > 30 && hypot(ox, oz) > 90) c.gone = 1;
     if (c.s > L) { if (!c.nx) { c.gone = 1; return; } c.pv = [c.e, c.d]; c.inside = flow.lit(c.e, c.d); c.s -= L; [c.e, c.d] = c.nx; c.nx = c.nn; c.nn = null; c.wait = 0; c.u = c.u2; c.u2 = {}; c.vm = [24, 16, 14, 9.5][c.e.c] * MOD[c.m].pace * rr(.85, 1.15); follow(c); }
-    const m = MOD[c.m], h = m.L * .32; axle(c, c.s + h, F); axle(c, c.s - h, G); const A = c.ax ||= []; A[0] = F.x; A[1] = F.y; A[2] = F.z; A[3] = G.x; A[4] = G.y; A[5] = G.z; pose(c, F.x, F.y, F.z, G.x, G.y, G.z); drawCar(m, c, px, py, pz); if (abs(c.x - px) < 34 && abs(c.z - pz) < 34) box(c, m, c, 0);
+    const m = MOD[c.m], h = m.L * .32; steer(c, h, dt); const A = c.ax; pose(c, A[0], A[1], A[2], A[3], A[4], A[5]); drawCar(m, c, px, py, pz); if (abs(c.x - px) < 34 && abs(c.z - pz) < 34) box(c, m, c, 0);
   }
   function driveTransit(c, dt, px, py, pz) {
     const q = c.r, tr = c.ty.length, m0 = MOD[c.ty[0]]; if (c.dead && time - c.dead > 25) { if (!c.near) { c.dead = 0; c.gone = null; c.hp = []; c.hold = 0; c.s = random() * q.L; } }

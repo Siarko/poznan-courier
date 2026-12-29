@@ -72,6 +72,7 @@ three.js przelicza ustawienia materiału przy każdej zmianie rodzaju obiektu lu
 ### Ruch uliczny
 - Rozkład dobowy (`HOURS`) jest zmierzony: kordon centralny Poznania, 8 maja 2019. Natężenie na poszczególnych ulicach jest oszacowane przez `map/flow.mjs`: podróże między budynkami i wlotami na mapę, najszybszą trasą z omijaniem korków. Sprawdzają je pomiary na mostach i ulicach centrum (`COUNTS`), model myli się na nich zwykle do dwóch razy, a na kilku ulicach (Święty Marcin, Strzelecka) dużo bardziej.
 - Gra nie ma zegara. Pora dnia w `TIMES` ma godzinę `hr`: złota godzina 16 (szczyt), południe 12, noc 23.
+- Auto nie jedzie wprost po linii ulicy (ma ona załamania i uskoki): przednia oś goni punkt przed sobą, tylna jest ciągnięta (`steer`). Bliżej niż `look` metrów przed zakrętem auto już skręca, a przy dużym skręcie (`bend`) zwalnia.
 - `SHOWN` to liczba aut w grze na jedno prawdziwe. Limit aut (`NC`) jest osiągany tylko w szczycie w centrum.
 
 ### Nowy pojazd
@@ -104,6 +105,6 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `prof`: profiler znajduje podłożone przycięcia i sprząta po sobie (`FLY=20` = dodatkowo 20 s lotu)
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
-- bez przeglądarki: `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
+- bez przeglądarki: `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 
 Po większej zmianie: `fin`, `reg` i zrzuty miejsc, których dotyczyła.
