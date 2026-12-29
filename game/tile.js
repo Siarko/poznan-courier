@@ -161,12 +161,18 @@ export function buildTile(D, HM, hi = false) {
           else { beam(x0, y0, z0, x1, y1, z1, w, bot, tp, FC[t], t == 3 ? 6 : 5); if (t == 1 || t == 5) beam(x0, y0, z0, x1, y1, z1, w + .07, tp, tp + .12, side, 5); }
           const lo_ = Math.min(y0, y1) + bot, hi_ = Math.max(y0, y1) + tp; sol.push({ x: mx + ox, z: mz + oz, y0: lo_, y1: hi_, hx: Math.max(.12, w), hz: L / n / 2, s: ux, c: uz, fi: fr.length / 2, brk: [5, 13, 18, 3, 12, 30, 20][t], col: t == 0 ? POST : FC[t] }); fr.push(st, ni - st); } } }
   }
-  const out = { pos: pos.slice(0, nv * 3), nor: nor.slice(0, nv * 4), uv: uv.slice(0, nv * 2), cl: cl.slice(0, nv * 4), idx: idx.slice(0, ni), top, low: ymin, sol, rng };
+  /* index ranges for detail levels: buildings (same order as rng), then runs of up to 40 m, then fences (same order as fr) */
+  const parts = Array.from(rng), restEnd = fr.length ? fr[0] : ni; let run = bi < 0 ? 0 : rng[bi * 2] + rng[bi * 2 + 1];
+  for (let i = run; i < restEnd; i += 3) { const a = idx[run] * 3, b = idx[i] * 3; if (Math.hypot(pos[a] - pos[b], pos[a + 2] - pos[b + 2]) > 40) { parts.push(run, i - run); run = i; } } if (run < restEnd) parts.push(run, restEnd - run);
+  const fenceAt = parts.length / 2; for (const q of fr) parts.push(q);
+  const items = new Float32Array(parts.length * 2); for (let q = 0; q < parts.length; q += 2) { const lo = [1e9, 1e9, 1e9], hi_ = [-1e9, -1e9, -1e9], s = parts[q], n = parts[q + 1]; if (!n) continue; for (let i = s; i < s + n; i++) for (let k = 0; k < 3; k++) { const w = pos[idx[i] * 3 + k]; if (w < lo[k]) lo[k] = w; if (w > hi_[k]) hi_[k] = w; } items.set([(lo[0] + hi_[0]) / 2, (lo[1] + hi_[1]) / 2, (lo[2] + hi_[2]) / 2, Math.hypot(hi_[0] - lo[0], hi_[1] - lo[1], hi_[2] - lo[2]) / 2], q * 2); }
+  const out = { items, ranges: Int32Array.from(parts), fenceAt, pos: pos.slice(0, nv * 3), nor: nor.slice(0, nv * 4), uv: uv.slice(0, nv * 2), cl: cl.slice(0, nv * 4), idx: idx.slice(0, ni), top, low: ymin, sol, rng };
   const F = (a, n, d) => { const o = new Float32Array((a || []).length * n); (a || []).forEach((r, i) => { for (let k = 0; k < n; k++) o[i * n + k] = r[k] / d[k]; }); return o; };
   const DK = new Map(); for (let i = 0; i < (D.d || []).length; i += 3) DK.set(D.d[i] + ',' + D.d[i + 1], D.d[i + 2] / 100);
   const Y = (a, n) => { const m = a.length / n, o = new Float32Array(m * 4); for (let i = 0; i < m; i++) { const x = a[i * n], z = a[i * n + 1]; o.set([x, z, a[i * n + 2], DK.size ? DK.get(Math.round(x * 10) + ',' + Math.round(z * 10)) ?? hAt(x, z) : hAt(x, z)], i * 4); } return o; }; // x, z, angle, height
+  out.c = Y(F(D.c, 3, [10, 10, 100]), 3);
   if (hi) {
-    out.fr = Int32Array.from(fr); out.o = Y(F(D.o, 3, [10, 10, 100]), 3); out.s = Y(F(D.s, 3, [10, 10, 100]), 3); out.u = Y(F((D.u || []).map(q => [q[0], q[1], q[2] + 157]), 3, [10, 10, 100]), 3); out.c = Y(F(D.c, 3, [10, 10, 100]), 3); out.p = [0, 1, 2, 3].map(k => Y(F((D.p || []).filter(q => q[0] == k).map(q => q.slice(1, 4)), 3, [10, 10, 100]), 3));
+    out.fr = Int32Array.from(fr); out.o = Y(F(D.o, 3, [10, 10, 100]), 3); out.s = Y(F(D.s, 3, [10, 10, 100]), 3); out.u = Y(F((D.u || []).map(q => [q[0], q[1], q[2] + 157]), 3, [10, 10, 100]), 3); out.p = [0, 1, 2, 3].map(k => Y(F((D.p || []).filter(q => q[0] == k).map(q => q.slice(1, 4)), 3, [10, 10, 100]), 3));
     { const zb = []; for (const q of D.z || []) (zb[q[0]] ||= []).push(q.slice(1, 4)); out.z = []; zb.forEach((a, k) => { out.z.push([k, Y(F(a, 3, [10, 10, 100]), 3)]); }); }
     for (let i = 0; i < out.c.length; i += 4) { const [x, z, a, y] = out.c.subarray(i, i + 4); sol.push({ x: x + ox, z: z + oz, y0: y, y1: y + 1.45, hx: .92, hz: 2.15, s: Math.sin(a), c: Math.cos(a), ci: i / 4, brk: 7 }); } return out;
   }
