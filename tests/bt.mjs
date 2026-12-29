@@ -1,0 +1,2 @@
+import {SITES,build} from '../game/landmarks.js';
+const w=process.argv[2]?.split(',')||Object.keys(SITES);for(const k of w){const t=performance.now(),b=build(k);let tr=0;tr=b.big.idx.length/3;let c1=0;for(const v of b.cells)if(v)c1++;console.log(k,'S',b.S,'N',b.N.join('x'),(b.cells.length/1e6).toFixed(1)+'M filled',(c1/1e6).toFixed(1),'tri',tr,'chunks',b.rg.length,'colors',b.pal.length,Math.round(performance.now()-t)+'ms')}

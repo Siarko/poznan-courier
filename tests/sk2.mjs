@@ -1,0 +1,7 @@
+import fs from 'fs';import {SITES,keep} from '../game/landmarks.js';
+const dir=process.argv[2],T=500,R=9000,L=[];
+for(const f of fs.readdirSync(dir).filter(f=>/^r\d.*json$/.test(f)))for(const D of JSON.parse(fs.readFileSync(dir+f)))for(const b of D.b){const r=b[9],P=[];for(let i=0;i<r.length;i+=2)P.push([r[i]/10+D.i*T-R,r[i+1]/10+D.j*T-R]);const xs=P.map(p=>p[0]),zs=P.map(p=>p[1]);L.push({P,x0:Math.min(...xs),x1:Math.max(...xs),z0:Math.min(...zs),z1:Math.max(...zs),h:b[0]/10,mn:b[5],k:keep(b,D.i*T-R,D.j*T-R)})}
+const ins=(P,x,z)=>{let c=0;for(let i=0,j=P.length-1;i<P.length;j=i++){const[a,b]=P[i],[e,f]=P[j];if((b>z)!=(f>z)&&x<(e-a)*(z-b)/(f-b)+a)c=!c}return c};
+for(const k in SITES){const s=SITES[k],V=s.f(),[c,q]=s.a;const full=(x,z)=>{x-=s.x;z-=s.z;const i=Math.floor((x*c+z*q)/V.S)-V.lo[0],j=Math.floor((z*c-x*q)/V.S)-V.lo[2];if(i<0||j<0||i>=V.N[0]||j>=V.N[2])return 0;for(let y=0;y<V.N[1];y++)if((y+V.lo[1])*V.S>.8&&V.cells[(j*V.N[1]+y)*V.N[0]+i])return 1;return 0};
+for(const l of L){if(l.x1<s.x-s.r*1.3||l.x0>s.x+s.r*1.3||l.z1<s.z-s.r*1.3||l.z0>s.z+s.r*1.3)continue;let n=0,m=0;for(let x=l.x0+.5;x<l.x1;x+=1)for(let z=l.z0+.5;z<l.z1;z+=1)if(ins(l.P,x,z)){n++;m+=full(x,z)}
+const X=((l.x0+l.x1)/2).toFixed(1),Z=((l.z0+l.z1)/2).toFixed(1);if(l.k&&m>12)console.log(k,'OVERLAPS',X,Z,'m2',n,'shared',m,'h',l.h,'min',l.mn);if(!l.k&&n&&m/n<.35&&n>40)console.log(k,'SKIPPED BUT OUTSIDE THE MODEL',X,Z,'m2',n,'shared',m,'h',l.h)}}
