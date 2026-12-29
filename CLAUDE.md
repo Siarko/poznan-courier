@@ -60,6 +60,11 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 ### Klucze w danych kwadratu
 `b` budynki, `r` drogi, `l` zieleń i place, `w` woda, `t` drzewa, `k` pasy na przęsłach (10. pole = leży na płycie), `m` płyty mostów, `q` filary, `h` teren, `f` płoty, `p` ławki, kosze i słupy, `z` detale `[rodzaj, x, z, kąt]`, `d` wysokości rzeczy stojących na mostach, `o` latarnie, `s` sygnalizacja, `u` przystanki, `c` auta, `x` przejścia, `e` linie energetyczne, `n` nazwy.
 
+Te trzy dopisuje `map/junctions.mjs`:
+- `y`: linie na jezdni `[rodzaj, x, z, …]`; 0 środek drogi, 1 między pasami, 2 podwójna ciągła. Urywają się na skrzyżowaniach i przy zebrach.
+- 11. i 12. pole `k`: krawędzie przęsła `[strona, rodzaj, od, do, …]` (1 krawężnik, 2 murek z barierką, brak wpisu = nic) i linie na przęśle `[faza, rodzaj, przesunięcie, od, do, …]`, w decymetrach.
+- `me`: barierki płyt z `m`, w tej samej kolejności: `[strona, od, do, …]` w tysięcznych długości.
+
 ### Poziomy szczegółów
 - Najwięcej kosztuje procesor, czyli liczba wywołań rysowania i obiektów w scenie, a nie trójkąty. Nowy drobiazg dopisuj do `PROPS`, nie twórz dla niego osobnej siatki w kwadracie.
 - Sąsiednie poziomy przenikają się wzorem punktów według odległości od kamery. Cień rzuca tylko to, co leży w zasięgu mapy cienia.
@@ -89,7 +94,8 @@ Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, 
 4. `python3 bridge_data.py` odświeża `game/bridge-data.js`.
 5. `node flow.mjs out --streets` (ok. 45 s) tworzy `out/flow.json` i porównuje go z pomiarami. `flow.json` musi pochodzić z tego samego przebiegu co `traffic.json`.
 6. W `tests/`: `node clean.mjs ../map/out` usuwa drobiazgi stojące w modelach.
-7. Skopiuj `map/out` do `game/poznan`.
+7. W `map/`: `node junctions.mjs out` porządkuje skrzyżowania i mosty: linie, barierki, płoty, sygnalizację i słupy na jezdni, wjazdy. Uruchamiaj raz, na świeżych danych.
+8. Skopiuj `map/out` do `game/poznan`.
 
 Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań drzewa mogą stanąć w modelu. Sprawdza to `pr.mjs`, a wyjątki są w `NOTREE`.
 
@@ -106,7 +112,8 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `free`: wolna kamera: sterowanie, zatrzymana gra, doczytywanie wokół kamery, link do miejsca i powrót, zrzuty `output/free_*.jpg` (`PART=play|link` = jedna część)
 - `prof`: profiler znajduje podłożone przycięcia i sprząta po sobie (`FLY=20` = dodatkowo 20 s lotu)
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
+- `spot`: zrzuty dowolnych miejsc z pliku `F=widoki.json`, `{nazwa: [x, y, z, cel x, y, z]}`
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
-- bez przeglądarki: `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
+- bez przeglądarki: `node jn.mjs ../game/poznan` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 
 Po większej zmianie: `fin`, `reg` i zrzuty miejsc, których dotyczyła.
