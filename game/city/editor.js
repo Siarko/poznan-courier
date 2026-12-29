@@ -4,7 +4,7 @@ import { createHighlight } from './highlight.js';
 import { hits, polyIn } from './solids.js';
 import { parse, loadTextures, voxelize } from './bbmodel.js';
 import { SITES, isBridge } from './landmarks.js';
-import { gone, fencePlace, CELL, WALLS, THINGS, DEEPEST, SIDE, models, masks, tileKey, siteOf, packMask, unpackMask, encodeEdits } from './edits.js';
+import { gone, fencePlace, CELL, WALLS, THINGS, DEEPEST, SIDE, models, masks, objects, tileKey, siteOf, packMask, unpackMask, encodeEdits, decodeEdits } from './edits.js';
 
 const $ = id => document.getElementById(id), canvas = $('c'), R = 9000, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), { floor, ceil, min, max, hypot, cos, sin, PI, round } = Math;
 let noteTimer = 0; const note = (text, stay = false) => { $('note').textContent = text; clearTimeout(noteTimer); if (!stay) noteTimer = setTimeout(() => { $('note').textContent = ''; }, 6000); };
@@ -106,7 +106,7 @@ $('undo').onclick = stepBack; $('demo').onclick = async e => { e.preventDefault(
 $('save').onclick = async () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(await encodeEdits(models, masks))], { type: 'application/json' })); a.download = 'edits.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); };
 /* a page loaded anew is the simplest way to show another set of changes */
 const reopen = () => { clearTimeout(saveTimer); history.replaceState(null, '', '#' + free.place()); location.reload(); };
-$('open').onclick = () => ask('.json', async text => { try { const file = JSON.parse(text); if (file.version !== 1) throw 0; if ((models.size || masks.size) && !confirm('Plik zastąpi zmiany, które masz teraz w edytorze.')) return; await draft.write({ file, sources: [] }); reopen(); } catch { note('To nie jest plik ze zmianami mapy.', true); } });
+$('open').onclick = () => ask('.json', async text => { try { const file = JSON.parse(text); await decodeEdits(file); if ((models.size || masks.size || gone.sites.size || gone.fences.size || objects.size) && !confirm('Plik zastąpi zmiany, które masz teraz w edytorze.')) return; await draft.write({ file, sources: [] }); reopen(); } catch { note('To nie jest plik ze zmianami mapy.', true); } });
 $('reset').onclick = async () => { if (!confirm('Wrócić do opublikowanej mapy? Twoje niezapisane do pliku zmiany znikną.')) return; await draft.clear(); reopen(); };
 
 /* ---- pointer ---- */

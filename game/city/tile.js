@@ -3,7 +3,8 @@
 import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
-import { applyCuts, gone, fenceId } from './edits.js';
+import { applyCuts, gone, fenceId, objectsAt } from './edits.js';
+import { readBase, compileTile } from './world.js';
 import { terrainLevels, levelIndex } from './terrain-mesh.js';
 export const T = 500, R = 9000, NT = 36, REG = 4;   // tile edge, data radius, ground level, tile count, tiles per file
 const hex = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), pal = a => a.map(hex);
@@ -275,11 +276,17 @@ export async function tileData(base, i, j) {
   if (!p) { p = fetch(`${base}data/r${k}.json`).then(r => { if (!r.ok) throw new Error('missing file ' + k); return r.json(); }).then(l => new Map(l.map(t => [t.i + ',' + t.j, t]))); p.catch(() => cache.delete(k)); } else cache.delete(k);
   cache.set(k, p); while (cache.size > 34) cache.delete(cache.keys().next().value); const D = (await p).get(i + ',' + j); return D ? furnish(D) : null;
 }
+/* rows of a tile with the edits of its objects; only edited tiles need the base */
+const bases = new Map(), baseOf = (base, key) => { let p = bases.get(key); if (!p) { bases.set(key, p = fetch(`${base}data/base/${key}.json`).then(r => { if (!r.ok) throw new Error('missing base ' + key); return r.json(); }).then(readBase)); p.catch(() => bases.delete(key)); if (bases.size > 12) bases.delete(bases.keys().next().value); } return p; };
+async function edited(base, D) {
+  const key = D.i + '_' + D.j, l = objectsAt.get(key); if (!l) return D; const files = new Map(); for (const k of new Set([key, ...l.map(e => e.home).filter(Boolean)])) files.set(k, await baseOf(base, k));
+  const h = sampler(surfaceOf(D, await terrain(D))), ox = D.i * T - R, oz = D.j * T - R; return compileTile(key, D, files, l, (x, z) => h(x - ox, z - oz));
+}
 const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
 export async function job(m) {
   if (m.garages === false) dropGarages();
   if (m.op == 'lm') return { id: m.id, op: 'lm', k: m.k, i: -1, j: -1, lm: build(m.k) };
-  const data = await tileData(m.base, m.i, m.j), D = data && applyCuts(data), out = { id: m.id, op: m.op, i: m.i, j: m.j, S: m.S, swap: m.swap }; if (m.op == 'hi') { out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D), true); return out; }
+  const data = await tileData(m.base, m.i, m.j), D = data && applyCuts(await edited(m.base, data)), out = { id: m.id, op: m.op, i: m.i, j: m.j, S: m.S, swap: m.swap }; if (m.op == 'hi') { out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D), true); return out; }
   const cv = typeof OffscreenCanvas == 'function' ? new OffscreenCanvas(m.S, m.S) : Object.assign(document.createElement('canvas'), { width: m.S, height: m.S });
   if (m.op == 'tile') out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D));
   drawGround(cv.getContext('2d'), m.S, D); out.bmp = cv.transferToImageBitmap ? cv.transferToImageBitmap() : await createImageBitmap(cv); return out;

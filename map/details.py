@@ -40,7 +40,7 @@ class HD(osmium.SimpleHandler):
         if k or n.tags.get('leisure')=='playground':
             x,z=P(n.location.lon,n.location.lat)
             if abs(x)<R-5 and abs(z)<R-5:
-                if k: RD.append((k,x,z))
+                if k: RD.append((k,x,z));NID[k,x,z]=f'osm:n{n.id}'
                 else: AR.append(('play_area',Point(x,z).buffer(8)))
     def area(s,a):
         t=a.tags;k='play_area' if t.get('leisure')=='playground' else 'flowers' if t.get('landuse')=='flowerbed' else 'thicket' if t.get('natural') in('scrub','shrubbery') else 'fitness_area' if t.get('leisure')=='fitness_station' else 'gazebo' if t.get('amenity')=='shelter' and 'building' not in t and t.get('shelter_type')!='public_transport' else None
@@ -57,17 +57,18 @@ def is_near(x,z,d):
 building_tree=STRtree([q for q,_ in bl]);road_tree=STRtree([g.buffer(w/2+.35) for c,w,n,br,o,g in rd if not br and(c<5 or c>7)]);path_tree=STRtree([g.buffer(w/2+.3) for c,w,n,br,o,g in rd if not br and 4<c<8])
 def is_free(x,z,s=False):
     p=Point(x,z);return not len(building_tree.query(p,predicate='intersects')) and not len(road_tree.query(p,predicate='intersects')) and not wall.contains(p) and not(s and len(path_tree.query(p,predicate='intersects')))
-MAXZ=760
+MAXZ=760;mapped=None   # OSM id of the detail being placed
 GAR=[(-5033,1331),(-1646,772),(915,-299),(-968,435),(650,3171),(-2282,-419),(-755,1628),(1075,1356),(-3675,-872)]
 def place(k,x,z,yaw=None,d=0,r=0,s=False,lim=MAXZ):
     if any(math.hypot(x-a,z-b)<17 for a,b in GAR): return False
     q=tile(x,z)
     if not q or len(tiles[q]['z'])>=lim or(d and is_near(x,z,d)) or not is_free(x,z,s): return False
     if yaw is None: yaw=rnd.uniform(-3.1,3.1)
-    tiles[q]['z'].append([KN[k],round((x-q[0]*T+R)*10),round((z-q[1]*T+R)*10),round(yaw*100)]);dg[int(x//12),int(z//12)].append((x,z,r));dl[k]+=1;return True
+    tiles[q]['z'].append([KN[k],round((x-q[0]*T+R)*10),round((z-q[1]*T+R)*10),round(yaw*100)]);mark(q,'z',tiles[q]['z'][-1],mapped);dg[int(x//12),int(z//12)].append((x,z,r));dl[k]+=1;return True
 roads=[g for c,w,n,br,o,g in rd if c<8];DT_=STRtree(roads)
 def front(x,z): return yawto(x,z,DT_,roads,30)
 for k,x,z in RD:
+    mapped=NID[k,x,z]
     if k=='power_pole': place(k,x,z,yawto(x,z,PLS,PLT,3,True) if len(PLT) else 0,2)
     elif k=='bush': place(k,x,z,None,1)
     elif k in('gate_arm',): # mapped on the carriageway: move them to its edge
@@ -82,6 +83,7 @@ for k,x,z in RD:
             if L>6: continue
             x,z=p.x+(p.x-x)/L*1.1,p.y+(p.y-z)/L*1.1
         place(k,x,z,front(x,z),1.6,1.2 if k in('kiosk','gazebo','parcel_box','billboard') else 0)
+mapped=None
 gx_=lambda g:(g.bounds[0],g.bounds[1],g.bounds[2],g.bounds[3])
 def scatter(g,n,f):
     x0,z0,x1,z1=gx_(g);shapely.prepare(g);m=0

@@ -3,8 +3,9 @@
    (trees, cars, benches, lamps), the rest is the depth of a pit in the ground in half metres. */
 import { SITES, Vol } from './landmarks.js';
 import { overGarage } from './garages.js';
+import { FORMAT, tilesOf } from './world.js';
 export const CELL = .5, WALLS = 1, THINGS = 2, DEEPEST = 31.5, SIDE = 1000;
-const TILE = SIDE * CELL, R = 9000, FORMAT = 1;
+const TILE = SIDE * CELL, R = 9000;
 /* the map asks about single points very often, hence the plain array next to the keys */
 const flat = new Array(36 * 36).fill(null), slot = k => { const [i, j] = k.split('_'); return i * 36 + +j; };
 class Masks extends Map { set(k, m) { flat[slot(k)] = m; return super.set(k, m); } delete(k) { flat[slot(k)] = null; return super.delete(k); } }
@@ -13,6 +14,8 @@ export const gone = { sites: new Set(), fences: new Set() };
 const SPAN = 2e5, HALF = SPAN / 2;
 /* a fence is removed by pieces up to 6 m long, each known by its middle in decimetres; x, z in metres of the map */
 export const fenceId = (x, z) => (Math.round(x * 10) + HALF) * SPAN + Math.round(z * 10) + HALF, fencePlace = id => [(Math.floor(id / SPAN) - HALF) / 10, (id % SPAN - HALF) / 10];
+/* edits of single objects of the map by id, and which tiles they change; kept: parts of the file that are only written back */
+export const objects = new Map(), objectsAt = new Map(); let kept = {};
 export const models = new Map(), masks = new Masks(), siteOf = id => 'u-' + id, tileKey = (i, j) => i + '_' + j;
 
 const cell = (x, z) => { const u = Math.floor((x + R) / CELL), v = Math.floor((z + R) / CELL); if (u < 0 || v < 0 || u >= 36 * SIDE || v >= 36 * SIDE) return 0; const m = flat[Math.floor(u / SIDE) * 36 + Math.floor(v / SIDE)]; return m ? m[(v % SIDE) * SIDE + u % SIDE] : 0; };
@@ -25,7 +28,7 @@ export function setModel(id, m) {
   SITES[k] = Object.assign(SITES[k] || {}, { n: m.name, x: m.x, z: m.z, y: m.y ?? undefined, a: [Math.cos(a), Math.sin(a)], r: Math.max(2, Math.min(w, d) * m.S / 2), skip: [], tow: [], added: id, f: () => { const v = new Vol(m.S, 0, 0, 0, 0, 0, 0); v.lo = [...m.lo]; v.N = [...m.N]; v.cells = m.cells.slice(); for (const c of m.pal) v.c(c); return v.finish(3); } });
 }
 /* the message with which the page tells the worker about a change */
-export function applyEdit({ models: a = [], masks: b = [], gone: c }) { if (c) { gone.sites = new Set(c.sites); gone.fences = new Set(c.fences); } for (const [id, m] of a) setModel(id, m); for (const [k, m] of b) setMask(k, m); }
+export function applyEdit({ models: a = [], masks: b = [], gone: c, objects: d, kept: e }) { if (e) kept = e; if (d) { objects.clear(); objectsAt.clear(); for (const q of d) { objects.set(q.id, q); for (const k of tilesOf(q)) objectsAt.has(k) ? objectsAt.get(k).push(q) : objectsAt.set(k, [q]); } } if (c) { gone.sites = new Set(c.sites); gone.fences = new Set(c.fences); } for (const [id, m] of a) setModel(id, m); for (const [k, m] of b) setMask(k, m); }
 
 /* map data of a tile without the things that were cut out; positions are in decimetres, trees in metres */
 export function applyCuts(D) {
@@ -45,13 +48,32 @@ export function unpackMask(a) { const m = new Uint8Array(SIDE * SIDE); let i = 0
 const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 const toText = b => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
 
-/* the file: { version, models: [{ id, name, x, z, y (null = on the ground), rot (degrees clockwise), S, lo, N, pal, cells }], cuts: { tile: runs }, removed: { landmarks, fences } } */
+/* the file: { version, atlas: { models: { key: { name, S, lo, N, pal, cells } } }, objects, cuts: { tile: runs } }
+   objects: placed models { id, kind: 'model', model, name, x, z, y (null = on the ground), rot (degrees clockwise) }, and edits of map objects (see world.js),
+   where `landmark:key` is a model from SITES and `fence@x,z` a piece of a fence with this middle. What this version does not understand is kept and written back. */
+const print = (cells, rest) => { let a = 2166136261, b = 5381; const add = v => { a = Math.imul(a ^ v, 16777619); b = Math.imul(b, 33) + v | 0; }; for (const c of JSON.stringify(rest)) add(c.charCodeAt(0)); cells.forEach(add); return [a, b].map(v => (v >>> 0).toString(16).padStart(8, '0')).join(''); };
 export async function encodeEdits(models, masks) {
-  const cuts = {}; for (const [k, m] of masks) { const r = packMask(m); if (r.length) cuts[k] = r; } const list = [];
-  for (const [id, m] of models) { const { name, x, z, y, rot, S, lo, N, pal, cells } = m; list.push({ id, name, x, z, y, rot, S, lo, N, pal, cells: toText(await through(cells, new CompressionStream('deflate'))) }); } return { version: FORMAT, models: list, cuts, removed: { landmarks: [...gone.sites], fences: [...gone.fences] } };
+  const cuts = {}, shapes = {}, list = [], packed = new Map(); for (const [k, m] of masks) { const r = packMask(m); if (r.length) cuts[k] = r; }
+  for (const [id, m] of models) {
+    const { name, x, z, y, rot, S, lo, N, pal, cells } = m; let key = packed.get(cells); if (!key) { key = print(cells, [S, lo, N, pal]); packed.set(cells, key); shapes[key] ||= { name, S, lo, N, pal, cells: toText(await through(cells, new CompressionStream('deflate'))) }; }
+    list.push({ id: 'u:' + id, kind: 'model', model: key, name, x, z, y, rot });
+  }
+  for (const k of gone.sites) list.push({ id: 'landmark:' + k, gone: true }); for (const id of gone.fences) list.push({ id: 'fence@' + fencePlace(id).join(), gone: true });
+  return { ...kept, version: FORMAT, atlas: { ...kept.atlas, models: shapes }, objects: [...list, ...objects.values()], cuts };
 }
-export async function decodeEdits(o) {
-  if (o?.version !== FORMAT || !Array.isArray(o.models)) throw new Error('not a file with map edits'); const models = new Map(), masks = new Map();
-  for (const m of o.models) { const cells = await through(Uint8Array.from(atob(m.cells), c => c.charCodeAt(0)), new DecompressionStream('deflate')); if (cells.length != m.N[0] * m.N[1] * m.N[2] || ![m.x, m.z, m.rot, m.S].every(Number.isFinite)) throw new Error('damaged model ' + m.id); models.set(String(m.id), { name: String(m.name), x: m.x, z: m.z, y: m.y ?? null, rot: m.rot, S: m.S, lo: m.lo, N: m.N, pal: m.pal, cells }); }
-  for (const k in o.cuts || {}) if (/^\d+_\d+$/.test(k) && k.split('_').every(n => n < 36)) masks.set(k, unpackMask(o.cuts[k])); return { models, masks, gone: { sites: (o.removed?.landmarks || []).filter(k => SITES[k] && !SITES[k].added), fences: (o.removed?.fences || []).filter(Number.isSafeInteger) } };
+/* version 1: { models: [placement and shape together], cuts, removed: { landmarks, fences: numbers from fenceId() } } */
+function fromFirst({ models = [], cuts, removed }) {
+  const atlas = { models: {} }, objects = models.map(({ id, name, x, z, y, rot, ...shape }) => { atlas.models[id] = { name, ...shape }; return { id: 'u:' + id, kind: 'model', model: id, name, x, z, y, rot }; });
+  for (const k of removed?.landmarks || []) objects.push({ id: 'landmark:' + k, gone: true }); for (const n of removed?.fences || []) if (Number.isSafeInteger(n)) objects.push({ id: 'fence@' + fencePlace(n).join(), gone: true }); return { version: FORMAT, atlas, objects, cuts };
+}
+export async function decodeEdits(file) {
+  const o = file?.version === 1 && Array.isArray(file.models) ? fromFirst(file) : file; if (o?.version > FORMAT) throw new Error('made by a newer editor'); if (o?.version !== FORMAT || !Array.isArray(o.objects)) throw new Error('not a file with map edits');
+  const { version, atlas, objects: all, cuts, ...kept } = o, shapes = new Map(), models = new Map(), masks = new Map(), sites = [], fences = [], objects = []; if (atlas) { const { models: _, ...others } = atlas; if (Object.keys(others).length) kept.atlas = others; }
+  for (const [k, m] of Object.entries(atlas?.models || {})) { const cells = await through(Uint8Array.from(atob(m.cells), c => c.charCodeAt(0)), new DecompressionStream('deflate')); if (cells.length != m.N[0] * m.N[1] * m.N[2] || !Number.isFinite(m.S)) throw new Error('damaged model ' + k); shapes.set(k, { name: m.name, S: m.S, lo: m.lo, N: m.N, pal: m.pal, cells }); }
+  for (const q of all) {
+    if (typeof q.id != 'string') throw new Error('object without an id'); const landmark = q.id.startsWith('landmark:') && q.id.slice(9);
+    if (q.kind == 'model') { const m = shapes.get(q.model); if (!m || ![q.x, q.z, q.rot].every(Number.isFinite)) throw new Error('damaged model ' + q.id); models.set(q.id.replace(/^u:/, ''), { ...m, name: String(q.name ?? m.name), x: q.x, z: q.z, y: q.y ?? null, rot: q.rot }); }
+    else if (q.gone && landmark && SITES[landmark] && !SITES[landmark].added) sites.push(landmark); else if (q.gone && q.id.startsWith('fence@')) fences.push(fenceId(...q.id.slice(6).split(',').map(Number))); else objects.push(q);
+  }
+  for (const k in cuts || {}) if (/^\d+_\d+$/.test(k) && k.split('_').every(n => n < 36)) masks.set(k, unpackMask(cuts[k])); return { models, masks, gone: { sites, fences }, objects, kept };
 }

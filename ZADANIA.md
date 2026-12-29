@@ -12,6 +12,11 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Zrobione: mapa wydzielona do `game/city/`, z własnym demem.
 - Zrobione: edytor mapy (`game/city/editor.html`): modele z Blockbench, otwory w budynkach i ziemi, usuwanie pojedynczych obiektów, plik `data/edits.json`.
 - Do sprawdzenia na prawdziwym modelu od M. Dotąd edytor widział tylko model próbny, napisany ręcznie według źródeł Blockbench.
+- Pełny edytor świata, etapami. Projekt zatwierdzony przez M: https://claude.ai/artifact/XJ4PbNtLA6GayFXcLihKL7
+  1. Fundament (format, identyfikatory, przeliczanie obiektów): zrobione.
+  2. Atlas modeli i tekstur: następny.
+  3. Teren, 4. Obiekty, 5. Drogi i chodniki, 6. Tory, światła i trasy, 7. Mosty i tunele, 8. Bryły, 9. Nowe dane OpenStreetMap i inne światy.
+- Do etapu 9 mapa zostaje na danych z 26.12.2026.
 - Pomysły na dalej: otwór do wybranej wysokości, usuwanie mostów i torów w edytorze (trzeba je wydzielić z siatki kwadratu), ruch uliczny omijający modele i doły.
 - Na końcu: osobne repozytorium z `game/city/`, `map/` i testami mapy. Większość testów mapy nadal uruchamia całą grę, trzeba je wtedy przenieść na demo.
 

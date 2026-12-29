@@ -1,0 +1,17 @@
+{"tile":"29_24","ground":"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","objects":[
+{"kind":"building","columns":[],"rows":[
+
+]},
+{"kind":"fence","columns":[],"rows":[
+
+]},
+{"kind":"area","columns":[],"rows":[
+
+]},
+{"kind":"curve","columns":["id","type","name","nodes","xz","section"],"rows":[
+["osm:w612962991","residential","Sowice",[4532941454,3290919995],[5823.61,3181.06,5844.89,3247.21],{"on":"ground","width":5.5,"forward":1,"back":1}],
+["osm:w667722191","residential","Sowice",[3290919995,1200689633,1200689544,1200689241,1200689335,492006089],[5844.89,3247.21,5940.26,3576.41,6008.77,3816.38,6070.48,4011.58,6073.99,4032.87,6075.69,4051.58],{"on":"ground","width":5.5,"forward":1,"back":1}]
+]}
+],"things":[
+
+]}

@@ -17,16 +17,20 @@ LAND={'landuse':{'grass':0,'meadow':0,'recreation_ground':0,'village_green':0,'f
 rid=[];bl,rd,ld,wt,tr,parts,names=[],[],[],[],[],[],collections.defaultdict(list)
 ND={'crossing':[],'street_lamp':[],'traffic_signals':[],'bus_stop':[]};PK=[]
 num=lambda s:(lambda m:float(m.group()) if m else None)(re.search(r'\d+(\.\d+)?',s.replace(',','.')))
+# OSM ids of what ends up in the tiles, for source.py: areas by id() of the geometry, nodes by kind and place, rows by tile and key
+AID,NID,ROWS,KEPT={},{},collections.defaultdict(list),[]
+def mark(k,key,row,osm):
+    if osm: ROWS[k,key].append((json.dumps(row,separators=(',',':')),osm))
 B0=box(-R-300,-R-300,R+300,R+300)
 class H(osmium.SimpleHandler):
     def node(s,n):
         if n.tags.get('natural')=='tree':
             x,z=P(n.location.lon,n.location.lat)
-            if abs(x)<R and abs(z)<R: tr.append((x,z))
+            if abs(x)<R and abs(z)<R: tr.append((x,z));NID['tree',x,z]=f'osm:n{n.id}'
         hw=n.tags.get('highway')
         if hw in ND:
             x,z=P(n.location.lon,n.location.lat)
-            if abs(x)<R and abs(z)<R: ND[hw].append((x,z))
+            if abs(x)<R and abs(z)<R: ND[hw].append((x,z));NID[hw,x,z]=f'osm:n{n.id}'
     def way(s,w):
         t=w.tags;h=t.get('highway');rl=t.get('railway')
         if (h in W and t.get('area')!='yes') or rl in('rail','tram','light_rail'):
@@ -56,7 +60,9 @@ class H(osmium.SimpleHandler):
         if t.get('amenity')=='parking' and t.get('parking') not in('underground','multi-storey'): PK.extend(g.geoms)
         if 'name' in t: names[t['name']].append((round(g.centroid.x),round(g.centroid.y),round(g.area)))
         tg={k:t[k] for k in('building','building:part','building:levels','height','min_height','building:min_level','roof:shape','roof:height','amenity','roof:levels','location','layer') if k in t}
-        for q in g.geoms:
+        osm=f"osm:{'w' if a.from_way() else 'r'}{a.orig_id()}"
+        for part,q in enumerate(g.geoms):
+            AID[id(q)]=osm+(f'/{part}' if part else '');KEPT.append(q)
             if isp: parts.append((q,tg))
             elif isb:
                 if tg.get('location')=='underground': continue
@@ -73,7 +79,7 @@ for q,t in bl:
 bl=nb+parts
 res=STRtree([q for l,q in ld if l==3]);
 tiles={(i,j):dict(b=[],r=[],l=[],w=[],t=[],k=[],n=[],h=0,f=[],p=[],e=[],x=[],o=[],s=[],u=[],c=[]) for i in range(NT) for j in range(NT)}
-WU=[w.simplify(1.2) for w in wt];WU=[w if w.is_valid else w.buffer(0) for w in WU];WU=[p for w in WU for p in getattr(w,'geoms',[w])]
+WU=[w.simplify(1.2) for w in wt];WU=[w if w.is_valid else w.buffer(0) for w in WU];WID=[AID[id(q)] for q,w in zip(wt,WU) for p in getattr(w,'geoms',[w])];WU=[p for w in WU for p in getattr(w,'geoms',[w])]
 LEV=terrain.water(WU);MESH,HT,BEHIND,USE,DECK=terrain.run(WU,LEV,None)   # HT: the ground above the tunnels, MESH: the terrain with their trenches
 yat=lambda x,z: terrain.samp(HT,np.atleast_1d(x),np.atleast_1d(z))
 def tile(x,z):
@@ -87,7 +93,7 @@ def ring(c,ox,oz):
 CEN=Point(0,0);st=collections.Counter()
 SMALL={'garage','garages','shed','outbuilding','farm_auxiliary','allotment_house','roof','greenhouse','carport','hut','service','kiosk','toilets','container'}
 for q,t in bl:
-    q=q.simplify(.3)
+    osm=AID[id(q)];q=q.simplify(.3)
     if q.is_empty or q.geom_type!='Polygon' or q.area<9: continue
     c=q.representative_point();k=tile(c.x,c.y)
     if not k: continue
@@ -138,7 +144,7 @@ for q,t in bl:
         v=np.array([p for x in rs_ for p in x],dtype=np.float64);tri=earcut.triangulate_float64(v,np.cumsum([len(x) for x in rs_]).astype(np.uint32)).tolist()
     else: ob=[round((ob[0]-ox)*10),round((ob[1]-oz)*10),round(ob[2]*10),round(ob[3]*10),round(ob[4]*1000)]
     ex=np.array(q.exterior.coords);ey=yat(ex[:,0],ex[:,1])
-    tiles[k]['b'].append([round(hh*10),m,int(seed*997),rt,round(rh*10),round(mn*10),rc+4*max(1,min(60,round(lev-(mn/3.1)))),ob or tri,[round(float(np.percentile(ey,60))*10),round(float(ey.min())*10)],*[[c for p in x for c in p] for x in rs_]]);st[m]+=1
+    tiles[k]['b'].append([round(hh*10),m,int(seed*997),rt,round(rh*10),round(mn*10),rc+4*max(1,min(60,round(lev-(mn/3.1)))),ob or tri,[round(float(np.percentile(ey,60))*10),round(float(ey.min())*10)],*[[c for p in x for c in p] for x in rs_]]);mark(k,'b',tiles[k]['b'][-1],osm);st[m]+=1
 print('buildings',sum(st.values()),st,flush=True)
 wtree=STRtree(WU);wall=unary_union([w for w in WU]);shapely.prepare(wall)
 def spread(g,pad):
@@ -273,11 +279,11 @@ for (i,j),t in tiles.items():
     if (a!=up).any(): t['v']=[int(v) for k in np.flatnonzero(a!=up) for v in(k,up.flat[k])]
     d=np.diff(a,axis=1,prepend=0);d=np.diff(d,axis=0,prepend=0);t['h']=base64.b64encode(zlib.compress(d.astype('<i2').tobytes(),9)).decode()
 FT={'fence':0,'wall':1,'retaining_wall':2,'hedge':3,'guard_rail':4,'city_wall':5,'jersey_barrier':6};DR=STRtree([g.buffer(w/2+.2) for c,w,n,br,o,g in rd if c<5 or c>7])
-for k_,hh,a,x in terrain.bar:
+for (k_,hh,a,x),osm in zip(terrain.bar,terrain.bar_ids):
     if k_=='line':
         for p,q in zip(a,a[1:]):
             k=tile((p[0]+q[0])/2,(p[1]+q[1])/2)
-            if k and math.dist(p,q)>60: ox,oz=k[0]*T-R,k[1]*T-R;yy=yat([p[0],q[0]],[p[1],q[1]]);tiles[k]['e'].append([round((p[0]-ox)*10),round((p[1]-oz)*10),round(float(yy[0])*10),round((q[0]-ox)*10),round((q[1]-oz)*10),round(float(yy[1])*10)])
+            if k and math.dist(p,q)>60: ox,oz=k[0]*T-R,k[1]*T-R;yy=yat([p[0],q[0]],[p[1],q[1]]);tiles[k]['e'].append([round((p[0]-ox)*10),round((p[1]-oz)*10),round(float(yy[0])*10),round((q[0]-ox)*10),round((q[1]-oz)*10),round(float(yy[1])*10)]);mark(k,'e',tiles[k]['e'][-1],osm)
         continue
     g=LineString(a).simplify(.35)
     if g.length<1.5: continue
@@ -288,7 +294,7 @@ for k_,hh,a,x in terrain.bar:
             if int(m) in ONM and g.intersection(bridges.O[int(m)]['g']).length>(3 if k_ in('guard_rail','jersey_barrier') else .75*g.length): g=g.difference(bridges.O[int(m)]['g'].buffer(.4))
     if g.is_empty: continue
     for i,j,b in spread(g,0):
-        for p in lines(g.intersection(b)): tiles[i,j]['f'].append([FT[k_],round(hh*10),*flat(p.coords,i,j)])
+        for p in lines(g.intersection(b)): tiles[i,j]['f'].append([FT[k_],round(hh*10),*flat(p.coords,i,j)]);mark((i,j),'f',tiles[i,j]['f'][-1],osm)
 RAILS=[g for c,w,n,br,o,g in rd if c>7];RLT=STRtree(RAILS);PLT=[LineString(a) for k,h_,a,x in terrain.bar if k=='line'];PLS=STRtree(PLT);RD5=[g for c,w,n,br,o,g in rd if c<8];R5=STRtree(RD5)
 def yawto(x,z,tr,ge,mx,along=False):
     p=Point(x,z);i=tr.query_nearest(p,max_distance=mx)
@@ -302,13 +308,13 @@ for kk,l in terrain.nodes.items():
         k=tile(x,z)
         if not k: continue
         yw=yawto(x,z,RLT,RAILS,12) if kk=='t' else yawto(x,z,PLS,PLT,3,True) if kk=='e' else yawto(x,z,R5,RD5,14) if kk=='b' else 0
-        tiles[k]['p'].append([kd,round((x-k[0]*T+R)*10),round((z-k[1]*T+R)*10),round(yw*100),round(hg*10)])
+        tiles[k]['p'].append([kd,round((x-k[0]*T+R)*10),round((z-k[1]*T+R)*10),round(yw*100),round(hg*10)]);mark(k,'p',tiles[k]['p'][-1],f'osm:n{id_}')
 rb=STRtree([g.buffer(w/2+1.5) for c,w,n,br,o,g in rd if c<7]);bb=STRtree([q for q,_ in bl])
 def free(x,z):
     p=Point(x,z);return not len(rb.query(p,predicate='intersects')) and not len(bb.query(p,predicate='intersects')) and not wall.contains(p)
 for x,z in tr:
     k=tile(x,z)
-    if k and free(x,z): tiles[k]['t'].append((x,z))
+    if k and free(x,z): tiles[k]['t'].append((x,z));mark(k,'t',[round(x-k[0]*T+R),round(z-k[1]*T+R)],NID['tree',x,z])
 for l,q in ld:
     if l not in(0,1,6,9): continue
     sp={0:900,1:170,6:500,9:320}[l]
@@ -336,28 +342,28 @@ for x,z in ND['crossing']:
     if not n: continue
     key=(round(n[1]/4),round(n[2]/4))
     if key in seen: continue
-    seen.add(key);l=loc(n[1],n[2]);tiles[l[0]]['x'].append([l[1],l[2],round(n[3]*100),round(n[4]*10)])
+    seen.add(key);l=loc(n[1],n[2]);tiles[l[0]]['x'].append([l[1],l[2],round(n[3]*100),round(n[4]*10)]);mark(l[0],'x',tiles[l[0]]['x'][-1],NID['crossing',x,z])
 for x,z in ND['traffic_signals']:
     n=nearest(x,z,4)
     if not n: continue
     for s_ in(1,-1):
         off=n[4]/2+1;a=n[3];l=loc(n[1]+s_*math.cos(a)*off,n[2]-s_*math.sin(a)*off)
-        if l: tiles[l[0]]['s'].append([l[1],l[2],round((a+(0 if s_<0 else math.pi))*100)])
+        if l: tiles[l[0]]['s'].append([l[1],l[2],round((a+(0 if s_<0 else math.pi))*100)]);mark(l[0],'s',tiles[l[0]]['s'][-1],NID['traffic_signals',x,z]+('/1' if s_<0 else ''))
 for x,z in ND['bus_stop']:
     n=nearest(x,z,14);l=loc(x,z)
     if n and l:
         a=n[3];side=1 if (x-n[1])*math.cos(a)-(z-n[2])*math.sin(a)>0 else -1;off=n[4]/2+2.6;l=loc(n[1]+side*math.cos(a)*off,n[2]-side*math.sin(a)*off)
-        if l: tiles[l[0]]['u'].append([l[1],l[2],round((a+(math.pi if side>0 else 0))*100)])
+        if l: tiles[l[0]]['u'].append([l[1],l[2],round((a+(math.pi if side>0 else 0))*100)]);mark(l[0],'u',tiles[l[0]]['u'][-1],NID['bus_stop',x,z])
 lampG=collections.defaultdict(list)
 def lampnear(x,z,d):
     a,b=int(x//30),int(z//30);return any(math.hypot(x-p,z-q)<d for i in(-1,0,1) for j in(-1,0,1) for p,q in lampG[a+i,b+j])
-def lamp(x,z,yaw):
+def lamp(x,z,yaw,osm=None):
     l=loc(x,z)
-    if l: tiles[l[0]]['o'].append([l[1],l[2],round(yaw*100)]);lampG[int(x//30),int(z//30)].append((x,z))
+    if l: tiles[l[0]]['o'].append([l[1],l[2],round(yaw*100)]);lampG[int(x//30),int(z//30)].append((x,z));mark(l[0],'o',tiles[l[0]]['o'][-1],osm)
 for x,z in ND['street_lamp']:
     n=nearest(x,z,16)
     if lampnear(x,z,7): continue
-    lamp(x,z,math.atan2(n[1]-x,n[2]-z) if n else 0)
+    lamp(x,z,math.atan2(n[1]-x,n[2]-z) if n else 0,NID['street_lamp',x,z])
 real=sum(len(t['o']) for t in tiles.values())
 BB=STRtree([q for q,_ in bl]);RB=[a[0].buffer(a[1]/2+.25) for a in RL];RBT=STRtree(RB);ZX=STRtree([Point(x,z) for x,z in ND['crossing']]);GR=STRtree([q.buffer(-.5) for l,q in ld if l in(3,4)])
 dens=lambda x,z: len(BB.query(Point(x,z).buffer(45)))
@@ -446,6 +452,7 @@ for a in range(0,NT,REG):
                 t=tiles[i,j];t['t']=[c for x,z in t['t'] for c in(round(x-i*T+R),round(z-j*T+R))];rows.append(json.dumps(dict(i=i,j=j,**t),separators=(',',':'),ensure_ascii=False))
         s='[\n'+',\n'.join(rows)+'\n]\n';open(f'{OUT}/r{a//REG}_{b//REG}.json','w').write(s);tot+=len(s.encode());big=max(big,len(s.encode()))
 np.save('h.npy',HT)
+exec(open('source.py').read())
 print('files',len(os.listdir(OUT)),'MB',tot/1e6,'largest',big/1e6,'spans',sum(len(t['k']) for t in tiles.values()),'trees',sum(len(t['t'])//2 for t in tiles.values()),'max buildings per tile',max(len(t['b']) for t in tiles.values()))
 for n in names:
     if re.search('Zamek Ces|Okrąglak|^Ratusz|Bazylika Arch|Andersia T|Stadion Miej|Enea Stadion|Iglica|Stary Browar|Cytadel|Jezioro Malt|^Bałtyk|Stary Rynek|Opera|Teatr Wielki|Palmiarnia|Poznań Główny|Uniwersytet im|Collegium Minus',n): print(n,names[n][:2])

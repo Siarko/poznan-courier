@@ -1,0 +1,17 @@
+{"tile":"7_35","ground":"eNrFXFmy2zAME797/7v1MrXaTl5qLQABymmbmffirCbEHZTz/Vv/urXWwQ0/m90u49kLHl/wPvs/Hl2/ZH3dfksdbb31r9f3Vxp5r/PO/BZ/vukl01uy3t//38/fj6PdSDiaEdF9tv35SDAGlHU+3o9GFCOyFdfvox89gMxhrv+5BhiWNmHAmBCOl43t8nhozuTGWBrQR1s0smpm1s/LunrHHhL/DAvTDEITUOK3nyAsn/NhjqVRzWg0MyoVuz4bkxpBs/rdeMZbrln+1WPW2BWpj38GzSfx3BJfvSLvp3wnSHQPGBdHFCueWwM/oK9HGn8/G9V2TAHtelzF1c5eOun/GQvKq3u2Gs+Jz3/1EzvysXjvYxUEijf3uWcprv531jiIjBW8KGZyWXlmPEUYBQTc9zE+JlEMUbiGJYikkWBQlWkYFpi95+qftKdsXRFCX+doTefKbczxvherGopbWaSezt+jbaOuEyzznuFQzvP6GfxJZQnPrSuAdLv1o37maY8zo8mRoPVf5caVeVZ5qIxxhqamk6Bys5o8RxRmbAojq2ZIYrPYbP0ZilnmWd5Vehx1Is1OUfb4E8nnKhbVgjpmhpllr36iAcUm4CNcn2fVocpRTmZ0cGjZUT9xnrfyWu7qWoc+O4VWfb1H3cV9hL4fZdkwdVLXgSczu3clQHqZPd6zJaaDnStkLIiKTus99jScX69+jmPVSs5MnfQIkUSO1cKuXsGR2dJbbsx5VmrbSO2V5aaLRF7sE5yrzZhbjWuXwUdzH9XjUk1+R978fxZL7qOr6BOKOd9RnGhiZq9V7JjZVB9HxX5y+UeJMf+uWO09n8Qx548mMxUOYD7zOhPxrPb1HXMUPrWmmi5GPYyPZh35MWKNwixGqQnMiKWaN0YMK46qjt+xa9WLjk3oTHn1of8aeKbWM+J8rbwCaeSMB8gkZ6+sUl39iVecViCZRWmt7Pbz8njPK5A21lXz7GvFc2ZRCM1uR65fe2fGCPaVqceM+bsu4d35OWsrxzIfwrCfg9nf+5XdupQ9ubaA9M/Wx6sGEKb7Ue+rd2TeretzzGuomiCbWCG9jjXB+zPXZlVaG65VsbqWaWJ8NPvtWqPt1cAdu/ZV49rIIzzH4nWTjMHNZbutC1nViTayPU24wz/pYFA2uGSUcrSBbSKKDJFei6zmvnVymq1Wi9YMWDNzt7JL7PFOhPIQMdkxe6qx7CvAdwtxTfhZXHE6LqMdYFqxcpp834qW2OXTHZ4txKSV7cVxZsO1SjS3BjQFciaffLqYa3Ssu5hVeZ1aJDuZatO3MOb0uYexV+sWxebv5zstHIniz+w3pEZYDg46D63I774vr8fal05qPQL2idrqh9hdsK9QJN4Vg05cW+QTjer83NGMntjf39W7znwh9y36dsO0qGQOgnGURXuGlsPNQmziFulUXunw9viKZ2TaqGSfJ3Ntbh/OJ8PYF5PnjZDTYWaP3o6cdz5xJh6eJtxJotepeNbg+OxTTfAqHdWBWc5QUeESuogULfZUVhs12dcrGSJZu1HKLGJxjdYmcK3MDeFOBUe9PFr6+ff9PQ6nkPW/7qxx7aI9D8FRvDp7q05bsD4xP8Zr4TCqB7VrADPavKZQ7CuOd/crvk1xi8rZ5ygyHBki5tW13eJzBHEnoifdKJ7TZXHi2naGcbzYphgbqeTnGdTtmOYI07ufEX2+ikmV+zueBrua9DxjjOief/DpVSXS1fDkO8J3z6jZeL5TwEFV6Y5158MqC5TTsjzSrCku47LxlGXNOawX85hMNcNqtrezGaGeGmS2lc8J9rmNqrVc9iy7Ytn3eO3h66poFHzikPUvlYozln1qzMN9lj1DgXmefZ+cutZXM41rT+Og4FWvt3dR9fk1NMzH5ylqpY/AvL3H0OIVdXZ5sWirfLwye/BZboaG9fu4uuc8wagVxTegqzTqTGUU1njMvMiy3N1C2a5r3TkrnrQZntNAp8HzuOPt+QTolKMP2k3gvMn8Sl83zK+weTI98SLBnDfdX2nwWbEosC/naNhui9yunH6ila6fjcdods3g32Q42RdYueb3yZWMrDpy7crtEnV19/xKRowFT01O9rnWWA00n3t2Lr0jprIbzkHArtX0NeTYzZPrdlRuYxhwXZNxh5FwXvUaK/N1zNRGU7+n4uTUgDld7ZiuouESrBUMr2z8q87XDOJ2lvHI1/NfhWLVmmO1AbPv3/odlV64ZlLNnnCW7L394xubZXxCkp/3VEc/","objects":[
+{"kind":"building","columns":[],"rows":[
+
+]},
+{"kind":"fence","columns":["id","type","height","line"],"rows":[
+["osm:w677516237","fence",0,[-5000,8622.3,-5021.6,8639.9,-5014.9,8647.4,-5000,8635.5]]
+]},
+{"kind":"area","columns":["id","cover","rings"],"rows":[
+["osm:w677516235","forest",[[-5222.5,8806.3,-5218,8812.6,-5170.1,8774.5,-5090.5,8708.6,-5095.7,8702.2]]],
+["osm:w690386794","paved",[[-5037.8,9290.7,-5015.3,9318.9,-5012.2,9316.4,-5034.6,9288.2]]]
+]},
+{"kind":"curve","columns":[],"rows":[
+
+]}
+],"things":[
+{"key":"t","values":[312,285,320,275,366,240,365,240,294,300,347,257,335,259,380,226],"ids":{}}
+]}
