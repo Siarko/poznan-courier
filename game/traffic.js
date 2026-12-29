@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { voxGeo, voxelize, meshVox, voxMaterial, shadowInstanced } from './voxel.js';
 import { FULL, withBand, buildKit, kitDepthMaterial } from './lod.js';
-import { createFlow } from './flow.js';
+import { createFlow, readStreets, readRoutes, turnRound } from './flow.js';
+import { CYCLE, createJunctions, lanes, laneOf, laneOffset } from './junctions.js';
 import { FLEET, KINDS, paletteOf, pickKind, buildVehicle } from './fleet.js';
 const SHADOWS = 290, SWITCH = [120, 132], MARGIN = 25; // world units from the camera; the margin covers its distance from the car
 const { min, max, abs, atan2, PI, floor, random, sign } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, rr = (a, b) => a + random() * (b - a), hypot = (a, b, c = 0) => Math.sqrt(a * a + b * b + c * c); // Math.hypot is slow and allocates
 
 export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
-  const NC = 230, RAD = 560, CS = 200, group = new THREE.Group(); scene.add(group); group.visible = false; const NT = { value: 0 }, ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+  const NC = 230, RAD = 560, CS = 200, group = new THREE.Group(); scene.add(group); group.visible = false; const NT = { value: 0 }, clock = { value: 0 }, ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   /* paint tints only white voxels; lights and windows keep their own colour and glow at night */
   const makeMat = () => { const mat = voxMaterial({ roughness: .6 }), f = mat.onBeforeCompile, L = h => { const c = new THREE.Color(h); return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`; }; mat.onBeforeCompile = s => { f(s); s.uniforms.nt = NT; s.vertexShader = 'varying vec3 vRw;\n' + s.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\nvRw=color;if(min(color.r,min(color.g,color.b))<.95)vColor.xyz=color;'); s.fragmentShader = 'varying vec3 vRw;uniform float nt;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `if(distance(vRw,${L('#fff6d8')})<.02)totalEmissiveRadiance+=vec3(1.,.9,.65)*(.25+nt*3.2);else if(distance(vRw,${L('#c5221a')})<.02)totalEmissiveRadiance+=vec3(1.,.06,.03)*(.15+nt*1.8);else if(distance(vRw,${L('#ffb52e')})<.02)totalEmissiveRadiance+=vec3(1.,.5,.06)*(.3+nt*1.4);else if(distance(vRw,${L('#2b3a46')})<.0012)totalEmissiveRadiance+=vec3(1.,.78,.45)*smoothstep(.5,1.,nt)*.8;`); }; mat.customProgramCacheKey = () => 'traffic'; return mat; }, levels = kit => [withBand(makeMat(), [-2, -1, ...SWITCH], kit), withBand(makeMat(), [...SWITCH, ...FULL.slice(2)], kit)], painted = levels(true), plain = levels(false);
-  let E = null, flow = null, hour = 12, routes = [], K = 1, time = 0; const cars = [], pt = [], boxes = [], pool = [];
+  let frame = 0, turns = 0, E = null, flow = null, net = null, posts = [], tracks = [], hour = 12, routes = [], K = 1, time = 0; const cars = [], pt = [], boxes = [], pool = [];
   const B = (b, x, y, z, w, h, l, c) => b.box(x, y, z, w, h, l, c), wheels = (b, zs, x, r = .4) => { for (const z of zs) for (const s of [-1, 1]) b.geom(CYL, M4(s * x, r, z, 0, 0, PI / 2, r, .28, r), '#17181a'); };
   const coach = (L, body, stripe, roof, o = {}) => { const b = new Batch(), w = o.w || 2.5, h = o.h || 3; B(b, 0, .35, 0, w, h * .36, L, body); B(b, 0, .35 + h * .36, 0, w - .08, h * .36, L - .1, '#2b3a46'); for (let z = -L / 2 + 1.1; z < L / 2 - .5; z += 1.6) for (const s of [-1, 1]) B(b, s * (w / 2 - .06), .35 + h * .36, z, .12, h * .36, .22, body); B(b, 0, .35 + h * .72, 0, w, h * .16, L, roof); B(b, 0, .35 + h * .3, 0, w + .06, .18, L + .04, stripe); if (o.panto) { B(b, 0, .35 + h * .88, 0, 1.5, .3, L * .5, '#8a9094'); } if (o.front) { for (const s of [-1, 1]) B(b, s * w * .34, .6, L / 2, .34, .22, .1, '#fff6d8'); B(b, 0, h * .86, L / 2, 1.5, .28, .08, '#ffb52e'); } if (o.rear) for (const s of [-1, 1]) B(b, s * w * .36, .8, -L / 2, .3, .26, .1, '#c5221a'); wheels(b, o.wh || [-L * .3, L * .3], w / 2 - .08, o.r || .45); return b; };
   const MOD = { bus: [coach(12, '#f0ede4', '#3f7a3a', '#5a9a45', { front: 1, rear: 1, wh: [-3.4, 3.7] }), .2, 12, 5], tf: [coach(7.6, '#5a9a45', '#f2d34a', '#e9e6dc', { front: 1, w: 2.4, h: 3.1, r: .33 }), .18, 7.6, 5], tm: [coach(7.6, '#5a9a45', '#f2d34a', '#e9e6dc', { panto: 1, w: 2.4, h: 3.1, r: .33 }), .18, 7.6, 5], tr: [coach(7.6, '#5a9a45', '#f2d34a', '#e9e6dc', { rear: 1, w: 2.4, h: 3.1, r: .33 }), .18, 7.6, 5], pf: [coach(19, '#e9e6dc', '#c2492e', '#8f9599', { front: 1, w: 2.85, h: 3.7, wh: [-6.5, -4.5, 4.5, 6.5] }), .26, 19, 9], pm: [coach(19, '#e9e6dc', '#c2492e', '#8f9599', { panto: 1, w: 2.85, h: 3.7, wh: [-6.5, -4.5, 4.5, 6.5] }), .26, 19, 9], pr: [coach(19, '#e9e6dc', '#c2492e', '#8f9599', { rear: 1, w: 2.85, h: 3.7, wh: [-6.5, -4.5, 4.5, 6.5] }), .26, 19, 9] };
@@ -26,24 +27,23 @@ export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
     kinds.forEach((k, i) => { const f = FLEET[k], o = FLEET[f.far]; Object.assign(MOD[k], { m, part: [i, farKinds.indexOf(f.far || k)], stretch: o && V(f.width / o.width, f.height / o.height, f.length / o.length) }); });
   }
 
-  const dec = (r, o) => { const n = (r.length - o) / 3, p = new Float32Array(n * 3), l = new Float32Array(n); let x = 0, z = 0, y = 0; for (let i = 0; i < n; i++) { x += r[o + i * 3]; z += r[o + i * 3 + 1]; y += r[o + i * 3 + 2]; p.set([x / 10, y / 100, z / 10], i * 3); if (i) l[i] = l[i - 1] + hypot(p[i * 3] - p[i * 3 - 3], p[i * 3 + 2] - p[i * 3 - 1]); } return { p, l, L: l[n - 1], n }; };
-  const load = Promise.all(['traffic', 'flow'].map(f => fetch(base + `poznan/${f}.json`).then(r => r.json()))).then(([D, daily]) => {
-    E = D.e.map((r, i) => { const q = dec(r, 4); q.a = r[0]; q.b = r[1]; q.c = r[2] & 7; q.one = r[2] & 8; q.sb = r[2] & 16; q.sa = r[2] & 32; q.w = r[3] / 10; q.i = i; return q; });
-    flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS }); flow.setHour(hour);
-    for (const r of D.t) { const q = dec(r, 2); q.k = r[0]; q.ref = r[1]; routes.push(q); const gap = q.k == 'p' ? 5200 : q.k == 't' ? 2500 : 2300, n = max(1, Math.round(q.L / gap)); for (let i = 0; i < n; i++) pt.push({ r: q, k: q.k, s: (i + random() * .6) / n * q.L, v: 0, vm: q.k == 'p' ? rr(19, 26) : q.k == 't' ? rr(9.5, 12) : rr(10, 13), stop: rr(100, 500), hold: 0, id: pt.length, ty: q.k == 'p' ? ['pf', 'pm', 'pm', 'pr'] : q.k == 't' ? ['tf', 'tm', 'tm', 'tr'] : ['bus'], dead: 0, hp: [], ix: 0 }); }
+  const load = Promise.all(['traffic', 'flow', 'signals'].map(f => fetch(base + `poznan/${f}.json`).then(r => r.json()))).then(([D, daily, signals]) => {
+    E = readStreets(D); if (signals.streets != E.length) signals = null; // made from another map
+    flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS }); flow.setHour(hour); net = createJunctions(E, flow, signals); posts = signals?.posts || []; for (const k in signals?.tracks) tracks[k] = signals.tracks[k];
+    for (const [at, q] of readRoutes(D).entries()) { q.cross = signals?.routes[at] || []; q.tracks = signals?.routeTracks[at]; q.on = []; if (signals?.flip.includes(at)) turnRound(q); routes.push(q); const gap = q.k == 'p' ? 5200 : q.k == 't' ? 2500 : 2300, n = max(1, Math.round(q.L / gap)); for (let i = 0; i < n; i++) pt.push({ r: q, k: q.k, s: (i + random() * .6) / n * q.L, v: 0, vm: q.k == 'p' ? rr(19, 26) : q.k == 't' ? rr(9.5, 12) : rr(10, 13), stop: rr(100, 500), hold: 0, id: pt.length, ty: q.k == 'p' ? ['pf', 'pm', 'pm', 'pr'] : q.k == 't' ? ['tf', 'tm', 'tm', 'tr'] : ['bus'], dead: 0, hp: [], ix: 0, claims: [], next: 0, ask: 0, wait: 0, len: 0 }); q.on.push(...pt.slice(-n)); }
   }).catch(e => { api.err = String(e); });
 
   /* o: shift to the right of the direction of travel */
   const PT = { x: 0, y: 0, z: 0, dx: 0, dz: 1 }, SEEK = { ix: 1 }, seek = () => { SEEK.ix = 1; return SEEK; };
   function at(q, s, d, o, u) { s = clamp(s, 0, q.L); if (d < 0) s = q.L - s; let i = u.ix || 1; if (i >= q.n || i < 1) i = 1; while (i < q.n - 1 && q.l[i] < s) i++; while (i > 1 && q.l[i - 1] > s) i--; u.ix = i; const a = i * 3 - 3, b = i * 3, l = q.l[i] - q.l[i - 1] || 1e-6, t = (s - q.l[i - 1]) / l, dx = (q.p[b] - q.p[a]) / l * d, dz = (q.p[b + 2] - q.p[a + 2]) / l * d; PT.x = q.p[a] + (q.p[b] - q.p[a]) * t - dz * o; PT.y = q.p[a + 1] + (q.p[b + 1] - q.p[a + 1]) * t; PT.z = q.p[a + 2] + (q.p[b + 2] - q.p[a + 2]) * t + dx * o; PT.dx = dx; PT.dz = dz; return PT; }
-  const lane = (e, d, l) => e.one ? (e.w > 6 ? (l ? 1 : -1) * e.w / 4 : 0) : e.w > 9 ? (l ? e.w / 2 - 1.9 : 1.8) : e.w / 4;
   function spawn(px, pz, first) {
-    const o = flow.spot(); if (!o || o.q.L < 14) return; const e = o.q, d = o.d, s = clamp(o.s, 4, e.L - 4), ln = random() < .5; at(e, s, d, lane(e, d, ln), {}); const D = hypot(PT.x - px, PT.z - pz); if (D > RAD || !first && D < 260) return; const m = pickKind(e.c), { paint, pace, extra } = MOD[m]; for (const c of cars) if (c.e == e && c.d == d && abs(c.s - s) < 13 + MOD[c.m].extra + extra) return;
-    cars.push({ e, d, s, v: 6, m, ln, col: paint[random() * paint.length | 0], vm: [24, 16, 14, 9.5][e.c] * pace * rr(.85, 1.15), u: {}, u2: {}, nx: null, nn: null, ended: false, wait: 0, bend: 0, ax: null, w: 0, x: PT.x, y: PT.y, z: PT.z, a: 0 });
+    const o = flow.spot(); if (!o || o.q.L < 14 || net.inner[o.q.i]) return; const e = o.q, d = o.d; { at(e, o.s, d, 0, seek()); const D = hypot(PT.x - px, PT.z - pz); if (D > RAD + 9 || !first && D < 250) return; } const m = pickKind(e.c), { paint, pace, extra } = MOD[m], end = e.L - (net.gate[flow.id(e, d)]?.stop || 0) - 4 - extra; if (end < 9) return;
+    const s = clamp(o.s, 8, end), ln = lanes(e, d) > 1 ? (random() * lanes(e, d) | 0) / (lanes(e, d) - 1) : +(random() < .6); at(e, s, d, laneOffset(e, d, ln), {}); const D = hypot(PT.x - px, PT.z - pz); if (D > RAD || !first && D < 260) return; for (const c of cars) if (c.e == e && c.d == d && abs(c.s - s) < 13 + MOD[c.m].extra + extra) return;
+    const c = { e, d, s, v: 6, m, ln, col: paint[random() * paint.length | 0], vm: [24, 16, 14, 9.5][e.c] * pace * rr(.85, 1.15), u: {}, u2: {}, path: [], ended: false, turn: turns++ % 12, beside: [], od: 0, passed: -1e9, claims: [], g: null, ask: 0, wait: 0, bend: 0, ax: null, w: 0, x: PT.x, y: PT.y, z: PT.z, a: atan2(PT.dx, PT.dz) }; plan(c); seekGate(c); cars.push(c);
   }
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), EU = new THREE.Euler(0, 0, 0, 'YXZ'), P0 = V(), S1 = V(1, 1, 1), F = {}, G = {};
   const pose = (o, fx, fy, fz, bx, by, bz) => { o.x = (fx + bx) / 2; o.y = (fy + by) / 2; o.z = (fz + bz) / 2; const L = hypot(fx - bx, fz - bz) || 1e-3; o.a = atan2(fx - bx, fz - bz); o.p = -atan2(fy - by, L); return M.compose(P0.set(o.x, o.y + .03, o.z), Q.setFromEuler(EU.set(o.p, o.a, 0)), S1); };
-  const axle = (c, s, R) => { const over = s - c.e.L; if (over > 0 && c.nn && over > c.nx[0].L) at(c.nn[0], over - c.nx[0].L, c.nn[1], lane(c.nn[0], c.nn[1], c.ln), seek()); else if (over > 0 && c.nx) at(c.nx[0], over, c.nx[1], lane(c.nx[0], c.nx[1], c.ln), c.u2); else if (s < 0 && c.pv) at(c.pv[0], c.pv[0].L + s, c.pv[1], lane(c.pv[0], c.pv[1], c.ln), seek()); else at(c.e, s, c.d, lane(c.e, c.d, c.ln), c.u); R.x = PT.x; R.y = PT.y; R.z = PT.z; return R; };
+  const axle = (c, s, R) => { let e = c.e, d = c.d, u = c.u, i = 0; if (s < 0 && c.pv) { [e, d] = c.pv; s += e.L; u = seek(); } else while (s > e.L && i < c.path.length) { s -= e.L; [e, d] = c.path[i]; u = i++ ? seek() : c.u2; } at(e, s, d, laneOffset(e, d, c.ln), u); R.x = PT.x; R.y = PT.y; R.z = PT.z; return R; };
   /* The path has corners and steps sideways between streets, so the front axle only chases a point ahead of it, and the rear axle is towed. */
   function steer(c, h, dt) {
     const look = 3.5 + c.v * .2, A = c.ax; axle(c, c.s - h, G); if (!A) { axle(c, c.s + h, F); c.ax = [F.x, F.y, F.z, G.x, G.y, G.z]; return; }
@@ -61,7 +61,7 @@ export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
   }
   function hit(b, v) { if (v < 5) return; const r = b.ref; if (!r.r) { if (v > b.m.crush) { kill(r, 0); smashFx.score('car'); } else { r.w = 3; r.v = 0; burst(b.m, pose(F, ...r.ax), r.col, 12, 5, 0, 0, 0); } } else if (v > 14 && kill(r, b.i, v / 26)) smashFx.score(r.k); }
 
-  const bySpot = (a, b) => a.s - b.s, close = [], slow = [];
+  const bySpot = (a, b) => a.s - b.s, close = [], transit = [], trains = [], inCity = [];
   /* distance ahead of o to a point inside its lane, or Infinity */
   const ahead = (o, fx, fz, look, x, y, z, w) => { const ex = x - o.x, ez = z - o.z, h = ex * fx + ez * fz; return h > 0 && h < look && abs(ex * fz - ez * fx) < w && abs(y - o.y) < 3.2 ? h : Infinity; };
   const upload = (a, n) => { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; };
@@ -74,43 +74,122 @@ export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
       if (d < SHADOWS) { const f = q.casters++; if (f < n) { A.copyWithin(n * 16, f * 16, f * 16 + 16); move3(B, f, n); move3(P, f, n); n = f; } } if (i && m.stretch) M.scale(m.stretch); q.setMatrixAt(n, M); q.setColorAt(n, c.col); P[n * 3] = m.part[i];
     }
   }
-  const wide = e => e.w > (e.one ? 6 : 9), sameLane = (e, a, b) => a.ln == b.ln || !wide(e);
-  /* distance to the rear of the last car already on edge e, counted from its start */
-  const tail = (c, e, d) => { const l = lists.get(flow.id(e, d)); if (l) for (const o of l) if (o != c && sameLane(e, o, c)) return o.s - MOD[o.m].extra; return Infinity; };
-  const mustYield = c => { for (const y of flow.yields(c.e, c.d)) { const l = lists.get(y.k); if (l) for (const o of l) { const r = y.L - o.s; if (r < o.v * 2.2 + 3 && r < 30 && o.v > .5) return true; } } return false; };
-  const follow = c => { if (!c.nx && !c.ended) { c.nx = flow.next(c.e, c.d); c.ended = !c.nx; } if (c.nx && !c.nn) c.nn = flow.next(c.nx[0], c.nx[1]); };
+  /* who is around changes slowly, so each vehicle looks for its neighbours in every twelfth frame */
+  const near = (out, all, o, r) => { out.length = 0; for (const q of all) { const x = q.x - o.x, z = q.z - o.z; if (x < r && x > -r && z < r && z > -r) out.push(q); } };
+  const half = c => 2.3 + MOD[c.m].extra, sameLane = (e, d, a, b) => laneOf(e, d, a.ln) == laneOf(e, d, b.ln), TAIL = { c: null };
+  /* distance to the rear of the last car already on street e, counted from its start */
+  const tail = (c, e, d) => { TAIL.c = null; const l = lists.get(flow.id(e, d)); if (l) for (const o of l) if (o != c && sameLane(e, d, o, c)) { TAIL.c = o; return o.s - MOD[o.m].extra; } return Infinity; };
+  /* the way ahead is known far enough to stop before any junction on it, and always to the far side of a junction */
+  function plan(c) {
+    const p = c.path; let L = 0, last = p[p.length - 1]; for (const o of p) L += o[0].L;
+    while (!c.ended && p.length < 16 && (p.length < 2 || L < 125 || net.inner[last[0].i])) {
+      last = p[p.length - 1] || [c.e, c.d]; let o = flow.next(...last);
+      if (o && net.inner[last[0].i]) { let i = p.length - 1; while (i >= 0 && net.inner[p[i][0].i]) i--; const [x, z] = flow.heading(...(i < 0 ? c.pv && net.inner[c.e.i] ? c.pv : [c.e, c.d] : p[i]), true); for (let t = 0; t < 4 && o; t++) { const [u, v] = flow.heading(...o, false); if (u * x + v * z > -.7) break; o = flow.next(...last); } }
+      if (!o) { c.ended = true; break; } p.push(o); L += o[0].L; last = o;
+    }
+  }
+  /* c.g: the next junction to ask for. Distances along the way are kept on the car's odometer (od). */
+  function seekGate(c) {
+    c.g = null; let end = c.od - c.s; const p = c.path;
+    for (let k = -1; k < p.length; k++) {
+      const [e, d] = k < 0 ? [c.e, c.d] : p[k]; end += e.L; const a = net.gate[flow.id(e, d)]; if (!a || end <= c.passed + .01) continue;
+      let n = k + 1; while (n < p.length && net.inner[p[n][0].i]) n++; if (n >= p.length) return; const way = p.slice(k + 1, n + 1); let m = net.movement(a, way, c.ln), tuned = true;
+      if (lanes(e, d) > 1) { tuned = k < 0 && !c.claims.length && (c.s > 14 || !c.pv); const want = m.turn < 0 ? 0 : m.turn > 0 ? 1 : c.ln; if (tuned && want != c.ln && e.L - c.s > a.stop + 14) { const was = c.ln; c.ln = want; for (const o of lists.get(flow.id(e, d)) || []) if (o != c && abs(o.s - c.s) < 7 + MOD[o.m].extra + MOD[c.m].extra + max(0, o.s > c.s ? c.v - o.v : o.v - c.v) * 1.7 && sameLane(e, d, o, c)) { c.ln = was; break; } m = net.movement(a, way, c.ln); } }
+      c.g = { a, J: a.J, m, end, line: end - a.stop, tuned }; return;
+    }
+  }
+  /* progress of the front and the rear of a vehicle along its movement */
+  const front = o => o.own.r ? o.own.s - o.end : o.own.od + half(o.own) - o.end, rear = o => o.own.r ? o.own.s - o.own.len - o.end : o.own.od - half(o.own) - o.end;
+  const reach = (D, v) => D <= 0 ? 0 : v > 3 ? D / v : D < 15 ? Math.sqrt(D / 1.6) : 3.1 + (D - 15) / 7; // seconds to cover D metres
+  function claim(own, g) { const o = { own, J: g.J, m: g.m, end: g.end, line: g.line - g.end, n: own.next, t: time }; g.J.active.push(o); own.claims.push(o); own.wait = 0; }
+  const drop = o => { o.own.claims.splice(o.own.claims.indexOf(o), 1); o.J.active.splice(o.J.active.indexOf(o), 1); };
+  /* takes the right of way back from a vehicle that got stuck before its stop line */
+  function revoke(o) { drop(o); const c = o.own; if (c.r) c.next = min(c.next, o.n); else { c.passed = min(c.passed, o.end - .02); c.g = null; seekGate(c); } }
+  const stuck = o => o.own.idle > 2.5 && time - o.t > 2.5 && front(o) < o.line + .5, STUCK = [];
+  function release(own, all) { for (let i = own.claims.length - 1; i >= 0; i--) { const o = own.claims[i]; if (all || rear(o) > o.m.out + (own.r ? 0 : 8)) drop(o); } }
+  /* may this vehicle enter the junction, with its front `d` metres before the stop line */
+  function mayEnter(own, g, group, d, len) {
+    const { J, m, end } = g, v = own.v, light = net.light(J, group, time); if (light == 'red') return false; const wait = reach(d, v); if (light == 'yellow' && d > v * v / 9 && !(own.wait > 1 && m.turn < 0) || wait > 1 && net.light(J, group, time + wait) == 'red') return false;
+    const at = front({ own, end }); let need = len + 7; STUCK.length = 0;
+    for (const o of J.active) {
+      if (o.own == own) continue; if (!own.r && !o.own.r) { if (o.m.exit == m.exit && o.m.exitDir == m.exitDir && rear(o) < m.out && laneOf(m.exit, m.exitDir, o.own.ln) == laneOf(m.exit, m.exitDir, own.ln)) need += half(o.own) * 2 + 2.5; }
+      let z = net.zone(m, o.m); if (z && m.a && m.a == o.m.a && m.lane == o.m.lane) z = z.again; if (!z || own.r && o.own.r && z.along) continue; const rest = z[3] + .5 - rear(o); if (rest < 0 || o.own.v < .3 && (rest < 1 || own.wait > 15 && o.own.idle > 8) || o.own.v > 3 && rest / min(o.own.v, 4.5) + .8 < reach(z[0] - at, v)) continue; if (d < 2 && stuck(o)) { STUCK.push(o); continue; } return false;
+    }
+    if (own.r) { STUCK.forEach(revoke); return true; } let t = tail(own, m.exit, m.exitDir), past = m.exit.L; if (t == Infinity && past < need) { const p = own.path, i = p.findIndex(o => o[0] == m.exit), n = p[i + 1]; if (i >= 0 && n) t = past + tail(own, ...n); } if (t < need && t + TAIL.c.v * 1.5 < need) return false;
+    if (own.wait < 20) for (const a of J.approaches) {
+      if (a == m.a || J.lit && net.light(J, a.group, time) == 'red') continue; const l = lists.get(a.k); if (!l) continue;
+      for (const o of l) { if (o.g?.a != a || o.v < .6 && o.wait > 1.5) continue; const z = net.zone(m, o.g.m); if (z && net.gives(m, o.g.m) && (z[2] + o.g.end - o.od - half(o)) / max(o.v, 3) < reach(z[1] - at + len, min(v, 8)) + .4) return false; }
+    }
+    STUCK.forEach(revoke); return true;
+  }
+  /* Free way in front of the bumper before rails that a vehicle must not enter: something is coming, or there is no room behind them.
+     s: position of the front, room: distance to whatever stands ahead */
+  function railGap(X, s, room, v, len) {
+    for (let i = 0; i < X.length; i += 4) {
+      const d = X[i] / 10 - s; if (d < -.8) continue; if (d > v * v / 6 + 5) return Infinity; const over = X[i + 1] / 10 - s; if (room < over + len && room < 40) return max(0, d);
+      for (const c of routes[X[i + 2]].on) { const far = X[i + 3] / 10 - c.s; if (!c.near || c.dead || far < -c.len - 2 || far > c.v * 5 + 9 || c.v < .3 && far > 1.5) continue; if (far > 0 && far / max(c.v, 1) > reach(over + len, v) + 2) continue; return max(0, d); }
+    } return Infinity;
+  }
   function driveCar(c, dt, px, py, pz) {
-    follow(c); const L = c.e.L, l = lists.get(flow.id(c.e, c.d)), left = L - c.s; let gap = 99, go = c.vm; for (const o of l) if (o != c && o.s > c.s && sameLane(c.e, o, c)) { gap = min(gap, o.s - c.s - MOD[o.m].extra); break; }
-    if (left < 45 && c.nx) { gap = min(gap, left + tail(c, c.nx[0], c.nx[1])); if (c.nn && left + c.nx[0].L < 30) gap = min(gap, left + c.nx[0].L + tail(c, c.nn[0], c.nn[1])); at(c.nx[0], 0, c.nx[1], 0, seek()); const tx = PT.dx, tz = PT.dz; at(c.e, L, c.d, 0, seek()); const tn = PT.dx * tx + PT.dz * tz; if (tn < .75) go = min(go, 5.5 + max(0, left - 5) * .35); if (left > 5 && !(c.inside && L < 35) && flow.red(c.e, c.d, time)) gap = min(gap, left - 2); else if (left < 16 && left > 4 && c.wait < 4 && mustYield(c)) { gap = min(gap, left + 1.5); c.wait += dt; } }
+    const L = c.e.L, l = lists.get(flow.id(c.e, c.d)), left = L - c.s, H = half(c), fx = Math.sin(c.a), fz = Math.cos(c.a); let gap = 99, go = c.vm, first = null, blocked = 99; const ahead1 = left < 35 && c.path[0], merging = o => ahead1 && o.path[0]?.[0] == ahead1[0] && sameLane(...ahead1, o, c);
+    for (const o of l) if (o != c && o.s > c.s && (sameLane(c.e, c.d, o, c) || merging(o))) { gap = o.s - c.s - MOD[o.m].extra; first = o; break; }
+    let far = left; for (const [e, d] of c.path) { if (far > 45) break; const t = tail(c, e, d); if (t < Infinity) { if (far + t < gap) { gap = far + t; first = TAIL.c; } break; } far += e.L; }
+    const lead = gap; if (left < 45 && c.path.length) { const [e, d] = c.path[0]; at(e, 0, d, 0, seek()); const tx = PT.dx, tz = PT.dz; at(c.e, L, c.d, 0, seek()); if (PT.dx * tx + PT.dz * tz < .75) go = min(go, 5.5 + max(0, left - 5) * .35); }
     if (c.bend > .06) go = min(go, max(4.5, 9 - c.bend * 12));
-    const fx = Math.sin(c.a), fz = Math.cos(c.a), ox = player.x - c.x, oz = player.z - c.z, ah = ox * fx + oz * fz; if (ah > 0 && ah < 16 && abs(ox * fz - oz * fx) < 2.4 && player.y - c.y < 3.4 && player.y > c.y - 2) gap = min(gap, ah);
-    for (const q of slow) { const ex = q.x - c.x, ez = q.z - c.z; if (ex * ex + ez * ez > 500) continue; const h = ex * fx + ez * fz; if (h > 2 && h < 19 && abs(ex * fz - ez * fx) < 4.4 && abs(q.y - c.y) < 3) gap = min(gap, h - 3); }
-    if ((c.w -= dt) > 0) gap = 0; go = min(go, max(0, (gap - 6.5 - MOD[c.m].extra) * .9)); c.v += clamp(go - c.v, -11 * dt, 3.2 * dt); c.s += c.v * dt; if (c.v < .2) c.idle = (c.idle || 0) + dt; else c.idle = 0; if (c.idle > 30 && hypot(px - c.x, pz - c.z) > 90) c.gone = 1;
-    if (c.s > L) { if (!c.nx) { c.gone = 1; return; } c.pv = [c.e, c.d]; c.inside = flow.lit(c.e, c.d); c.s -= L; [c.e, c.d] = c.nx; c.nx = c.nn; c.nn = null; c.wait = 0; c.u = c.u2; c.u2 = {}; c.vm = [24, 16, 14, 9.5][c.e.c] * MOD[c.m].pace * rr(.85, 1.15); follow(c); }
+    const ox = player.x - c.x, oz = player.z - c.z, ah = ox * fx + oz * fz; if (ah > 0 && ah < 16 && abs(ox * fz - oz * fx) < 2.4 && player.y - c.y < 3.4 && player.y > c.y - 2) gap = min(gap, ah);
+    if ((frame + c.turn) % 12 == 0) near(c.beside, inCity, c, 64); for (const q of c.beside) {
+      const ex = q.x - c.x, ez = q.z - c.z; if (ex * ex + ez * ez > 3000 || abs(q.y - c.y) > 3) continue; const h = ex * fx + ez * fz, side = abs(ex * fz - ez * fx), same = Math.cos(q.a - c.a);
+      if (same > .5) { if (h > 3 && h < 54 && side < 2) { gap = min(gap, h - (q.L - 4.6) / 2); blocked = min(blocked, h - q.L / 2 - H); } } else if (q.v > .4 && !c.claims.length && h > 2 && h < 12 && side < 2.6 && same > -.9) gap = min(gap, h - 3);
+    }
+    for (const o of c.claims) { const s = c.od - o.end; for (const q of o.J.active) if (q.own != c && q.m.a && q.m.a == o.m.a && q.m.lane == o.m.lane) { const p = q.own.od - q.end; if (p > s && rear(q) < net.zone(o.m, q.m)?.[3]) gap = min(gap, p - s - MOD[q.own.m].extra); } }
+    if (c.g && !c.g.tuned && !c.claims.length && c.s > 14) seekGate(c);
+    const g = c.g; if (g) {
+      const d = g.line - c.od - H; if (d < c.v * c.v / 5 + 4) {
+        let ok = d < -3; if (!ok && blocked > d && (c.ask -= dt) <= 0 && !(first && lead < g.line - c.od && !g.J.active.some(o => o.own == first))) { c.ask = .12; ok = mayEnter(c, g, g.a.group, d, H * 2); }
+        if (ok) {
+          const waited = c.wait; claim(c, g); c.passed = g.end; seekGate(c); const n = c.g; // where there is no room to wait before the next junction, both have to be free
+          if (n && n.line - g.end < H * 2 + 3 && d >= -3 && c.idle < 25) { if (mayEnter(c, n, n.a.group, n.line - c.od - H, H * 2)) { claim(c, n); c.passed = n.end; seekGate(c); } else { drop(c.claims[c.claims.length - 1]); c.passed = g.end - .02; c.g = g; c.wait = waited; ok = false; } }
+        }
+        if (!ok) { go = min(go, d < .3 ? 0 : Math.sqrt(5 * d)); if (c.v < .5 && net.light(g.J, g.a.group, time) == 'green') c.wait += dt; }
+      }
+    }
+    for (let i = -1, s = c.s + H; i < 1; i++) { const X = tracks[i < 0 ? flow.id(c.e, c.d) : c.path[0] ? flow.id(...c.path[0]) : -1]; if (X) { const d = railGap(X, s, gap - 4.6 - MOD[c.m].extra, c.v, H * 2); if (d < Infinity) go = min(go, d < .3 ? 0 : Math.sqrt(5 * d)); } s -= c.e.L; if (s < -30) break; }
+    if ((c.w -= dt) > 0) gap = 0; go = min(go, max(0, (gap - 6.5 - MOD[c.m].extra) * .9)); c.v += clamp(go - c.v, -11 * dt, 3.2 * dt); c.s += c.v * dt; c.od += c.v * dt; if (c.v < .2) c.idle = (c.idle || 0) + dt; else c.idle = 0; if (c.idle > 80 && hypot(px - c.x, pz - c.z) > 90) c.gone = 1;
+    if (c.claims.length) release(c);
+    if (c.s > L) { if (!c.path.length) { c.gone = 1; return; } c.pv = [c.e, c.d]; c.s -= L; [c.e, c.d] = c.path.shift(); c.u = c.u2; c.u2 = {}; c.vm = [24, 16, 14, 9.5][c.e.c] * MOD[c.m].pace * rr(.85, 1.15); plan(c); if (!c.g) seekGate(c); }
     const m = MOD[c.m], h = m.L * .32; steer(c, h, dt); const A = c.ax; pose(c, A[0], A[1], A[2], A[3], A[4], A[5]); drawCar(m, c, px, py, pz); if (abs(c.x - px) < 34 && abs(c.z - pz) < 34) box(c, m, c, 0);
   }
+  /* the speed at which a bus or a tram may go on, given the junctions on its route; `clear` = free way ahead of its front */
+  function crossings(c, clear, dt) {
+    const q = c.r, X = q.cross; while (c.next * 4 < X.length && X[c.next * 4 + 3] / 10 < c.s) c.next++; const n = c.next * 4; if (n >= X.length) return Infinity;
+    const end = X[n + 2] / 10, d = end - c.s; if (d > c.v * c.v / 5 + 6) return Infinity; const J = net.list[X[n]], m = (q.moves ||= [])[c.next] ||= net.passage(s => { at(q, s, 1, 0, seek()); return [PT.x, PT.y, PT.z]; }, end, X[n + 3] / 10), g = { J, m, end, line: end }; if (J.lit) net.groups(J);
+    if (d < -1 || clear > d && (c.ask -= dt) <= 0 && ((c.ask = .12), mayEnter(c, g, X[n + 1], d, c.len))) { claim(c, g); c.next++; return Infinity; } return d < .3 ? 0 : Math.sqrt(4 * d);
+  }
   function driveTransit(c, dt, px, py, pz) {
-    const q = c.r, tr = c.ty.length, m0 = MOD[c.ty[0]]; if (c.dead && time - c.dead > 25) { if (!c.near) { c.dead = 0; c.gone = null; c.hp = []; c.hold = 0; c.s = random() * q.L; } }
-    if ((c.hold -= dt) > 0) c.v = max(0, c.v - 4 * dt); else { let go = c.vm; if ((c.stop -= c.v * dt) < 40 && c.k != 'p') go = max(1.5, c.stop * .3); if (c.stop < 1) { c.hold = c.k == 'p' ? 12 : rr(5, 9); c.stop = c.k == 'p' ? rr(2500, 5000) : rr(330, 620); }
-      if (c.near) { const f = c.O[0], fx = Math.sin(f.a), fz = Math.cos(f.a), look = c.k == 'p' ? 70 : 26, stop = h => { go = min(go, max(0, (h - m0.L / 2 - 5) * .7)); }; stop(ahead(f, fx, fz, look, player.x, player.y, player.z, 2.2)); for (const o of close) if (o != c && o.k == c.k && o.near) for (const e of o.O) { const ex = e.x - f.x, ez = e.z - f.z; if (abs(ex) > look || abs(ez) > look) continue; if (o.id < c.id && ex * ex + ez * ez < 9) go = 0; if (Math.cos(e.a - f.a) > .3) stop(ahead(f, fx, fz, look, e.x, e.y, e.z, 2)); } if (c.k != 'p') for (const o of cars) if (abs(o.x - f.x) < look && abs(o.z - f.z) < look && (c.k == 't' || Math.cos(o.a - f.a) > .5)) stop(ahead(f, fx, fz, look, o.x, o.y, o.z, 1.9) - MOD[o.m].extra); }
+    const q = c.r, tr = c.ty.length, m0 = MOD[c.ty[0]]; c.len ||= c.ty.reduce((n, k) => n + MOD[k].L + .35, 0); if (c.dead && time - c.dead > 25) { if (!c.near) { c.dead = 0; c.gone = null; c.hp = []; c.hold = 0; c.s = random() * q.L; c.next = 0; } }
+    if ((c.hold -= dt) > 0) c.v = max(0, c.v - 4 * dt); else { c.idle = c.v < .2 ? (c.idle || 0) + dt : 0; let go = c.vm, clear = 99; if (c.claims.length) c.stop = max(c.stop, 40); if ((c.stop -= c.v * dt) < 40 && c.k != 'p') go = max(1.5, c.stop * .3); if (c.stop < 1) { c.hold = c.k == 'p' ? 12 : rr(5, 9); c.stop = c.k == 'p' ? rr(2500, 5000) : rr(330, 620); }
+      if (c.near) { const f = c.O[0], fx = Math.sin(f.a), fz = Math.cos(f.a), look = c.k == 'p' ? 70 : 26, stop = h => { go = min(go, max(0, (h - m0.L / 2 - 5) * .7)); }; stop(ahead(f, fx, fz, look, player.x, player.y, player.z, 2.2)); if ((frame + c.id) % 12 == 0 || !c.beside) { near(c.beside ||= [], c.k == 'p' ? trains : transit, f, look + 14); near(c.cars ||= [], c.k == 'p' ? [] : cars, f, look + 14); } for (const e of c.beside) { const o = e.of; if (o == c) continue; const ex = e.x - f.x, ez = e.z - f.z; if (abs(ex) > look || abs(ez) > look) continue; if (ex * ex + ez * ez < 9) { const h = ex * fx + ez * fz; if (Math.cos(e.a - f.a) > .3 && abs(h) > .5 ? h > 0 : o.id < c.id) go = 0; } if (Math.cos(e.a - f.a) > .3) stop(ahead(f, fx, fz, look, e.x, e.y, e.z, 2)); } for (const o of c.cars) if (abs(o.x - f.x) < look && abs(o.z - f.z) < look && (c.k == 't' || Math.cos(o.a - f.a) > .5)) { const h = ahead(f, fx, fz, look, o.x, o.y, o.z, c.k == 't' && c.idle > 8 && c.claims.length && Math.cos(o.a - f.a) < .7 ? 1.2 : 1.9) - MOD[o.m].extra; stop(h); clear = min(clear, h - 2.3 - m0.L / 2); } if (c.k != 'p') go = min(go, crossings(c, clear, dt)); if (q.tracks) { let i = 0; while (i < q.tracks.length && q.tracks[i + 1] / 10 < c.s) i += 4; const d = railGap(q.tracks.slice(i, i + 8), c.s, clear, c.v, c.len); if (d < Infinity) go = min(go, d < .3 ? 0 : Math.sqrt(4 * d)); } }
       c.v += clamp(go - c.v, -5 * dt, (c.k == 'p' ? .8 : 1.5) * dt); }
-    c.s += c.v * dt; if (c.s > q.L) { c.s = 0; c.v = 0; } at(q, c.s, 1, 0, c); c.near = hypot(PT.x - px, PT.z - pz) < 1100; if (!c.near) { c.O = c.M = null; return; }
+    c.s += c.v * dt; if (c.claims.length) release(c, c.dead); if (c.s > q.L) { c.s = 0; c.v = 0; c.next = 0; release(c, true); } at(q, c.s, 1, 0, c); { const was = c.near; c.near = hypot(PT.x - px, PT.z - pz) < 1100; if (c.near && !was) for (const o of close) if (o.near && o.O && o != c && (o.k == 'p') == (c.k == 'p') && abs(o.O[0].y - PT.y) < 4 && hypot(o.O[0].x - PT.x, o.O[0].z - PT.z) < 75) { c.near = false; if (!close.includes(c)) c.s += 80; break; } if (c.near && !was) close.push(c); } if (!c.near) { c.O = c.M = null; if (c.claims.length) release(c, true); return; }
     c.O ||= c.ty.map(() => ({})); c.M ||= c.ty.map(() => new THREE.Matrix4()); let s = c.s; for (let i = 0; i < tr; i++) { const m = MOD[c.ty[i]], h = m.L * .34; c.us ||= []; const u = c.us[i] ||= {}; at(q, s - m.L / 2 + h, 1, 0, u); F.x = PT.x; F.y = PT.y; F.z = PT.z; at(q, s - m.L / 2 - h, 1, 0, u); const y = c.k == 'p' ? .28 : .05; c.M[i].copy(pose(c.O[i], F.x, F.y + y, F.z, PT.x, PT.y + y, PT.z)); s -= m.L + (c.k == 'p' ? .7 : .35); if (s < 0 || c.gone?.[i]) { c.O[i].x = c.O[i].x + (c.gone?.[i] ? 0 : 0); if (c.gone?.[i]) continue; } draw(m, c.O[i], px, py, pz); if (abs(c.O[i].x - px) < 44 && abs(c.O[i].z - pz) < 44) box(c.O[i], m, c, i); }
   }
   function update(dt, eye = st.p) {
-    if (!E || !group.visible) return; time += dt; const px = eye.x / K, pz = eye.z / K, py = eye.y / K; player.copy(st.p).divideScalar(K); boxes.length = 0;
-    for (let i = cars.length - 1; i >= 0; i--) if (cars[i].gone || hypot(cars[i].x - px, cars[i].z - pz) > RAD + 60) cars.splice(i, 1);
+    if (!E || !group.visible) return; time += dt; frame++; clock.value = time % CYCLE; const px = eye.x / K, pz = eye.z / K, py = eye.y / K; player.copy(st.p).divideScalar(K); boxes.length = 0;
+    for (let i = cars.length - 1; i >= 0; i--) if (cars[i].gone || hypot(cars[i].x - px, cars[i].z - pz) > RAD + 60) { release(cars[i], true); cars.splice(i, 1); }
     flow.around(px, pz); const first = api.fresh, want = flow.target(); api.fresh = false; for (let i = 0; i < (first ? 1600 : 7) && cars.length < want; i++) spawn(px, pz, first);
     if (cars.length > want * 1.15 + 3) { const c = cars[random() * cars.length | 0]; if (hypot(c.x - px, c.z - pz) > 300) c.gone = 1; }
     for (const [k, l] of lists) if (l.length) l.length = 0; else lists.delete(k); for (const c of cars) { const k = flow.id(c.e, c.d); (lists.get(k) || lists.set(k, []).get(k)).push(c); } for (const l of lists.values()) if (l.length > 1) l.sort(bySpot);
-    for (const m of group.children) m.count = m.casters = 0; close.length = slow.length = 0; for (const b of pt) if (b.near && b.O) { close.push(b); if (b.v > .4) for (const q of b.O) slow.push(q); }
+    for (const m of group.children) m.count = m.casters = 0; close.length = transit.length = trains.length = inCity.length = 0; for (const b of pt) if (b.near && b.O) { close.push(b); const all = b.k == 'p' ? trains : transit; for (let i = 0; i < b.O.length; i++) if (!b.gone?.[i]) { const q = b.O[i]; q.v = b.v; q.L = MOD[b.ty[i]].L; q.of = b; all.push(q); if (all == transit && abs(q.x - px) < RAD + 90 && abs(q.z - pz) < RAD + 90) inCity.push(q); } }
     for (const c of cars) driveCar(c, dt, px, py, pz);
-    for (const c of pt) driveTransit(c, dt, px, py, pz);
+    for (const c of pt) if (c.near || first) driveTransit(c, dt, px, py, pz); else if ((frame + c.id) % 8 == 0) driveTransit(c, dt * 8, px, py, pz);
     for (const m of group.children) { m.visible = m.count > 0; if (!m.count) continue; upload(m.instanceMatrix, m.count); if (m.instanceColor) { upload(m.instanceColor, m.count); upload(m.geometry.attributes.pick, m.count); } }
   }
   const each = f => { for (const c of cars) if (!c.gone) f(c, MOD[c.m], c, 0); for (const c of pt) if (c.near && c.O) c.O.forEach((o, i) => { if (!c.gone?.[i]) f(o, MOD[c.ty[i]], c, i); }); };
+  const clear = () => { cars.length = 0; api.fresh = true; if (net) for (const J of net.list) J.active.length = 0; for (const c of pt) c.claims.length = 0; };
+  /* signal posts: x, z, y, direction, start and length of the green light, in seconds of the clock */
+  const signals = () => { const out = []; for (let i = 0; i < posts.length; i += 6) { const g = net.groups(net.list[posts[i + 4]])[posts[i + 5]]; out.push([posts[i] / 10, posts[i + 1] / 10, posts[i + 2] / 100, posts[i + 3] / 100, g.start, g.green]); } return { clock, posts: out }; };
   const api = {
-    group, load, net: () => ({ E, flow }), update, boxes, cars, pt, err: '', fresh: true, setTime(t) { NT.value = t.st ? 1 : t.sun[1] < .4 ? .25 : 0; hour = t.hr; if (flow?.setHour(hour)) api.reset(); }, setScale(k) { K = k; group.scale.setScalar(k); cars.length = 0; api.fresh = true; }, reset() { cars.length = 0; api.fresh = true; },
+    group, load, size: k => MOD[k], signals, net: () => ({ E, flow, net, time }), update, boxes, cars, pt, err: '', fresh: true, setTime(t) { NT.value = t.st ? 1 : t.sun[1] < .4 ? .25 : 0; hour = t.hr; if (flow?.setHour(hour)) api.reset(); }, setScale(k) { K = k; group.scale.setScalar(k); clear(); }, reset() { clear(); },
     hitAt(x, y, z, r = .3) { x /= K; y /= K; z /= K; let h = false; each((o, m) => { if (h || abs(o.x - x) > 12 || abs(o.z - z) > 12 || y < o.y - r || y > o.y + m.h + r) return; const dx = x - o.x, dz = z - o.z, s = Math.sin(o.a), c = Math.cos(o.a); if (abs(dx * c - dz * s) < m.w + r && abs(dx * s + dz * c) < m.L / 2 + r) h = true; }); return h; },
     under(x, y, z, r) { x /= K; y /= K; z /= K; let f = null; each((o, m, ref, i) => { if (f || abs(o.x - x) > 12 || abs(o.z - z) > 12 || y < o.y - r || y > o.y + m.h + r) return; const dx = x - o.x, dz = z - o.z, s = Math.sin(o.a), c = Math.cos(o.a); if (abs(dx * c - dz * s) < m.w + r && abs(dx * s + dz * c) < m.L / 2 + r) f = [ref, i, m]; }); return f; },
     shot(x, y, z) { const f = api.under(x, y, z, .1); if (!f) return false; const [c, i] = f; c.dm = (c.dm || 0) + 1; if (c.r) { if (c.dm % 5 == 0) kill(c, i, .6); } else if (c.dm >= f[2].shots) kill(c, 0); return true; },
