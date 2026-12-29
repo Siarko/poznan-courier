@@ -61,6 +61,12 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 - Najwięcej kosztuje procesor, czyli liczba wywołań rysowania i obiektów w scenie, a nie trójkąty. Nowy drobiazg dopisuj do `PROPS`, nie twórz dla niego osobnej siatki w kwadracie.
 - Sąsiednie poziomy przenikają się wzorem punktów według odległości od kamery. Cień rzuca tylko to, co leży w zasięgu mapy cienia.
 
+### Materiały a wydajność
+three.js przelicza ustawienia materiału przy każdej zmianie rodzaju obiektu lub zestawu świateł, więc:
+- osobny materiał dla siatek zwykłych, `InstancedMesh` i `InstancedMesh` z kolorami (każdy `Pool` ma własny), a dla `InstancedMesh` rzucających cień `shadowInstanced`;
+- nowe światło ma być na warstwach 0 i 1 (`layers.enable(1)`);
+- przezroczysty materiał dwustronny z mieszaniem addytywnym ma `forceSinglePass`.
+
 ### Nowy model
 Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, promień `r`, budynki do pominięcia `skip` i wieże do zwalenia `tow`. `gl` to gładka powierzchnia pod koła, bo stopnie kostek zatrzymują auto. Duże obrysy wypełniaj `prism`, nie `Vol.poly`.
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shadowInstanced } from './voxel.js';
 
 const SHADOW_HALF = 130, NEVER = 1e9;
 export const FULL = [-2, -1, NEVER, NEVER + 1];
@@ -136,7 +137,7 @@ export class Pool {
   }
   grow(n) {
     if (this.mesh) { this.parent.remove(this.mesh); this.mesh.dispose(); if (this.kit) this.geometry.dispose(); } const size = Math.ceil(n * 1.4) + 16, dyn = (T, k) => new T(new Float32Array(size * k), k).setUsage(THREE.DynamicDrawUsage), m = this.mesh = new THREE.InstancedMesh(this.geometry, this.material, size);
-    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (this.tint) m.instanceColor = dyn(THREE.InstancedBufferAttribute, 3); if (this.kit) { this.geometry.setAttribute('pick', dyn(THREE.InstancedBufferAttribute, 3)); m.customDepthMaterial = kitDepth; }
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if (this.tint) m.instanceColor = dyn(THREE.InstancedBufferAttribute, 3); if (this.kit) { this.geometry.setAttribute('pick', dyn(THREE.InstancedBufferAttribute, 3)); m.customDepthMaterial = kitDepth; } else shadowInstanced(m);
     m.matrixAutoUpdate = false; m.frustumCulled = this.culled; m.boundingSphere = this.sphere; m.receiveShadow = this.receive; m.onBeforeShadow = () => { m.count = this.casters; }; m.onAfterShadow = () => { m.count = this.count; }; this.parent.add(m);
   }
   fill(k, from, n) {

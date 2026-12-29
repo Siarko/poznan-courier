@@ -52,8 +52,12 @@ export function voxMaterial(o = {}, dark = 1) {
   m.customProgramCacheKey = () => 'vox' + dark; return m;
 }
 
+/* three.js rebuilds the program parameters every time one material alternates between plain, instanced and tinted instanced meshes, so each kind gets its own depth material (and the callers keep separate colour materials) */
+const depthMaterial = () => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), DEPTH = { plain: depthMaterial(), tinted: depthMaterial() };
+export const shadowInstanced = m => { m.customDepthMaterial = m.instanceColor ? DEPTH.tinted : DEPTH.plain; return m; };
+
 export function createDebris({ scene, max, ground }) {
-  const g = new THREE.BoxGeometry(1, 1, 1), m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: .8 }), max), D = [], M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(); m.frustumCulled = false; m.castShadow = true; m.count = 0; m.setColorAt(0, c); scene.add(m); let head = 0;
+  const g = new THREE.BoxGeometry(1, 1, 1), m = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ roughness: .8 }), max), D = [], M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color(); m.frustumCulled = false; m.castShadow = true; m.count = 0; m.setColorAt(0, c); shadowInstanced(m); scene.add(m); let head = 0;
   return {
     list: D, add(x, y, z, vx, vy, vz, size, col, hot = 0, life = 4) { const o = { x, y, z, vx, vy, vz, s: size, c: col, hot, l: life, L: life, rx: Math.random() * 6, ry: Math.random() * 6, wx: (Math.random() - .5) * 14, wy: (Math.random() - .5) * 14, g: null, t: Math.random() * .15 | 0 }; if (D.length < max) D.push(o); else D[head = (head + 1) % max] = o; },
     update(dt) {
