@@ -62,6 +62,13 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 ### Klucze w danych kwadratu
 `b` budynki, `r` drogi, `l` zieleń i place, `w` woda, `t` drzewa, `k` pasy na przęsłach (10. pole = leży na płycie), `m` płyty mostów, `q` filary, `h` teren, `f` płoty, `p` ławki, kosze i słupy, `z` detale `[rodzaj, x, z, kąt]`, `d` wysokości rzeczy stojących na mostach, `o` latarnie, `s` sygnalizacja (gra bierze sygnalizatory z `signals.json`, stąd tylko odległość linii zatrzymania), `u` przystanki, `c` auta, `x` przejścia, `e` linie energetyczne, `n` nazwy.
 
+Tunele (robi je `map/tunnels.py`, rysuje `tile.js`):
+- `h` to teren z wykopem na tunel (po nim jeździ auto), `v` to powierzchnia nad tunelem tam, gdzie się od niego różni: `[punkt siatki, cm, …]`.
+- `g`: odcinki rury do 5,5 m `[klasa, bity (1 i 2 = ściana z lewej i prawej, dalej pasy jak w `r`), droga od wlotu, połowa szerokości, początek x, z, y, koniec x, z, y, normalne, przesunięcia w poprzek, wysokości ziemi nad nimi na początku i na końcu]`; `gw`: mury przy wlotach `[x, z, kierunek, połowa długości, dół, góra]`.
+- Tunelem jest droga lub tor z `tunnel` i `layer` poniżej zera. Przejścia piesze, drogi serwisowe i przejazdy pod budynkami pomijamy.
+
+Czwarte pole drogi w `r`: 1 jednokierunkowa, 2 most, liczba pasów zgodnie z kierunkiem `<< 2` i przeciwnie `<< 5`, 256 linie na jezdni, 512 zjazd do tunelu. W odcinkach `traffic.json` pasy są w bitach `<< 6` i `<< 9` trzeciego pola. Szerokości i pasy liczy `map/lanes.py` z tagów OSM (`lanes`, `width`), a gdzie ich brak, z sąsiednich odcinków tej samej ulicy albo z klasy drogi.
+
 Te trzy dopisuje `map/junctions.mjs`:
 - `y`: linie na jezdni `[rodzaj, x, z, …]`; 0 środek drogi, 1 między pasami, 2 podwójna ciągła. Urywają się na skrzyżowaniach i przy zebrach.
 - 11. i 12. pole `k`: krawędzie przęsła `[strona, rodzaj, od, do, …]` (1 krawężnik, 2 murek z barierką, brak wpisu = nic) i linie na przęśle `[faza, rodzaj, przesunięcie, od, do, …]`, w decymetrach.
@@ -116,6 +123,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `fleet`: zrzuty wszystkich pojazdów do `output/fleet_*.jpg`, strzały i siła zderzenia potrzebne do rozbicia każdego rodzaju
 - `rk`: celność rakiet względem celownika i zrzuty szuflad do `output/rk_*.jpg` (`PART=aim|foes|fly|road` = jedna część)
 - `slow`: wolny lot, hamowanie i lądowanie na S; linie `untouched` (lot bez S) mają być identyczne przed zmianą i po niej
+- `tun`: przejazd autem przez każdy tunel i lądowanie nad nim (`FROM=0 W=3` = co trzeci)
 - `wire`: zrzuty podglądu siatki i zgodność krawędzi z trójkątami (`W=park` = jeden widok)
 - `traf`: ruch przy Kaponierze o trzech porach dnia, zrzuty `output/traf_*.jpg`
 - `lights-view`: zrzuty po podanym czasie ruchu (`F=widoki.json` jak w `spot`, `S=60,80` sekundy, `T=2` = noc)

@@ -10,7 +10,7 @@ for (const f of fs.readdirSync(dir).filter(f => /^r\d.*json$/.test(f)).sort()) {
 for (const [key, t] of tiles) {
   const b = zlib.inflateSync(Buffer.from(t.h, 'base64')), d = new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), n = GN + 1, a = new Float32Array(n * n);
   for (let j = 0, k = 0; j < n; j++) for (let i = 0, s = 0; i < n; i++, k++) { s += d[k]; a[k] = s + (j ? a[k - n] : 0); }
-  HM.set(key, a.map(v => v / 100));
+  for (let i = 0; i < (t.v || []).length; i += 2) a[t.v[i]] = t.v[i + 1]; HM.set(key, a.map(v => v / 100));
 }
 const tileOf = v => min(35, max(0, floor((v + R) / T)));
 const hAt = (x, z) => { const i = tileOf(x), j = tileOf(z), h = HM.get(i + ',' + j), u = min(GN - 1e-4, max(0, (x + R - i * T) / 5)), v = min(GN - 1e-4, max(0, (z + R - j * T) / 5)), a = u | 0, b = v | 0, f = u - a, g = v - b, k = b * (GN + 1) + a, n = GN + 1; return f + g <= 1 ? h[k] + (h[k + 1] - h[k]) * f + (h[k + n] - h[k]) * g : h[k + n + 1] + (h[k + n] - h[k + n + 1]) * (1 - f) + (h[k + 1] - h[k + n + 1]) * (1 - g); };
@@ -121,8 +121,8 @@ function deckEdges() {
 
 /* lane lines stop where another carriageway or a zebra crosses */
 const crossings = new Grid();
-const LANE = 3.25;
-function lanes(c, half, one) { const w = half * 2; if (c > 2) return []; if (one) { const n = w > 6 ? max(2, round(w / LANE)) : 1; return Array.from({ length: n - 1 }, (_, i) => [1, -half + w * (i + 1) / n]); } return w >= 12 ? [[2, 0], [1, -w / 4], [1, w / 4]] : w > 5 ? [[0, 0]] : []; }
+/* way: r[3] of the road, with its lanes; offsets from the axis to the right of its direction */
+function lanes(way, half) { const f = way >> 2 & 7, b = way >> 5 & 7, n = f + b, w = half * 2; return way & 256 && n > 1 ? Array.from({ length: n - 1 }, (_, i) => [i + 1 != b ? 1 : n > 3 ? 2 : 0, -half + w * (i + 1) / n]) : []; }
 function interrupted(x, z, y, ux, uz, off) { // off: distance of this line from the middle of its own road
   const hit = (o, half) => { const s = along(o, x, z), v = abs(across(o, x, z)); return s >= 0 && s <= o.L && v < half + .3 && !(abs(o.ux * uz - o.uz * ux) < .06 && abs(v - abs(off)) < .4); };
   for (const o of G.spans.at(x, z)) if (o.c < 4 && abs(spanY(o, along(o, x, z)) - y) < SAME_LEVEL && hit(o, o.road)) return true;
@@ -130,28 +130,28 @@ function interrupted(x, z, y, ux, uz, off) { // off: distance of this line from 
 }
 /* ends a run on a full dash; lengths as in DASH in tile.js */
 const wholeDashes = (n, style) => { const [dash, gap] = style ? [3, 6] : [4, 5]; return max(dash, floor((n + gap) / (dash + gap)) * (dash + gap) - gap); };
-const oneWay = new Map();
+const wayAt = new Map();
 function markings() {
   for (const t of tiles.values()) for (const e of t.x) { const x = e[0] / 10 + t.i * T - R, z = e[1] / 10 + t.j * T - R; crossings.add({ ax: x, az: z, bx: x, bz: z }, 3); }
   const visible = (pts, off, ux, uz) => { const cells = pts.map(p => interrupted(p[0], p[1], p[2], ux(p), uz(p), off) ? 0 : 1); return runs(cells).filter(r => r[0]); };
   for (const t of tiles.values()) {
     const ox = t.i * T - R, oz = t.j * T - R; t.y = [];
     for (const r of t.r) {
-      const one = r[3] & 1; if (r[0] > 2) continue; if (r[3] & 2) { for (let i = 4; i < r.length; i += 2) oneWay.set(nodeKey(r[i] / 10 + ox, r[i + 1] / 10 + oz) + ':' + r[0], one); continue; } for (let i = 4; i < r.length; i += 2) oneWay.set(nodeKey(r[i] / 10 + ox, r[i + 1] / 10 + oz) + ':' + r[0], one);
-      for (const [style, off] of lanes(r[0], r[1] / 20, one)) {
+      const way = r[3]; if (r[0] > 3) continue; if (r[3] & 2) { for (let i = 4; i < r.length; i += 2) wayAt.set(nodeKey(r[i] / 10 + ox, r[i + 1] / 10 + oz) + ':' + r[0], way); continue; } for (let i = 4; i < r.length; i += 2) wayAt.set(nodeKey(r[i] / 10 + ox, r[i + 1] / 10 + oz) + ':' + r[0], way);
+      for (const [style, off] of lanes(way, r[1] / 20)) {
         const P = []; for (let i = 4; i < r.length; i += 2) { const a = [r[max(4, i - 2)], r[max(5, i - 1)]], b = i + 3 < r.length ? [r[i + 2], r[i + 3]] : [r[i], r[i + 1]], L = hypot(b[0] - a[0], b[1] - a[1]) || 1, x = (r[i] - (b[1] - a[1]) / L * off * 10) / 10 + ox, z = (r[i + 1] + (b[0] - a[0]) / L * off * 10) / 10 + oz, q = P.at(-1); if (q) { const D = hypot(x - q[0], z - q[1]), n = max(1, round(D)), ux = (x - q[0]) / (D || 1), uz = (z - q[1]) / (D || 1); q[3] ??= ux; q[4] ??= uz; for (let k = 1; k <= n; k++) { const X = q[0] + (x - q[0]) * k / n, Z = q[1] + (z - q[1]) * k / n; P.push([X, Z, hAt(X, Z), ux, uz, k == n]); } } else P.push([x, z, hAt(x, z), null, null, true]); }
         for (const [, i, e] of visible(P, off, p => p[3], p => p[4])) if (e - i >= 5) { const j = style == 2 ? e : min(e, i + wholeDashes(e - i, style) + 1); const l = [style]; for (let k = i; k < j; k++) if (k == i || k == j - 1 || P[k][5]) l.push(round((P[k][0] - ox) * 10), round((P[k][1] - oz) * 10)); t.y.push(l); }
       }
     }
   }
-  for (const l of chains(spans.filter(o => o.c < 3))) {
-    let phase = 0; const votes = l.map(o => oneWay.get(nodeKey(o.ax, o.az) + ':' + o.c) ?? oneWay.get(nodeKey(o.bx, o.bz) + ':' + o.c)).filter(v => v != null);
+  for (const l of chains(spans.filter(o => o.c < 4))) {
+    let phase = 0; const votes = l.map(o => wayAt.get(nodeKey(o.ax, o.az) + ':' + o.c) ?? wayAt.get(nodeKey(o.bx, o.bz) + ':' + o.c)).filter(v => v != null);
     // spans are cut every 11 m, so only some of their ends are nodes of the way
     const way = votes.length ? votes[0] : null;
-    for (const o of l) { const m = []; const one = way ?? wayUnder(o); for (const [style, off] of lanes(o.c, o.road, one)) { const n = max(1, round(o.L)), P = Array.from({ length: n + 1 }, (_, i) => { const s = i / n * o.L; return [o.ax + o.ux * s - o.uz * off, o.az + o.uz * s + o.ux * off, spanY(o, s)]; }); for (const [, i, j] of visible(P, off, () => o.ux, () => o.uz)) if (j - i > 1) m.push(style, round(off * 10), round(i / n * o.L * 10), round((j - 1) / n * o.L * 10)); } o.q[10] ||= []; if (m.length) o.q[11] = [round(phase * 10) % 900, ...m]; phase += o.L; }
+    for (const o of l) { const m = []; const own = way ?? wayUnder(o); for (const [style, off] of lanes(own, o.road)) { const n = max(1, round(o.L)), P = Array.from({ length: n + 1 }, (_, i) => { const s = i / n * o.L; return [o.ax + o.ux * s - o.uz * off, o.az + o.uz * s + o.ux * off, spanY(o, s)]; }); for (const [, i, j] of visible(P, off, () => o.ux, () => o.uz)) if (j - i > 1) m.push(style, round(off * 10), round(i / n * o.L * 10), round((j - 1) / n * o.L * 10)); } o.q[10] ||= []; if (m.length) o.q[11] = [round(phase * 10) % 900, ...m]; phase += o.L; }
   }
 }
-function wayUnder(o) { const x = (o.ax + o.bx) / 2, z = (o.az + o.bz) / 2, i = tileOf(x), j = tileOf(z), t = tiles.get(i + ',' + j), X = (x + R - i * T) * 10, Z = (z + R - j * T) * 10; let b = [30, 0]; for (const r of t.r) if (r[0] == o.c) for (let k = 6; k < r.length; k += 2) { const dx = r[k] - r[k - 2], dz = r[k + 1] - r[k - 1], s = min(1, max(0, ((X - r[k - 2]) * dx + (Z - r[k - 1]) * dz) / (dx * dx + dz * dz || 1))), d = hypot(X - r[k - 2] - dx * s, Z - r[k - 1] - dz * s); if (d < b[0]) b = [d, r[3] & 1]; } return b[1]; }
+function wayUnder(o) { const x = (o.ax + o.bx) / 2, z = (o.az + o.bz) / 2, i = tileOf(x), j = tileOf(z), t = tiles.get(i + ',' + j), X = (x + R - i * T) * 10, Z = (z + R - j * T) * 10; let b = [30, 0]; for (const r of t.r) if (r[0] == o.c) for (let k = 6; k < r.length; k += 2) { const dx = r[k] - r[k - 2], dz = r[k + 1] - r[k - 1], s = min(1, max(0, ((X - r[k - 2]) * dx + (Z - r[k - 1]) * dz) / (dx * dx + dz * dz || 1))), d = hypot(X - r[k - 2] - dx * s, Z - r[k - 1] - dz * s); if (d < b[0]) b = [d, r[3]]; } return b[1]; }
 
 /* inside the carriageway of any road at height y; m: how deep */
 function onRoad(x, z, y, m = 0, maxC = 3) {

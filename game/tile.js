@@ -22,9 +22,13 @@ export const sampler = h => (x, z) => { const u = Math.min(GN - 1e-4, Math.max(0
 
 const LV = (m, sd, lev) => m == 0 ? (lev <= 2 ? 12 : [0, 8, 9][sd % 3]) : m == 1 ? [1, 10, 1, 11][sd % 4] : m == 3 ? [3, 13][sd % 2] : m;
 
+/* HM has the trenches of tunnels cut in it, D.v holds the ground lying above them: [grid point, cm, ...] */
+const surfaceOf = (D, HM) => { if (!D.v) return HM; const o = HM.slice(); for (let i = 0; i < D.v.length; i += 2) o[D.v[i]] = D.v[i + 1] / 100; return o; };
+const TUBE = 4.9;   // clearance, as CLEAR in map/tunnels.py
+
 export function buildTile(D, HM, hi = false) {
   D.k = D.k.filter(q => !NODECK.some(([x, z, r]) => Math.hypot((q[2] + q[5]) / 20 + D.i * T - R - x, (q[3] + q[6]) / 20 + D.j * T - R - z) < r));
-  const DB = D.b.filter(b => keep(b, D.i * T - R, D.j * T - R)), hAt = sampler(HM); let ymin = 1e9; for (let k = 0; k < HM.length; k++) if (HM[k] < ymin) ymin = HM[k];
+  const DB = D.b.filter(b => keep(b, D.i * T - R, D.j * T - R)), SURF = surfaceOf(D, HM), hAt = sampler(SURF), trenchAt = sampler(HM); let ymin = 1e9; for (let k = 0; k < HM.length; k++) if (HM[k] < ymin) ymin = HM[k];
   let cap = 4096, nv = 0, ni = 0, pos = new Float32Array(cap * 3), nor = new Int8Array(cap * 4), uv = new Float32Array(cap * 2), cl = new Uint8Array(cap * 4), idx = new Uint32Array(cap * 3), top = ymin + 4;
   const grow = () => { cap *= 2; const f = (T_, a, n) => { const b = new T_(cap * n); b.set(a); return b; }; pos = f(Float32Array, pos, 3); nor = f(Int8Array, nor, 4); uv = f(Float32Array, uv, 2); cl = f(Uint8Array, cl, 4); idx = f(Uint32Array, idx, 3); };
   const v = (x, y, z, nx, ny, nz, u, w, c, l) => { if (nv + 1 > cap) grow(); pos[nv * 3] = x; pos[nv * 3 + 1] = y; pos[nv * 3 + 2] = z; nor[nv * 4] = nx * 127; nor[nv * 4 + 1] = ny * 127; nor[nv * 4 + 2] = nz * 127; uv[nv * 2] = u; uv[nv * 2 + 1] = w; cl[nv * 4] = c[0]; cl[nv * 4 + 1] = c[1]; cl[nv * 4 + 2] = c[2]; cl[nv * 4 + 3] = l; if (y > top) top = y; return nv++; };
@@ -139,6 +143,27 @@ export function buildTile(D, HM, hi = false) {
       let ok = true; for (const q of segs) if ((q[5] < 7 || q[5] > 7) && sd2(q, mx, mz) < q[4] + 1.1) { ok = false; break; } if (ok) { const pw = foot ? .3 : Math.min(w * .62, 3.2); box(mx, mz, -uz, ux, pw, foot ? .3 : .55, g0 - 1, my - th + .05, side, 5); if (!foot) box(mx, mz, -uz, ux, Math.min(w * .92, 5.5), .7, my - th - .8, my - th + .02, side, 5, side, 5, true); } }
     if (!hi) sol.push({ x: mx + ox, z: mz + oz, y0: Math.min(ay, by) - th, y1: Math.max(ay, by) + .03, ya: A[1] + .03, yb: B[1] + .03, hx: w, hz: L / 2 + e, s: ux, c: uz });
   });
+  const roof = { pos: [], uv: [], idx: [] }, LIT = hex('#fff1d6'), TILE = hex('#b9b6aa'), CONC = hex('#7f7b74'), BED = hex('#80756a');
+  for (const [c, fl, s0, hw, X0, Z0, Y0, X1, Z1, Y1, nax, naz, nbx, nbz, ...rest] of D.g || []) {
+    const w = hw / 10, n = rest.length / 3, off = rest.slice(0, n).map(v => v / 10), ta = rest.slice(n, 2 * n).map(v => v / 100), tb = rest.slice(2 * n).map(v => v / 100), ay = Y0 / 100, by = Y1 / 100;
+    const A = (o, h) => [X0 / 10 + nax / 1000 * o, ay + h, Z0 / 10 + naz / 1000 * o], B = (o, h) => [X1 / 10 + nbx / 1000 * o, by + h, Z1 / 10 + nbz / 1000 * o], dx = (X1 - X0) / 10, dz = (Z1 - Z0) / 10, L = Math.hypot(dx, dz) || 1e-3, ux = dx / L, uz = dz / L, mx = (X0 + X1) / 20, mz = (Z0 + Z1) / 20, my = (ay + by) / 2, rail = c > 7;
+    quad(A(w, .04), B(w, .04), B(-w, .04), A(-w, .04), [0, 1, 0], rail ? BED : ASPHALT); quad(A(-w, TUBE), B(-w, TUBE), B(w, TUBE), A(w, TUBE), [0, -1, 0], CONC);
+    for (const [bit, o] of [[1, -w], [2, w]]) {
+      if (!rail) beam(...A(o - Math.sign(o) * .5, 0), ...B(o - Math.sign(o) * .5, 0), .5, -.1, .18, PAVE, 5); if (!(fl & bit)) continue;
+      for (const [y0, y1, col] of [[-.6, 3, TILE], [3, TUBE, CONC]]) o > 0 ? quad(B(o, y0), A(o, y0), A(o, y1), B(o, y1), [uz, 0, -ux], col) : quad(A(o, y0), B(o, y0), B(o, y1), A(o, y1), [-uz, 0, ux], col);
+      if (!hi) sol.push({ x: mx - uz * (o + Math.sign(o) * .3) + ox, z: mz + ux * (o + Math.sign(o) * .3) + oz, y0: Math.min(ay, by) - 1, y1: Math.max(ay, by) + TUBE + .1, hx: .3, hz: L / 2 + .05, s: ux, c: uz });
+    }
+    if (Math.floor(s0 / 55) % 2 == 0) for (const o of w > 5 ? [-w * .45, w * .45] : [0]) box(mx - uz * o, mz + ux * o, ux, uz, 1.1, .16, my + TUBE - .14, my + TUBE - .02, LIT, 15, LIT, 15, true);
+    if (rail) rails(...A(0, .04), ...B(0, .04), .04, c == 9);
+    else if (hi && fl & 256) { const f = fl >> 2 & 7, b = fl >> 5 & 7, W = w - 1, s = s0 / 10; for (let i = 1; i < f + b; i++) { const o = -W + 2 * W * i / (f + b), style = i != b ? 1 : f + b > 3 ? 2 : 0, [dash, gap] = DASH[style], P = dash + gap; for (const q of style == 2 ? [-.17, .17] : [0]) for (let t = Math.floor(s / P) * P; t < s + L; t += P) { const t0 = Math.max(t, s) - s, t1 = Math.min(t + dash, s + L) - s, a = style == 2 ? .08 : .13; if (t1 - t0 < .05) continue; const at = (t, o) => { const p = A(o, .06), r = B(o, .06); return p.map((v, k) => v + (r[k] - v) * t / L); }; quad(at(t0, o + q + a), at(t1, o + q + a), at(t1, o + q - a), at(t0, o + q - a), [0, 1, 0], LINE); } } }
+    if (hi) continue;
+    const s = roof.pos.length / 3; for (let i = 0; i < n; i++) for (const [p, y] of [[A(off[i], 0), ta[i]], [B(off[i], 0), tb[i]]]) { roof.pos.push(p[0], y, p[2]); roof.uv.push(p[0] / T, p[2] / T); }
+    for (let i = 0; i + 1 < n; i++) {
+      const k = s + i * 2; roof.idx.push(k + 2, k + 3, k + 1, k + 2, k + 1, k); const over = off[i + 1] > -w && off[i] < w, m = Math.max(1, Math.ceil(Math.max(Math.abs(ta[i + 1] - ta[i]), Math.abs(tb[i + 1] - tb[i])) / .3));
+      for (let j = 0; j < m; j++) { const f = (j + .5) / m, a = ta[i] + (ta[i + 1] - ta[i]) * f, b = tb[i] + (tb[i + 1] - tb[i]) * f, o = off[i] + (off[i + 1] - off[i]) * f, th = over ? Math.max(.2, Math.min(a - ay, b - by) - TUBE) : 1.5; sol.push({ x: mx - uz * o + ox, z: mz + ux * o + oz, y0: Math.min(a, b) - th, y1: Math.max(a, b), ya: a, yb: b, hx: (off[i + 1] - off[i]) / m / 2 + .02, hz: L / 2 + .1, s: ux, c: uz }); }
+    }
+  }
+  for (const [X, Z, ux, uz, half, y0, y1] of D.gw || []) { box(X / 10, Z / 10, ux / 1000, uz / 1000, half / 10, .3, y0 / 100, y1 / 100, side, 5, side, 5, true); if (!hi) sol.push({ x: X / 10 + ox, z: Z / 10 + oz, y0: y0 / 100, y1: y1 / 100, hx: .3, hz: half / 10, s: ux / 1000, c: uz / 1000 }); }
   for (const [ax, az, ay, bx, bz, by] of D.e || []) {
     const x0 = ax / 10, z0 = az / 10, x1 = bx / 10, z1 = bz / 10, dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz) || 1, y = t => ay / 10 + 25 + (by - ay) / 10 * t - 4 * t * (1 - t) * Math.min(9, L * .03);
     for (const [o, u] of [[-5.5, 0], [5.5, 0], [0, 6]]) for (let i = 0; i < 5; i++) { const t = i / 5, q = t + .2, a = -dz / L * o, b = dx / L * o; beam(x0 + dx * t + a, y(t) + u, z0 + dz * t + b, x0 + dx * q + a, y(q) + u, z0 + dz * q + b, .06, -.06, .06, DARK, 5); }
@@ -162,13 +187,13 @@ export function buildTile(D, HM, hi = false) {
   if (hi) {
     const inT = (x, z) => x >= 0 && z >= 0 && x < T && z < T;
     for (const r of D.r) {
-      const c = r[0], br = r[3] & 2; if (br || c > 3 && c < 8) continue; const w = r[1] / 20;
+      const c = r[0], br = r[3] & 2, hAt_ = r[3] & 512 ? trenchAt : hAt; if (br || c > 3 && c < 8) continue; const w = r[1] / 20;
       for (let i = 6; i < r.length; i += 2) {
         const ax = r[i - 2] / 10, az = r[i - 1] / 10, bx = r[i] / 10, bz = r[i + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < .3) continue; const n = Math.ceil(L / (c > 7 ? 9 : 5)), dx = (bx - ax) / n, dz = (bz - az) / n, l = L / n, nx = -dz / l, nz = dx / l;
         for (let q = 0; q < n; q++) {
           const x0 = ax + dx * q, z0 = az + dz * q, x1 = x0 + dx, z1 = z0 + dz, mx = x0 + dx / 2, mz = z0 + dz / 2; if (!inT(mx, mz)) continue;
-          if (c > 7) { const y0 = hAt(x0, z0), y1 = hAt(x1, z1), up = Math.max(0, hAt(mx, mz) - (y0 + y1) / 2); if (c == 8) beam(x0, y0 + up, z0, x1, y1 + up, z1, 1.5, -.2, .14, BALL, 6, BALL, 14, false, .125); rails(x0, y0 + up, z0, x1, y1 + up, z1, c == 8 ? .14 : .03, c == 9); continue; }
-          for (const s of [-1, 1]) { const o = s * (w + .14), X0 = x0 + nx * o, Z0 = z0 + nz * o; for (const [p, q] of openRoadside(X0, Z0, dx / l, dz / l, l, r, mx, mz)) { const a = X0 + dx / l * p, b = Z0 + dz / l * p, e = X0 + dx / l * q, f = Z0 + dz / l * q; beam(a, hAt(a, b), b, e, hAt(e, f), f, .15, -.1, .15, KERB, 5); } }
+          if (c > 7) { const y0 = hAt_(x0, z0), y1 = hAt_(x1, z1), up = Math.max(0, hAt_(mx, mz) - (y0 + y1) / 2); if (c == 8) beam(x0, y0 + up, z0, x1, y1 + up, z1, 1.5, -.2, .14, BALL, 6, BALL, 14, false, .125); rails(x0, y0 + up, z0, x1, y1 + up, z1, c == 8 ? .14 : .03, c == 9); continue; }
+          for (const s of [-1, 1]) { const o = s * (w + .14), X0 = x0 + nx * o, Z0 = z0 + nz * o; for (const [p, q] of openRoadside(X0, Z0, dx / l, dz / l, l, r, mx, mz)) { const a = X0 + dx / l * p, b = Z0 + dz / l * p, e = X0 + dx / l * q, f = Z0 + dz / l * q; beam(a, hAt_(a, b), b, e, hAt_(e, f), f, .15, -.1, .15, KERB, 5); } }
         }
       }
     }
@@ -202,10 +227,11 @@ export function buildTile(D, HM, hi = false) {
     for (let j = 0; j <= GN; j++) { const z = j * C, X = []; for (let q = 1; q < w.length; q++) { const r = w[q]; for (let i = 0, k = r.length - 2; i < r.length; k = i, i += 2) { const z0 = r[k + 1] / 10, z1 = r[i + 1] / 10; if (z0 > z != z1 > z) X.push((r[k] + (r[i] - r[k]) * (z - z0) / (z1 - z0)) / 10); } } X.sort((a, b) => a - b); for (let q = 0; q + 1 < X.length; q += 2) for (let i = Math.max(0, Math.ceil(X[q] / C)); i <= Math.min(GN, X[q + 1] / C); i++) inn[j * (GN + 1) + i] = 1; }
     for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const k = j * (GN + 1) + i; if (inn[k] | inn[k + 1] | inn[k + GN + 1] | inn[k + GN + 2]) wm[j * GN + i] = id + 1; } }
   for (let j = 0; j < GN; j++) for (let i = 0; i < GN;) { const a = wm[j * GN + i]; let e = i + 1; while (e < GN && wm[j * GN + e] == a) e++; if (a) wp.push(i * 5, j * 5, e * 5, j * 5 + 5, wl[a - 1]); i = e; }
+  if (roof.idx.length) out.roof = { pos: new Float32Array(roof.pos), uv: new Float32Array(roof.uv), idx: new Uint32Array(roof.idx) };
   if (wl.length) { out.wm = wm; out.wl = wl; out.wp = Float32Array.from(wp); }
   /* the skirt hides gaps between levels of detail */
   { const n = GN + 1, V = n * n + 4 * n, gp = new Float32Array(V * 3), gn = new Int8Array(V * 4), h = (i, j) => HM[Math.min(GN, Math.max(0, j)) * n + Math.min(GN, Math.max(0, i))]; let k = 0; const put = (i, j, d) => { const q = 1 / Math.hypot((h(i - 1, j) - h(i + 1, j)) / 10, 1, (h(i, j - 1) - h(i, j + 1)) / 10) * 127; gp[k * 3] = i * 5; gp[k * 3 + 1] = h(i, j) - d; gp[k * 3 + 2] = j * 5; gn[k * 4] = (h(i - 1, j) - h(i + 1, j)) / 10 * q; gn[k * 4 + 1] = q; gn[k * 4 + 2] = (h(i, j - 1) - h(i, j + 1)) / 10 * q; k++; };
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) put(i, j, 0); for (let i = 0; i < n; i++) put(i, 0, 7); for (let i = 0; i < n; i++) put(i, GN, 7); for (let i = 0; i < n; i++) put(0, i, 7); for (let i = 0; i < n; i++) put(GN, i, 7); out.gp = gp; out.gn = gn; out.normalMap = Uint8Array.from(gn.subarray(0, n * n * 4), v => Math.round((v / 127 + 1) * 127.5));
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) put(i, j, 0); for (let i = 0; i < n; i++) put(i, 0, 7); for (let i = 0; i < n; i++) put(i, GN, 7); for (let i = 0; i < n; i++) put(0, i, 7); for (let i = 0; i < n; i++) put(GN, i, 7); out.gp = gp; out.gn = gn; let shade = gn; if (D.v) { const S = (i, j) => SURF[Math.min(GN, Math.max(0, j)) * n + Math.min(GN, Math.max(0, i))]; shade = gn.slice(); for (let q = 0; q < D.v.length; q += 2) for (const e of [0, 1, -1, n, -n]) { const p = D.v[q] + e; if (p < 0 || p >= n * n) continue; const i = p % n, j = p / n | 0, a = (S(i - 1, j) - S(i + 1, j)) / 10, b = (S(i, j - 1) - S(i, j + 1)) / 10, l = 127 / Math.hypot(a, 1, b); shade[p * 4] = a * l; shade[p * 4 + 1] = l; shade[p * 4 + 2] = b * l; } } out.normalMap = Uint8Array.from(shade.subarray(0, n * n * 4), v => Math.round((v / 127 + 1) * 127.5));
     const levels = terrainLevels(HM, n), { index, ranges } = levelIndex(levels); out.gi = index; out.ranges = ranges; out.levels = levels.map(t => ({ tri: Uint16Array.from(t.tri), half: Int32Array.from(t.half) })); }
   D.t = D.t.filter((v, i) => { i &= ~1; const x = D.t[i] + D.i * T - R, z = D.t[i + 1] + D.j * T - R; return !NOTREE.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2]); });
   out.trees = new Float32Array(D.t.length / 2 * 3); for (let i = 0; i < D.t.length / 2; i++) out.trees.set([D.t[i * 2], D.t[i * 2 + 1], hAt(D.t[i * 2], D.t[i * 2 + 1])], i * 3); out.h = HM; out.names = D.n; out.rs = [];
@@ -219,7 +245,13 @@ export function drawGround(g, S, D) {
   const path = (r, close) => { g.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i], r[i + 1]); if (close) g.closePath(); };
   for (const l of D.l) { g.beginPath(); for (let i = 1; i < l.length; i++) path(l[i], 1); g.fillStyle = LAND[l[0]]; g.fill('evenodd'); if (l[0] == 5) { g.strokeStyle = '#e9e6da'; g.lineWidth = 3; g.stroke(); } }
   for (const w of D.w) { g.beginPath(); for (let i = 1; i < w.length; i++) path(w[i], 1); g.strokeStyle = '#8d8a5c'; g.lineWidth = 40; g.stroke(); g.fillStyle = '#4c5f50'; g.fill('evenodd'); }
-  const R_ = D.r.filter(r => S < 300 || !(r[3] & 2)).map(r => ({ c: r[0], w: r[1], one: r[3] & 1, p: r.slice(4) })), line = (r, w, c) => { g.beginPath(); path(r.p); g.lineWidth = w; g.strokeStyle = c; g.stroke(); };
+  /* the ground above a tunnel, by its portals: the round end of the ramp must not be painted there */
+  const portals = [], ends = new Map(), end = (x, z) => x + ',' + z; for (const q of D.g || []) for (const k of [end(q[4], q[5]), end(q[7], q[8])]) ends.set(k, (ends.get(k) || 0) + 1);
+  const mouths = [...ends].filter(e => e[1] == 1).map(e => e[0].split(',').map(Number));
+  for (const q of D.g || []) for (const m of mouths) if (Math.hypot(m[0] - (q[4] + q[7]) / 2, m[1] - (q[5] + q[8]) / 2) < 95 && Math.abs((m[0] - q[4]) * q[10] + (m[1] - q[5]) * q[11]) < q[3] * 1000) { // the asphalt goes half a metre in, so that no grass shows at the joint
+    const w = q[3] + 16, L = Math.hypot(q[7] - q[4], q[8] - q[5]) || 1, dx = (q[7] - q[4]) / L * 5, dz = (q[8] - q[5]) / L * 5, a = ends.get(end(q[4], q[5])) == 1 ? 1 : 0, b = ends.get(end(q[7], q[8])) == 1 ? 1 : 0, corner = (x, z, nx, nz, s) => [x + nx * w * s / 1000, z + nz * w * s / 1000], A = s => corner(q[4] + dx * a, q[5] + dz * a, q[10], q[11], s), B = s => corner(q[7] - dx * b, q[8] - dz * b, q[12], q[13], s); portals.push([m, [...A(1), ...B(1), ...B(-1), ...A(-1)]]);
+  }
+  const R_ = D.r.filter(r => S < 300 || !(r[3] & 2)).map(r => ({ c: r[0], w: r[1], ramp: r[3] & 512 && portals.filter(([m]) => [4, r.length - 2].some(i => Math.hypot(r[i] - m[0], r[i + 1] - m[1]) < 20)), p: r.slice(4) })), line = (r, w, c) => { if (r.ramp) { g.save(); for (const [, q] of r.ramp) { g.beginPath(); g.rect(0, 0, T * 10, T * 10); path(q, 1); g.clip('evenodd'); } } g.beginPath(); path(r.p); g.lineWidth = w; g.strokeStyle = c; g.stroke(); if (r.ramp) g.restore(); };
   if (S > 300) for (const b of D.b) { g.beginPath(); for (let i = 9; i < b.length; i++) path(b[i], 1); g.fillStyle = '#4a454059'; g.strokeStyle = '#3a353026'; g.lineWidth = 34; g.stroke(); g.fill(); }
   for (const c of [7, 6]) for (const r of R_) if (r.c == c) line(r, Math.max(r.w, 14), ROAD[c]);
   for (const r of R_) if (r.c < 4 || r.c == 5) line(r, r.w + 46, '#b3aca0');
