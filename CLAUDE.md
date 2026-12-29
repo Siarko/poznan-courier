@@ -40,6 +40,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `tile.js` | geometria i tekstura jednego kwadratu, działa w `city-worker.js` |
 | `traffic.js` | ruch uliczny, tramwaje, pociągi |
 | `combat.js` | wrogowie, pociski, tryby |
+| `rack.js` | szuflady z rakietami po bokach auta i model rakiety gracza |
 | `courier.js` | zlecenia, garaże, nawigacja (`PL` = garaże, `JOBS` = zlecenia) |
 | `clouds.js`, `voxel.js` | chmury; kostkowanie siatek i odłamki |
 | `landmarks.js` | silnik modeli (`Vol`), paleta, pierwsze zabytki |
@@ -70,6 +71,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `fin`: trzy zlecenia do garażu; `reg`: trasy, pościg, wyspa; `ga`: garaże
 - `m2`: zrzuty z `views.mjs` do `output/n_*.jpg` (`T=2` = noc); `z3`: jazda, lądowanie i walenie z `cases.mjs`; `dbg`: przejazd po mostach
 - `pf`: trójkąty i wywołania rysowania; `brk`: rozbijanie detali
+- `rk`: celność rakiet względem celownika i zrzuty szuflad do `output/rk_*.jpg` (`PART=aim|foes|fly|road` = jedna część)
 - bez przeglądarki: `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 
 Po większej zmianie: `fin`, `reg` i zrzuty miejsc, których dotyczyła.

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { voxelize, meshVox, cloneVox, carve, voxMaterial, voxGeo, createDebris } from './voxel.js';
 import { storage } from './storage.js';
+import { createRack } from './rack.js';
 
 export const CFG = {
-  hp: 100, rockets: 8, reload: 1.7, fireGap: .32, flares: 4, flareReload: 7, repairHidden: 5, lockTime: .55, lockRange: 800,
+  hp: 100, rockets: 8, reload: 1.7, fireGap: .32, rail: { t: .2, acc: 90 }, flares: 4, flareReload: 7, repairHidden: 5, lockTime: .55, lockRange: 800, reticle: 260, aimRange: 900,
   // v: m/s, turn: rad/s, life: s, fuse: proximity radius, blast: damage radius
   shot: {
     homing: { v: 115, v0: 42, acc: 75, turn: .3, blind: .26, life: 7.5, dmg: 20, fuse: 4.2, blast: 11 },
@@ -86,7 +87,7 @@ export function createCombat(g) {
   }
   const imesh = (gg, c, n) => { const o = new THREE.InstancedMesh(gg, c, n); o.frustumCulled = false; o.count = 0; scene.add(o); return o; };
   const missB = new Batch().geom(new THREE.CylinderGeometry(.17, .17, 2.6, 8), M4(0, 0, 0, PI / 2), '#f2efe8').geom(new THREE.ConeGeometry(.17, .6, 8), M4(0, 0, 1.6, PI / 2), RD); B3(missB, 0, -.45, -1.1, .05, .9, .5, DK); B3(missB, 0, -.025, -1.1, .9, .05, .5, DK);
-  const iMiss = imesh(voxGeo(geo(missB), .12), VM, 70), iShell = imesh(new THREE.BoxGeometry(.28, .28, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, .7) }), 160);
+  const rack = createRack({ g, imesh, VM, S, CFG, snd: () => snd }), iMiss = imesh(voxGeo(geo(missB), .12), VM, 70), iShell = imesh(new THREE.BoxGeometry(.28, .28, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, .7) }), 160);
 
   const say = (t, d) => g.msg(t, d), ground = (x, z) => max(g.groundH(x, z, 1e4), g.waterY(x, z)), seaD = (x, z) => g.terrainH(x, z) - g.waterY(x, z), dist = (a, b) => hypot(a.x - b.x, a.y - b.y, a.z - b.z);
   function clear(a, b) { const L = dist(a, b), n = min(70, Math.ceil(L / 9)); for (let i = 1; i < n; i++) { const t = i / n, x = mix(a.x, b.x, t), y = mix(a.y, b.y, t), z = mix(a.z, b.z, t); if (g.terrainH(x, z) > y || g.blocked(x, y, z, 0)) return false; } return true; }
@@ -108,7 +109,7 @@ export function createCombat(g) {
 
   function shoot(kind, p, dir, mine, target, vel) {
     const c = CFG.shot[kind], s = { kind, c, mine, p: p.clone(), d: dir.clone().normalize(), v: c.v0, life: c.life, tgt: target, t: 0, trail: 0, vis: 1, visT: 0, near: 1e9, warned: false }; if (vel) s.v += max(0, vel.dot(s.d)) * .8; S.shots.push(s);
-    if (kind != 'flak' && kind != 'shell') { snd.noise(mine ? 1500 : 1000, .8, mine ? .5 : clamp(1.1 / (1 + dist(p, st.p) / 120), 0, .5), .7, 'bandpass', 300); part(p.x, p.y, p.z, 0, 0, 0, .12, 1.5, 4, 5, 3.4, 1.6, veil(p), 1); } else if (kind == 'shell') { snd.boom(p, .7); part(p.x, p.y, p.z, 0, 0, 0, .14, 2, 7, 6, 4, 1.6, veil(p), 1); }
+    if (kind != 'flak' && kind != 'shell') { snd.noise(mine ? 1500 : 1000, .8, mine ? .5 : clamp(1.1 / (1 + dist(p, st.p) / 120), 0, .5), .7, 'bandpass', 300); if (!mine) part(p.x, p.y, p.z, 0, 0, 0, .12, 1.5, 4, 5, 3.4, 1.6, veil(p), 1); } else if (kind == 'shell') { snd.boom(p, .7); part(p.x, p.y, p.z, 0, 0, 0, .14, 2, 7, 6, 4, 1.6, veil(p), 1); }
     return s;
   }
   function hitFoe(e, dmg, why, at = null) {
@@ -124,9 +125,35 @@ export function createCombat(g) {
     else { const d = dist(st.p, s.p); if (d < s.c.blast) { const k = direct == st ? 1 : clamp(1.25 - d / s.c.blast, 0, 1); hurt(s.c.dmg * k, s.p); a1.subVectors(st.p, s.p).normalize(); st.v.addScaledVector(a1, 9 * k * (small ? .15 : 1)); if (!small) st.w.add(a2.randomDirection().multiplyScalar(1.6 * k)); } }
     s.life = -1; if (!small) g.impact(s.p, s.kind, s.mine);
   }
+  const solidAt = p => p.y < max(g.terrainH(p.x, p.z), g.waterY(p.x, p.z)) || g.hitAny(p.x, p.y, p.z, .1);
+  /* what the reticle covers on screen; a ray from the camera, because the rockets start beside and below it */
+  function aimPoint() {
+    const o = cam.position, d = V().copy(st.p).addScaledVector(f, CFG.reticle).sub(o).normalize(), p = V(), start = max(4, a1.subVectors(st.p, o).dot(d) + 3), on = t => p.copy(o).addScaledVector(d, t); let far = CFG.aimRange, foe = null;
+    for (const e of S.foes) { if (e.dead || e.k == 'ship') continue; a1.subVectors(e.p, o); const t = a1.dot(d); if (t > start && t < far && a1.lengthSq() - t * t < (CFG.foe[e.k].r * 1.15) ** 2) { far = t; foe = e; } }
+    const ships = S.foes.filter(e => e.k == 'ship' && !e.dead);
+    for (let t = start; t < far; t += 2) if (solidAt(on(t)) || ships.some(e => inShip(e, p, 0))) { for (let k = 0; k < 4 && t > start; k++) { t -= .5; if (!solidAt(on(t))) break; } return { p: on(t), o: o.clone(), d, foe: null }; }
+    return { p: on(far), o: o.clone(), d, foe };
+  }
+  const flight = (c, v0, D) => { const t = (c.v - v0) / c.acc, d = (v0 + c.v) / 2 * t; return D > d ? t + (D - d) / c.v : (sqrt(v0 * v0 + 2 * c.acc * D) - v0) / c.acc; };
+  /* joining the line of sight early keeps the rocket off things the player sees over from the camera */
+  const sightPoint = (s, out) => { const { o, d } = s.sight; const t = out.subVectors(s.p, o).dot(d) + max(12, s.v * .08); return out.copy(o).addScaledVector(d, t); };
+  /* on the rail the rocket moves with the car; it gets its own course when it leaves the drawer */
+  function rail(s, dt) {
+    s.rail += dt; const R = CFG.rail, x = .5 * R.acc * s.rail ** 2; s.p.copy(s.slot); s.p.z += x; s.p.applyQuaternion(st.q).add(st.p); s.d.copy(f); if (random() < dt * 90) { a1.copy(s.p).addScaledVector(f, -.6); part(a1.x, a1.y, a1.z, st.v.x - f.x * 9, st.v.y - f.y * 9, st.v.z - f.z * 9, .5, .12, .7, .8, .78, .74, .5); }
+    a1.copy(s.p).addScaledVector(f, -.6); glow(a1, .45 + random() * .2, 6, 3, 1, .9); if (s.rail < R.t) return;
+    s.rail = null; s.t = 0; const v = max(0, st.v.dot(f)) + R.acc * R.t, T = s.tgt;
+    if (T && !T.dead) { a2.subVectors(T.p, s.p).normalize(); s.d.lerp(a2, .5).normalize(); }
+    else { const e = s.aim.foe; if (!e || e.dead) { s.sight = s.aim; sightPoint(s, a1); } else { a1.copy(e.p); for (let i = 0; i < 2; i++) { const t = flight(s.c, v, dist(a1, s.p)); a1.copy(e.p).addScaledVector(e.v, t); } } a1.sub(s.p).normalize(); if (a1.dot(f) > .5) s.d.copy(a1); else s.sight = null; }
+    s.v = max(R.acc * R.t, st.v.dot(s.d) + R.acc * R.t);
+  }
+  function launch(q) {
+    const slot = rack.take(), p = slot.clone().applyQuaternion(st.q).add(st.p), s = shoot('mine', p, f, true, q.tgt, null); Object.assign(s, { rail: 0, slot, aim: q.aim }); S.rockets--; S.fire = CFG.fireGap;
+    a1.copy(p).addScaledVector(f, -.6); part(a1.x, a1.y, a1.z, st.v.x, st.v.y, st.v.z, .12, .4, 1.1, 5, 3.4, 1.6, 1, 1, 0);
+  }
   function moveShots(dt) {
     let inc = null, iT = 1e9;
     for (const s of S.shots) {
+      if (s.rail != null) { rail(s, dt); continue; }
       s.t += dt; s.life -= dt; const c = s.c; s.v = min(s.v + c.acc * dt, max(c.v, s.v - 40 * dt)); const old = a2.copy(s.p).clone();
       if (c.turn && s.tgt) {
         const T = s.tgt, tp = T === st ? st.p : T.p, tv = T === st ? st.v : T.v || a3.set(0, 0, 0); if (T.dead || T.life <= 0) s.tgt = null; else {
@@ -139,21 +166,23 @@ export function createCombat(g) {
           if (D < s.near) s.near = D; else if (D > s.near + 14 && s.near < 70 && s.t > .8) { s.tgt = null; s.life = min(s.life, 1.6); if (!s.mine && T === st) S.dodged = (S.dodged || 0) + 1, S.score += 10; }
         }
       }
+      if (s.sight) s.d.copy(sightPoint(s, a1).sub(s.p).normalize());
       if (s.kind == 'shell') s.d.y -= 9 / s.v * dt, s.d.normalize();
       s.p.addScaledVector(s.d, s.v * dt); const seg = s.v * dt;
       if ((s.visT -= dt) < 0) { s.visT = .12; s.vis = veil(s.p); }
-      if (s.kind != 'flak' && s.kind != 'shell') { s.trail += seg; const st_ = g.coarse ? 6 : 2.6; while (s.trail > st_) { s.trail -= st_; const x = s.p.x - s.d.x * (s.trail + 1.4), y = s.p.y - s.d.y * (s.trail + 1.4), z = s.p.z - s.d.z * (s.trail + 1.4), w = s.mine ? .8 : .72; part(x, y, z, rr(-.6, .6), rr(-.3, .8), rr(-.6, .6), s.mine ? .9 : 1.7, .4, s.mine ? 1.6 : 2.3, w, w * .97, w * .93, .5 * s.vis, 0, 1); } const D = dist(s.p, cam.position); a1.copy(s.p).addScaledVector(s.d, -1.6); glow(a1, max(1.1, D * .011), 6, 3, 1, .9 * s.vis); }
+      if (s.kind != 'flak' && s.kind != 'shell') { s.trail += seg; const st_ = g.coarse ? 6 : 2.6, tl = s.mine ? .55 * rack.scale(s.t) : 1.6; while (s.trail > st_) { s.trail -= st_; const x = s.p.x - s.d.x * (s.trail + tl), y = s.p.y - s.d.y * (s.trail + tl), z = s.p.z - s.d.z * (s.trail + tl), w = s.mine ? .8 : .72; part(x, y, z, rr(-.6, .6), rr(-.3, .8), rr(-.6, .6), s.mine ? .9 : 1.7, s.mine ? min(.4, .15 + s.t) : .4, s.mine ? 1.6 : 2.3, w, w * .97, w * .93, .5 * s.vis, 0, 1); } const D = dist(s.p, cam.position); a1.copy(s.p).addScaledVector(s.d, -tl); glow(a1, max(s.mine ? min(1.1, .5 + s.t * 2) : 1.1, D * .011), 6, 3, 1, .9 * s.vis); }
       else { const D = dist(s.p, cam.position); glow(s.p, max(s.kind == 'shell' ? 1.4 : .7, D * (s.kind == 'shell' ? .012 : .006)), 5, 2.4, .5, .8 * s.vis); }
       // nearest point of the segment covered this frame, so fast shots cannot skip a target
       const near = (c0, rad) => { a1.subVectors(c0, old); const k = clamp(a1.dot(s.d), 0, seg); return a1.addScaledVector(s.d, -k).lengthSq() < rad * rad; };
       if (s.mine) { for (const e of S.foes) if (!e.dead && (e.k == 'ship' ? inShip(e, s.p, 3) : near(e.p, CFG.foe[e.k].r))) { explode(s, e); break; } }
       else { if (!S.dead && near(st.p, c.fuse)) explode(s, st); else { const d = dist(s.p, st.p); a1.subVectors(st.p, s.p); const cl = a1.dot(s.d) / d * s.v - st.v.dot(a1) / d; if (cl > 10 && s.kind != 'flak' && (s.tgt === st || a1.normalize().dot(s.d) > .985)) { s.eta = d / cl; if (s.eta < iT) { iT = s.eta; inc = s; } } else s.eta = null; } for (const q of S.decoys) if (s.life > 0 && s.tgt == q && near(q.p, 6)) { q.life = 0; explode(s, q); } }
-      if (s.life > 0 && s.t > .08) { const h = g.terrainH(s.p.x, s.p.z), wy = g.waterY(s.p.x, s.p.z); if (s.p.y < max(h, wy) || g.hitAny(s.p.x, s.p.y, s.p.z, .1)) { if (h < wy && s.p.y < wy) for (let i = 0; i < 6; i++) part(s.p.x + rr(-1, 1), wy + .5, s.p.z + rr(-1, 1), rr(-3, 3), rr(9, 18), rr(-3, 3), 1, 1, 3.5, .8, .9, .95, .6); s.p.copy(old); explode(s); } }
+      if (s.mine && s.life > 0) { const n = Math.ceil(seg); for (let i = 1; i <= n; i++) { a1.copy(old).addScaledVector(s.d, seg * i / n); if (solidAt(a1)) { s.p.copy(a1); old.copy(a1).addScaledVector(s.d, -seg / n); break; } } }
+      if (s.life > 0 && (s.mine || s.t > .08)) { const h = g.terrainH(s.p.x, s.p.z), wy = g.waterY(s.p.x, s.p.z); if (s.p.y < max(h, wy) || g.hitAny(s.p.x, s.p.y, s.p.z, .1)) { if (h < wy && s.p.y < wy) for (let i = 0; i < 6; i++) part(s.p.x + rr(-1, 1), wy + .5, s.p.z + rr(-1, 1), rr(-3, 3), rr(9, 18), rr(-3, 3), 1, 1, 3.5, .8, .9, .95, .6); s.p.copy(old); explode(s); } }
       if (s.life <= 0 && s.life > -.9 && s.kind != 'flak') explode(s); else if (s.life <= 0 && s.kind == 'flak' && s.life > -.9) explode(s);
     }
     S.shots = S.shots.filter(s => s.life > 0); S.inc = inc; S.eta = iT;
     if (inc && !S.dead) { S.bt = (S.bt || 0) - dt; if (S.bt < 0) { S.bt = clamp(iT * .16, .07, .5); snd.beep(iT < 1 ? 1500 : 1050, .1, .05); } } else S.bt = 0;
-    let m = 0, n = 0; for (const s of S.shots) { q1.setFromUnitVectors(Z, s.d); const M = mt.compose(s.p, q1, one); if (s.kind == 'flak' || s.kind == 'shell') { if (n < 160) iShell.setMatrixAt(n++, M); } else if (m < 70) iMiss.setMatrixAt(m++, M); } iMiss.count = m; iShell.count = n; iMiss.instanceMatrix.needsUpdate = iShell.instanceMatrix.needsUpdate = true;
+    let m = 0, n = 0; for (const s of S.shots) { q1.setFromUnitVectors(Z, s.d); const M = mt.compose(s.p, q1, one); if (s.kind == 'flak' || s.kind == 'shell') { if (n < 160) iShell.setMatrixAt(n++, M); } else if (s.mine) rack.put(s.p, s.rail == null ? q1 : st.q, rack.scale(s.rail == null ? s.t : 0)); else if (m < 70) iMiss.setMatrixAt(m++, M); } rack.commit(); iMiss.count = m; iShell.count = n; iMiss.instanceMatrix.needsUpdate = iShell.instanceMatrix.needsUpdate = true;
   }
   const mt = new THREE.Matrix4(), one = V(1, 1, 1);
   const inShip = (e, p, m) => { const dx = p.x - e.p.x, dz = p.z - e.p.z, c = cos(e.yaw), s = sin(e.yaw); return abs(dx * c - dz * s) < 6.5 + m && abs(dx * s + dz * c) < 32 + m && p.y < e.p.y + 13 + m; };
@@ -236,8 +265,8 @@ export function createCombat(g) {
   const lk = V(), look = () => cam.getWorldDirection(lk);
   function fire() {
     if (S.mode == 'courier') return;
-    if (S.dead || S.fire > 0) return; if (S.rockets < 1) { if (S.fire < -.4) { S.fire = 0; snd.beep(220, .08, .05); say('Rakiety się ładują', .8); } return; } S.fire = CFG.fireGap; S.rockets--; S.sideR = -(S.sideR || 1);
-    const locked = S.lock && S.lockT >= CFG.lockTime, p = V(S.sideR * .75, -.05, 1.6).applyQuaternion(st.q).add(st.p), d = a1.copy(f); if (locked) { a2.subVectors(S.lock.p, st.p).normalize(); d.lerp(a2, .5).normalize(); } else { a2.copy(look()); if (a2.dot(f) > .8) d.lerp(a2, .5).normalize(); } const s = shoot('mine', p, d, true, locked ? S.lock : null, st.v); s.v = max(s.v, st.v.length() + 45);
+    if (S.dead || S.queued || S.fire > 0) return; if (S.rockets < 1) { if (S.fire < -.4) { S.fire = 0; snd.beep(220, .08, .05); say('Rakiety się ładują', .8); } return; }
+    S.queued = { aim: aimPoint(), tgt: S.lock && S.lockT >= CFG.lockTime ? S.lock : null };
   }
   function flare() { if (S.dead || S.mode == 'courier') return; if (S.flares < 1) { snd.beep(220, .08, .05); return; } S.flares--; snd.noise(2600, .9, .35, .5, 'bandpass', 900); for (let i = 0; i < 6; i++) { const q = { p: st.p.clone(), v: V((i - 2.5) * 7, rr(-6, 3), rr(-16, -8)).applyQuaternion(st.q).addScaledVector(st.v, .55), life: rr(2.2, 3), dead: false }; S.decoys.push(q); } }
   function flares(dt) { for (const q of S.decoys) { q.life -= dt; q.v.y -= 7 * dt; q.v.multiplyScalar(1 - .7 * dt); q.p.addScaledVector(q.v, dt); const v = 1; glow(q.p, 2.6 + random(), 7, 5, 3, v); if (random() < dt * 45) part(q.p.x, q.p.y, q.p.z, 0, .6, 0, 1.3, .4, 1.7, .85, .83, .8, .45); } S.decoys = S.decoys.filter(q => q.life > 0); }
@@ -253,7 +282,7 @@ export function createCombat(g) {
   }
   function hidePanel() { $('over').hidden = true; S.over = false; S.paused = false; document.activeElement?.blur?.(); }
   function pause(on = !S.paused) { if (S.mode == 'courier') { g.co.pause(on); return; } if (S.dead) return; if (on) { S.paused = true; panel('pause'); } else hidePanel(); }
-  const fresh = () => ({ hp: 100, rockets: CFG.rockets, flares: CFG.flares, turbo: 1, dry: false, heat: 0, level: 1, score: 0, kills: 0, time: 0, dead: false, foes: [], shots: [], decoys: [], lock: null, seen: 0, state: 'calm', calm: 11, leave: false, hurt: 0, rec: false, inc: null, spawnT: 0, quiet: 0, noBoost: false });
+  const fresh = () => ({ hp: 100, rockets: CFG.rockets, flares: CFG.flares, turbo: 1, dry: false, heat: 0, level: 1, score: 0, kills: 0, time: 0, dead: false, foes: [], shots: [], decoys: [], lock: null, seen: 0, state: 'calm', calm: 11, leave: false, hurt: 0, rec: false, inc: null, spawnT: 0, quiet: 0, noBoost: false, queued: null });
   function reset() { for (const e of S.foes) drop(e); Object.assign(S, fresh()); hT = 0; }
   function begin(mode) {
     g.co?.off(); hidePanel(); debris.clear(); for (const e of S.foes) drop(e); Object.assign(S, fresh(), { mode }); hT = 0; g.onMode(mode); g.home(); for (const o of g.rings) g.ringOn(o); $('combat').hidden = mode == 'free'; if (mode == 'courier') return;
@@ -263,7 +292,7 @@ export function createCombat(g) {
 
   function update(dt) {
     loops(); if (S.paused) return; if (g.inp.boost && S.mode != 'free') { S.turbo -= dt / CFG.turbo; if (S.turbo <= 0) { S.turbo = 0; S.dry = true; } } else { S.turbo = min(1, S.turbo + dt / CFG.turboRefill); if (S.turbo > .25) S.dry = false; } S.fire -= dt; if (S.trig) fire(); if (S.mode != 'courier') target(dt); if (S.rockets < CFG.rockets) S.rockets = min(CFG.rockets, S.rockets + dt / CFG.reload); if (S.flares < CFG.flares) S.flares = min(CFG.flares, S.flares + dt / CFG.flareReload);
-    flares(dt); debris.update(dt); const any = foes(dt); moveShots(dt); S.hurt = max(0, S.hurt - dt * 1.4); flashT = max(0, flashT - dt * 5); flash.intensity = flashT * flashT * 9000 * (flash.userData.k || 0);
+    flares(dt); debris.update(dt); const any = foes(dt); if (S.dead) S.queued = null; if (rack.update(dt, !!S.queued) && S.queued) { launch(S.queued); S.queued = null; } moveShots(dt); S.hurt = max(0, S.hurt - dt * 1.4); flashT = max(0, flashT - dt * 5); flash.intensity = flashT * flashT * 9000 * (flash.userData.k || 0);
     for (const o of g.rings) if (o.back > 0 && (o.back -= dt) <= 0) g.ringOn(o);
     S.fog = clouds.density(st.p.x, st.p.y, st.p.z); if (S.mode == 'free') return; if (S.mode == 'courier') g.co.update(dt);
     if (S.dead) { S.dieT += dt; if (random() < dt * 50) { part(st.p.x, st.p.y, st.p.z, 0, 3, 0, 1.8, 1, 4, .08, .08, .08, .7); part(st.p.x, st.p.y, st.p.z, 0, 3, 0, .4, 1, 2, 4, 1.6, .3, .7, 1); } if (S.dieT > 2.8 && !S.over && S.mode == 'chase') panel('end'); return; } if (S.mode != 'chase') return;
@@ -288,7 +317,7 @@ export function createCombat(g) {
     c.clearRect(0, 0, W, H); if (S.paused || S.over) return; c.lineJoin = 'round'; c.textAlign = 'center';
     const chase = S.mode == 'chase', arrow = (an, rx, ry, s, col) => { const x = W / 2 + cos(an) * rx, y = H / 2 + sin(an) * ry; c.save(); c.translate(x, y); c.rotate(an); c.fillStyle = col; c.strokeStyle = '#1b1220'; c.lineWidth = 2; c.beginPath(); c.moveTo(s, 0); c.lineTo(-s * .7, s * .75); c.lineTo(-s * .3, 0); c.lineTo(-s * .7, -s * .75); c.closePath(); c.fill(); c.stroke(); c.restore(); return [x, y]; };
     if (S.mode == 'courier') g.co.overlay(c, W, H, { scr, FONT });
-    if (!S.dead && S.mode != 'courier') { const p = scr(a2.copy(st.p).addScaledVector(f, 260)); if (!p.off) { c.strokeStyle = '#fff6e6'; c.lineWidth = 2; c.globalAlpha = .75; c.beginPath(); c.arc(p.x, p.y, 9, 0, 7); c.moveTo(p.x - 17, p.y); c.lineTo(p.x - 11, p.y); c.moveTo(p.x + 11, p.y); c.lineTo(p.x + 17, p.y); c.stroke(); c.globalAlpha = 1; } }
+    if (!S.dead && S.mode != 'courier') { const p = scr(a2.copy(st.p).addScaledVector(f, CFG.reticle)); if (!p.off) { c.strokeStyle = '#fff6e6'; c.lineWidth = 2; c.globalAlpha = .75; c.beginPath(); c.arc(p.x, p.y, 9, 0, 7); c.moveTo(p.x - 17, p.y); c.lineTo(p.x - 11, p.y); c.moveTo(p.x + 11, p.y); c.lineTo(p.x + 17, p.y); c.stroke(); c.globalAlpha = 1; } }
     if (!S.dead) for (const e of S.foes) { if (e.dead) continue; const D = dist(e.p, st.p), p = scr(e.p, e.k == 'ship' ? 7 : e.k == 'tank' || e.ctl ? 1.3 : 0), vis = e.see; if (p.off) { if (vis) arrow(p.an, W * .42, H * .4, 9, '#ffc58d'); continue; } if (!vis && S.lock != e) continue; const s = clamp(5200 / D * (e.k == 'ship' ? 2.4 : 1), 11, 60); c.strokeStyle = S.lock == e ? '#ff8a3c' : '#fff6e6b0'; c.lineWidth = S.lock == e ? 3 : 1.5; const k = S.lock == e ? 1 + max(0, 1 - S.lockT / CFG.lockTime) * .9 : 1, q = s * k, l = q * .4; c.beginPath(); for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { c.moveTo(p.x + i * q, p.y + j * (q - l)); c.lineTo(p.x + i * q, p.y + j * q); c.lineTo(p.x + i * (q - l), p.y + j * q); } c.stroke(); FONT(14); c.fillStyle = '#fff6e6'; c.fillText(Math.round(D) + ' m', p.x, p.y + q + 16); const hp = e.hp / CFG.foe[e.k].hp; if (hp < 1) { c.fillStyle = '#1b1220'; c.fillRect(p.x - 18, p.y - q - 9, 36, 5); c.fillStyle = '#ff8a3c'; c.fillRect(p.x - 18, p.y - q - 9, 36 * hp, 5); } if (S.lock == e && S.lockT >= CFG.lockTime && S.mode != 'courier') { FONT(14, 800); c.fillStyle = '#ff8a3c'; c.fillText('Namierzony', p.x, p.y - q - 14); } }
     if (!S.dead) for (const s of S.shots) { if (s.mine || s.eta == null || s.eta > 5) continue; const p = scr(s.p), hot = s.eta < 1.1, col = hot ? '#ff2f1c' : '#ffb52e'; if (p.off) arrow(p.an, min(W, H) * .3, min(W, H) * .3, hot ? 20 : 14, col); else { const q = clamp(10 + s.eta * 9, 12, 46); c.save(); c.translate(p.x, p.y); c.rotate(PI / 4); c.strokeStyle = col; c.lineWidth = hot ? 4 : 2.5; c.strokeRect(-q / 2, -q / 2, q, q); c.restore(); } }
     if (S.inc && !S.dead) { FONT(24, 800); c.fillStyle = S.eta < 1.1 ? '#ff2f1c' : '#ffb52e'; c.strokeStyle = '#1b1220'; c.lineWidth = 4; const t = S.inc.kind == 'homing' ? 'Rakieta!  X: flary' : 'Uważaj, pocisk!', y = g.coarse ? H * .72 : H - 152; c.strokeText(t, W / 2, y); c.fillText(t, W / 2, y); }
