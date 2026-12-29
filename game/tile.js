@@ -2,6 +2,7 @@
 // Data and meshes are in metres; city.js applies the city scale.
 import { keep, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
+import { furnish, overGarage } from './garages.js';
 import { terrainLevels, levelIndex } from './terrain-mesh.js';
 export const T = 500, R = 9000, NT = 36, REG = 4;   // tile edge, data radius, ground level, tile count, tiles per file
 const hex = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), pal = a => a.map(hex);
@@ -96,7 +97,7 @@ export function buildTile(D, HM, hi = false) {
         for (const s of [-1, 1]) if (rt == 2) face([P(s * X, g, -Zz), P(s * X, g, Zz), P(s * rx, t, 0)], c, 7, [[0, 0], [hz / 13, 0], [hz / 26, S]]); else face([P(s * hx, h - .05, -hz), P(s * hx, h - .05, hz), P(s * hx, t - .1, 0)], wc, 5, [[0, 0], [hz / 13, 0], [hz / 26, S]]);
       }
     }
-    rng[bi * 2 + 1] = ni - rng[bi * 2]; if (!hi) sol.push({ x0: x0 + ox, z0: z0 + oz, x1: x1 + ox, z1: z1 + oz, y0: mn ? y0 : gm - 2, y1, rings, bi, col: wc, rc: c, gd, fh, mat: m });
+    rng[bi * 2 + 1] = ni - rng[bi * 2]; if (!hi) sol.push({ x0: x0 + ox, z0: z0 + oz, x1: x1 + ox, z1: z1 + oz, y0: mn ? y0 : gm - (overGarage((x0 + x1) / 2 + ox, (z0 + z1) / 2 + oz, 20) ? .5 : 2), y1, rings, bi, col: wc, rc: c, gd, fh, mat: m });
   }
   const ASPHALT = hex(ROAD[0]), SERVICE = hex(ROAD[4]), BED = hex('#80756a'), side = hex('#a9a297'), PAVE = hex('#b3aca0'), KERB = hex('#d9d3c6'), STEEL = hex('#8b8f94'), BALL = hex('#ffffff'), LINE = hex('#e8e2d4'), GREEN = hex('#5d7f3a'), POST = hex('#6b6f73');
   const segs = []; for (const r of D.r) if (!(r[3] & 2)) for (let i = 6; i < r.length; i += 2) segs.push([r[i - 2] / 10, r[i - 1] / 10, r[i] / 10, r[i + 1] / 10, r[1] / 20, r[0], r]);
@@ -216,7 +217,7 @@ export function buildTile(D, HM, hi = false) {
   const F = (a, n, d) => { const o = new Float32Array((a || []).length * n); (a || []).forEach((r, i) => { for (let k = 0; k < n; k++) o[i * n + k] = r[k] / d[k]; }); return o; };
   const DK = new Map(); for (let i = 0; i < (D.d || []).length; i += 3) DK.set(D.d[i] + ',' + D.d[i + 1], D.d[i + 2] / 100);
   const Y = (a, n) => { const m = a.length / n, o = new Float32Array(m * 4); for (let i = 0; i < m; i++) { const x = a[i * n], z = a[i * n + 1]; o.set([x, z, a[i * n + 2], DK.size ? DK.get(Math.round(x * 10) + ',' + Math.round(z * 10)) ?? hAt(x, z) : hAt(x, z)], i * 4); } return o; }; // x, z, angle, height
-  out.c = Y(F(D.c, 3, [10, 10, 100]), 3);
+  out.c = Y(F(D.c, 3, [10, 10, 100]), 3); out.hole = D.hole;
   if (hi) {
     out.fr = Int32Array.from(fr); out.o = Y(F(D.o, 3, [10, 10, 100]), 3); out.s = Y(F(D.s, 3, [10, 10, 100]), 3); out.u = Y(F((D.u || []).map(q => [q[0], q[1], q[2] + 157]), 3, [10, 10, 100]), 3); out.p = [0, 1, 2, 3].map(k => Y(F((D.p || []).filter(q => q[0] == k).map(q => q.slice(1, 4)), 3, [10, 10, 100]), 3));
     { const zb = []; for (const q of D.z || []) (zb[q[0]] ||= []).push(q.slice(1, 4)); out.z = []; zb.forEach((a, k) => { out.z.push([k, Y(F(a, 3, [10, 10, 100]), 3)]); }); }
@@ -271,7 +272,7 @@ const cache = new Map();
 export async function tileData(base, i, j) {
   if (i < 0 || j < 0 || i >= NT || j >= NT) return null; const a = i / REG | 0, b = j / REG | 0, k = a + '_' + b; let p = cache.get(k);
   if (!p) { p = fetch(`${base}poznan/r${k}.json`).then(r => { if (!r.ok) throw new Error('missing file ' + k); return r.json(); }).then(l => new Map(l.map(t => [t.i + ',' + t.j, t]))); p.catch(() => cache.delete(k)); } else cache.delete(k);
-  cache.set(k, p); while (cache.size > 34) cache.delete(cache.keys().next().value); return (await p).get(i + ',' + j) || null;
+  cache.set(k, p); while (cache.size > 34) cache.delete(cache.keys().next().value); const D = (await p).get(i + ',' + j); return D ? furnish(D) : null;
 }
 const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
 export async function job(m) {
