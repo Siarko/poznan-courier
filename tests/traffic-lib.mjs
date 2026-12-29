@@ -1,7 +1,8 @@
-/* The traffic of the game without a browser. */
+/* The traffic of the game without a browser. SEED=n makes a run repeatable. */
 import fs from 'node:fs'; import { register } from 'node:module';
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,n){return n(s=='three'?${JSON.stringify(new URL('./node_modules/three/build/three.module.min.js', import.meta.url).href)}:s,c)}`));
 globalThis.fetch = async u => ({ json: async () => JSON.parse(fs.readFileSync(new URL(u))) });
+if (process.env.SEED) { let s = +process.env.SEED; Math.random = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 export async function loadTraffic() {
 const THREE = await import('three');
 const { createTraffic } = await import(process.env.TRAFFIC || '../game/traffic.js');
