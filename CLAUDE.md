@@ -8,6 +8,13 @@ Odpowiadamy po polsku.
 - Komentarz ma prawo bytu tylko wtedy, gdy wnosi informację, której nie da się wyczytać z kodu: jednostki, układ danych, źródło wartości, powód nieoczywistej decyzji. Każdy inny usuwamy.
 - Klucze `localStorage` (`auto-…`) zostają po polsku, bo ich zmiana skasowałaby graczom zapisy.
 
+## Branche
+- Pracujemy na branchach feature i release. `main` to wersja opublikowana: każda zmiana w `game/` na `main` trafia od razu na stronę gry.
+- Release (`release/RRRR-MM-DD`) powstaje z `main`. Feature powstaje z bieżącego release i jego PR idzie do tego release, nigdy prosto do `main`.
+- Claude sam scala feature do release oraz tworzy i usuwa branche.
+- Release do `main` scala tylko M. Claude przygotowuje PR.
+- Hotfix powstaje z `main`. Claude może go scalić sam, ale dopiero gdy M to potwierdzi. Potem hotfix trafia też do bieżącego release.
+
 ## Artefakt
 Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693ea-d0f7-4736-844c-2f219c77a5e5`). Pliki w artefakcie to zawartość `game/` bez `package.json`.
 
