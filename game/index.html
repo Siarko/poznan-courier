@@ -109,8 +109,8 @@ let seed=20041026;const rnd=()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^see
 const R=(a,b)=>a+rnd()*(b-a), pick=a=>a[rnd()*a.length|0], tick=()=>new Promise(r=>setTimeout(r));
 const coarse=matchMedia('(pointer:coarse)').matches; if(coarse)document.body.classList.add('coarse');
 
-const HELP=[['W / S','gaz / hamulec, w locie S odcina ciąg'],['A / D','skręt, w locie przechył'],['↑ / ↓','w locie nos w dół / w górę'],['Q / E','obrót nosa na boki'],['F','koła składają się, auto lata'],['Shift','turbo, w locie do 400 km/h'],['Lewy przycisk','rakieta (w locie też spacja)'],['X','flary, mylą rakiety'],['Obręcze','naprawa i amunicja'],['Prawy przycisk','przeciągnij, by się rozejrzeć'],['Spacja','hamulec ręczny na ziemi'],['R','powrót na drogę'],['C, T, V','kamera, pora dnia, efekt prędkości'],['M, P','dźwięk, strojenie lotu i skali'],['G','podgląd siatki trójkątów'],['B','profiler: czas klatki i przycięcia'],['Esc','pauza'],['H','ukryj podpowiedzi']];
-$('help').innerHTML=(coarse?[['Rakieta, Flary','strzał i mylenie rakiet'],['Gałka','skręt i przechył; w locie w dół = nos w górę'],['Lot','koła składają się, auto lata'],['Hamuj w locie','odcina ciąg'],['Gaz, Hamuj, Turbo','przyciski po prawej']]:HELP.slice(0,9)).map(h=>`<dt>${h[0]}</dt><dd>${h[1]}</dd>`).join('');
+const HELP=[['W / S','gaz / hamulec, w locie S ustala prędkość'],['A / D','skręt, w locie przechył'],['↑ / ↓','w locie nos w dół / w górę'],['Q / E','obrót nosa na boki'],['F','koła składają się, auto lata'],['Shift','turbo, w locie do 400 km/h'],['Lewy przycisk','rakieta (w locie też spacja)'],['X','flary, mylą rakiety'],['Obręcze','naprawa i amunicja'],['Prawy przycisk','przeciągnij, by się rozejrzeć'],['Spacja','hamulec ręczny na ziemi'],['R','powrót na drogę'],['C, T, V','kamera, pora dnia, efekt prędkości'],['M, P','dźwięk, strojenie lotu i skali'],['G','podgląd siatki trójkątów'],['B','profiler: czas klatki i przycięcia'],['Esc','pauza'],['H','ukryj podpowiedzi']];
+$('help').innerHTML=(coarse?[['Rakieta, Flary','strzał i mylenie rakiet'],['Gałka','skręt i przechył; w locie w dół = nos w górę'],['Lot','koła składają się, auto lata'],['Hamuj w locie','zwalnia, potem auto trzyma prędkość'],['Gaz, Hamuj, Turbo','przyciski po prawej']]:HELP.slice(0,9)).map(h=>`<dt>${h[0]}</dt><dd>${h[1]}</dd>`).join('');
 const HELPC=[['W / S','gaz / hamulec i wsteczny'],['A / D','skręt'],['Spacja','hamulec ręczny, wejście w poślizg'],['Lewy przycisk','działko, gdy je zdobędziesz'],['Shift','turbo, gdy je zdobędziesz'],['Q','spojrzenie w tył'],['Prawy przycisk','przeciągnij, by się rozejrzeć'],['R','powrót na drogę'],['C, T, V','kamera, pora dnia, efekt prędkości'],['M','dźwięk'],['G','podgląd siatki trójkątów'],['B','profiler: czas klatki i przycięcia'],['Esc','pauza'],['H','ukryj podpowiedzi']];
 const keyList=L=>$('keys').innerHTML=L.map(h=>`<b>${h[0]}</b><span>${h[1].replace(/ \(.*/,'')}</span>`).join('');
 
@@ -362,13 +362,13 @@ const jets=[-1,1].map(q=>{const o=new THREE.Mesh(new THREE.ConeGeometry(.095,1.5
 const head=new THREE.SpotLight(0xffeccb,0,130,.55,.6,1.1);head.position.set(0,.1,2.3);head.target.position.set(0,-2,22);car.add(head,head.target);head.layers.enable(1);
 
 const Gv=20, I_=V(1.73,1.88,.72);                 // gravity from SA (0.008 per step²) and moments of inertia / mass
-const st={p:V(),q:new THREE.Quaternion(),v:V(),w:V(),fly:false,tr:0,yaw:0,bst:0,steer:0,sa:0,dr:0,pitch:0,near:false,wheelsOn:0,flip:0,sink:0,hit:0,skid:0};
+const st={p:V(),q:new THREE.Quaternion(),v:V(),w:V(),fly:false,tr:0,yaw:0,bst:0,steer:0,sa:0,dr:0,pitch:0,near:false,hold:0,gas:0,wheelsOn:0,flip:0,sink:0,hit:0,skid:0};
 const inp={gas:0,steer:0,pitch:0,hand:0,boost:0,yaw:0};
 const f=V(),u=V(),r=V(),acc=V(),ang=V(),tau=V(),t1=V(),t2=V(),t3=V(),t4=V(),n_=V(),qi=new THREE.Quaternion();
 /* Values from the SEAPLANE line of handling.cfg in San Andreas, the profile used by cars with the flying cheat.
    Game units: speed 1 = 50 m/s, step = 1/50 s, so accelerations are multiplied by 2500. */
 const FL={thrust:.5,fallOff:.4,yaw:.00006,yawStab:.002,side:.10,roll:.002,rollStab:.002,pitch:.0002,pitchStab:.002,form:.020,attack:.15,turnRes:[.998,.998,.995],speedRes:[20,50,20],
- drag:.001,dragFast:.0035,fast:[1,1.4],vmax:75,turboV:112,turboT:3.1,tail:2.25,air:.0007,rudder:.0007,ceil:800};
+ drag:.001,dragFast:.0035,fast:[1,1.4],vmax:75,turboV:112,turboT:3.1,tail:2.25,air:.0007,brake:.25,brakeMax:8,slow:18,rudder:.0007,ceil:800};
 const basis=()=>{f.set(0,0,1).applyQuaternion(st.q);u.set(0,1,0).applyQuaternion(st.q);r.set(-1,0,0).applyQuaternion(st.q)};
 const force=(F,rel)=>{acc.add(F);tau.add(t4.crossVectors(rel,F))};
 const invI=v=>{v.applyQuaternion(qi);v.set(v.x/I_.x,v.y/I_.y,v.z/I_.z).applyQuaternion(st.q);return v};
@@ -390,8 +390,14 @@ function flight(k,onAir){
  const vx=st.v.x/50,vy=st.v.y/50,vz=st.v.z/50,sp=Math.hypot(vx,vy,vz),dot=a=>vx*a.x+vy*a.y+vz*a.z,fw=dot(f),L=FL.tail,A=2500;
  // diagonal on the keyboard: the game boosts both deflections by 1/cos of the angle
  const a=Math.atan2(st.pitch,st.steer),dg=1/Math.max(Math.abs(Math.cos(a)),Math.abs(Math.sin(a))),sx=st.steer*dg,sy=st.pitch*dg;
- // thrust: half power in the air with no gas, full on W, zero on S
- const g=inp.gas;let th=onAir?(1+g)*.5:g>0?g:g<0?(fw>.02?g*1.6:fw>-.16?g*.9:0):0;
+ /* thrust: half power in the air with no gas, full on W, zero on S.
+    Not from SA: S brakes down to FL.slow, just above the stall, and the speed it leaves is held until W or turbo.
+    With the nose far off the horizon the limit goes back to the half power (zero on S) described above. */
+ const g=inp.gas,v=fw*50;if(g>0||inp.boost&&g>=0||!onAir&&v<5)st.hold=0;else if(onAir&&g<0)st.hold=Math.max(v,FL.slow);
+ let th=onAir?(1+g)*.5:g>0?g:g<0?(fw>.02?g*1.6:fw>-.16?g*.9:0):0;
+ if(onAir&&g<0)acc.addScaledVector(f,g*Math.min(v*FL.brake,FL.brakeMax)*smooth(11,20,v)*k);
+ if(onAir&&st.hold)th=clamp((Gv*f.y+((g<0?FL.slow:st.hold)-v)*1.5)/(Gv*FL.thrust*TUNE.thrust),0,mix(1,g<0?0:.5,smooth(.5,.8,Math.abs(f.y))));
+ st.gas=onAir?th*2-1:g;
  th*=TUNE.thrust*FL.thrust*(1+(FL.turboT-1)*inp.boost*(g>=0?1:0));if(fw>0)th*=Math.max(0,1-(fw-FL.fallOff)**2*.65/(1+3.5*st.bst));
  acc.addScaledVector(f,th*Gv*k).addScaledVector(st.v,-(FL.drag+FL.dragFast*(1-.97*st.bst)*smooth(FL.fast[0],FL.fast[1],sp))*TUNE.drag*sp*50*k);
  const side=dot(r);acc.addScaledVector(r,-side*Math.abs(side)*FL.side*A*k);
@@ -399,6 +405,10 @@ function flight(k,onAir){
  let P=(tu*Math.abs(tu)*FL.pitchStab+fw*FL.pitch*TUNE.nose*sy)*L*A, Y=(ts*Math.abs(ts)*FL.yawStab+fw*FL.yaw*sx)*L*A, Q=fw*FL.roll*TUNE.nose*sx*A;
  // PlayerControl: works only without gas and does NOT depend on speed, which makes it possible to hold the nose almost in place
  if(onAir&&g<=0){const c=(w,i)=>i*FL.air*TUNE.nose*A*(w*i>1.6?0:1);P+=c(wr,st.pitch);if(inp.hand)Y+=c(-wu,st.steer);else Q+=c(wf,st.steer)}
+ /* While a speed is held, hands off means level flight, and with S down a gentle descent of 3 m/s: the nose goes where lift and thrust carry the weight. Below about 60 km/h they cannot, so the car sinks.
+    Fades out on pitch input, in a bank, with the nose far off the horizon and when a dive has built up speed. */
+ if(onAir&&st.hold){const f2=fw*fw,l=A*TUNE.lift,a=(Gv-l*FL.form*f2)/(l*FL.attack*Math.max(f2,.01)+Gv),nose=clamp(clamp(a,-.12,.36)-(st.v.y-3*g)*.05,-.3,.45);
+  P+=clamp((nose-Math.asin(clamp(f.y,-1,1)))*6-wr*3.5,-1,1)*FL.air*A*(1-Math.min(1,Math.abs(st.pitch)*4))*smooth(.4,.8,u.y)*(1-smooth(.5,.8,Math.abs(f.y)))*(1-smooth(5,14,v-st.hold))}
  // rudder on Q / E: same force as in-air control, but works on gas too
  Y+=st.yaw*FL.rudder*TUNE.nose*A*clamp(1.5+wu*Math.sign(st.yaw),0,1);
  // negligible at small bank, strongest at 90°, zero upside down
@@ -433,7 +443,7 @@ function step(dt){
   if(u.y>.2)for(const[x,z]of WP){t1.set(x,0,z*1.15).applyQuaternion(st.q);const X=st.p.x+t1.x,Y=st.p.y+t1.y,Z=st.p.z+t1.z,h=Y-Math.max(groundH(X,Z,Y+.4),waterY(X,Z));if(h<ht){velAt(t1,t2);const F=Math.max(0,.25*(62*(ht-h)-9*t2.y));t3.set(0,Math.min(F,45)*(1-.8*Math.max(0,st.pitch)*smooth(18,32,spd)),0);force(t3,t1);c++}else if(h<ht+.7)c+=.4}
   st.near=c>=1;
   if(st.near){const s=st.v.dot(r);acc.addScaledVector(r,-s*1.6);if(!inp.gas)acc.addScaledVector(f,-fv*.55);const lo=1-smooth(16,38,spd);ang.addScaledVector(u,(-clamp(st.steer*(fv<-1?-1:1)+st.yaw,-1,1)*1.5-st.w.dot(u))*4*lo);ang.addScaledVector(r,-st.w.dot(r)*3*lo).addScaledVector(f,-st.w.dot(f)*3*lo)}
-  flight(k,!st.near)}
+  flight(k,!st.near)}else st.hold=0;
  st.wheelsOn=0;st.skid=0;const L=.72,aero=1+HD.aero*smooth(14,55,spd),bt=steering(dt,spd,fv,aero);
  if(st.tr<.55)for(let i=0;i<4;i++){const w=wheels[i],fr=i<2;t1.set(w.x,.1,w.z).applyQuaternion(st.q);const X=st.p.x+t1.x,Y=st.p.y+t1.y,Z=st.p.z+t1.z,gh=groundH(X,Z,Y+.55);let cp=L-(Y-gh)/Math.max(u.y,.35);w.gh=gh;
   if(cp<=0||u.y<.1){w.comp=mix(w.comp,0,.1);continue}cp=Math.min(cp,.4);w.comp=cp;st.wheelsOn++;
@@ -477,7 +487,7 @@ function ball(b,rel){if(b.vx)return ballVox(b,rel);if(b.rings)return ballPoly(b,
  else{const px=b.hx-Math.abs(lx),pz=b.hz-Math.abs(lz),py=T1-Y,m=Math.min(px,pz,py);nx=ny=nz=0;if(m==py)ny=1;else if(m==px)nx=Math.sign(lx);else nz=Math.sign(lz);pen=m+ra}
  const n=V(nx*b.c+nz*b.s,ny,-nx*b.s+nz*b.c);impulse(rel.clone().addScaledVector(n,-ra*.8),n,Math.min(pen,.6),.18,.3);return 1}
 
-function place(x,z,yaw){for(const t of trails)t.h.length=0;st.p.set(x,groundH(x,z,1e4)+.6,z);st.q.setFromAxisAngle(V(0,1,0),yaw);st.v.set(0,0,0);st.w.set(0,0,0);st.fly=false;st.tr=0;st.sink=st.flip=st.bst=0;camDir.set(Math.sin(yaw),0,Math.cos(yaw))}
+function place(x,z,yaw){for(const t of trails)t.h.length=0;st.p.set(x,groundH(x,z,1e4)+.6,z);st.q.setFromAxisAngle(V(0,1,0),yaw);st.v.set(0,0,0);st.w.set(0,0,0);st.fly=false;st.tr=0;st.sink=st.flip=st.bst=st.hold=0;camDir.set(Math.sin(yaw),0,Math.cos(yaw))}
 const camDir=V(0,0,1),camPos=V();
 function respawn(){if(city){const q=city.road(st.p.x,st.p.z,3)||city.road(st.p.x,st.p.z);q?place(q.x-Math.cos(q.yaw)*1.8,q.z+Math.sin(q.yaw)*1.8,q.yaw):place(...HOME[world]);return}let best=1e9,b=[-438+3.4,200,Math.PI];for(const q of roads)for(let i=1;i<q.length;i++){const d=Math.hypot(q[i].x-st.p.x,q[i].z-st.p.z);if(d<best){best=d;const dx=q[i].x-q[i-1].x,dz=q[i].z-q[i-1].z;b=[q[i].x,q[i].z,Math.atan2(dx,dz)]}}
  for(let i=0;i<10;i++)for(let j=0;j<9;j++){const x=C.x-C.h+84*i,z=C.z-C.h+84*j+42,d=Math.hypot(x-st.p.x,z-st.p.z);if(d<best){best=d;b=[x-3.4,z,0]}}place(...b)}
@@ -543,7 +553,7 @@ function hud(){$('mode').textContent=st.fly?'Lot':'Jazda';$('mode').classList.to
 let time=0,accu=0,last=0,fr=0;
 function visuals(dt){drawWind();car.position.copy(st.p);car.quaternion.copy(st.q);const e=smooth(.08,.92,st.tr),fv=st.v.dot(f);
  wheels.forEach((w,i)=>{const s=Math.sign(w.x);w.y=mix(w.y??-.18,.1-.72+.34+w.comp,1-Math.exp(-dt*30));w.p.position.set(w.x+s*.24*e,mix(w.y,-.2,e),w.z);w.p.rotation.z=-s*Math.PI/2*e;w.st.rotation.y=i<2?-(st.sa||0)*(1-e):0;w.roll+=(st.tr>.5?11+st.v.length()*.15:inp.hand&&i>1?0:fv/.34)*dt;w.sp.rotation.x=w.roll;w.spr.material.opacity=e*(.5+.12*Math.sin(time*31+i*2))});
- glowMat.opacity=e;jets.forEach((j,i)=>{const p=e*(st.near?Math.max(inp.gas,0)*.7:(1+inp.gas)*.42)+inp.boost*.45;j.material.opacity=clamp(p,0,.9);j.scale.set(1,1,.35+p*1.4+Math.sin(time*60+i)*.08);j.material.color.set(inp.boost?0x7fd8ff:0xffa050)});tailMat.emissiveIntensity=inp.gas<0?3:tod==2?1.4:.5;
+ glowMat.opacity=e;jets.forEach((j,i)=>{const p=e*(st.near?Math.max(inp.gas,0)*.7:(1+st.gas)*.42)+inp.boost*.45;j.material.opacity=clamp(p,0,.9);j.scale.set(1,1,.35+p*1.4+Math.sin(time*60+i)*.08);j.material.color.set(inp.boost?0x7fd8ff:0xffa050)});tailMat.emissiveIntensity=inp.gas<0?3:tod==2?1.4:.5;
  for(const q of puffs)if(q.l>0){q.l-=dt*1.5;q.s.position.addScaledVector(q.v,dt);q.v.multiplyScalar(1-dt*2);q.s.material.opacity=Math.max(0,q.l*q.o);q.s.scale.setScalar(q.z*(1.8-q.l));if(q.l<=0)q.s.visible=false}
  if(st.skid>.3&&st.wheelsOn&&fr%2==0)for(const i of[2,3])puff(V(wheels[i].x,-.5,wheels[i].z).applyQuaternion(st.q).add(st.p),V(0,.8,0),'#d8d0c8',.28*st.skid,1.6);
  const wy=waterY(st.p.x,st.p.z);if(st.p.y<wy+4&&st.near&&st.v.length()>8&&terrainH(st.p.x,st.p.z)<wy)puff(V(st.p.x+R(-1,1),wy+.2,st.p.z+R(-1,1)).addScaledVector(f,-1.5),V(R(-2,2),3,R(-2,2)),'#e6f4f8',.4,1.7);

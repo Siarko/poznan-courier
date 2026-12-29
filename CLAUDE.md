@@ -20,7 +20,7 @@ Odpowiadamy po polsku.
 Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693ea-d0f7-4736-844c-2f219c77a5e5`). Pliki w artefakcie to zawartość `game/` bez `package.json`.
 
 ## Założenia gry
-- Model lotu jak w GTA San Andreas z kodem na latające auta: auto umie stać w powietrzu, samo się poziomuje, ma odczuwalny środek masy. Q/E to odchylenie.
+- Model lotu jak w GTA San Andreas z kodem na latające auta: auto umie stać w powietrzu, samo się poziomuje, ma odczuwalny środek masy. Q/E to odchylenie. Wyjątek od San Andreas (życzenie M): S w locie hamuje do ok. 62 km/h, a po puszczeniu auto trzyma prędkość i leci poziomo, dopóki nie dostanie W albo turbo. Kto nie używa S, leci dokładnie jak wcześniej.
 - Wszystko z kostek: miasto, wrogowie, zabytki. Wszystko da się rozbić.
 - Tryb kuriera: jazda z A do B, zawsze ktoś ściga, ulepszenia dochodzą po jednym (działko, potem turbo). Pierwsze zlecenie jest krótkie i zaczyna się od koperty na ulicy. Im bliżej celu, tym trudniej.
 - Garaże są startem, metą i miejscem naprawy.
@@ -86,6 +86,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `m2`: zrzuty z `views.mjs` do `output/n_*.jpg` (`T=2` = noc); `z3`: jazda, lądowanie i walenie z `cases.mjs`; `dbg`: przejazd po mostach
 - `pf`: trójkąty i wywołania rysowania; `brk`: rozbijanie detali
 - `rk`: celność rakiet względem celownika i zrzuty szuflad do `output/rk_*.jpg` (`PART=aim|foes|fly|road` = jedna część)
+- `slow`: wolny lot, hamowanie i lądowanie na S; linie `untouched` (lot bez S) mają być identyczne przed zmianą i po niej
 - `wire`: zrzuty podglądu siatki i zgodność krawędzi z trójkątami (`W=park` = jeden widok)
 - `prof`: profiler znajduje podłożone przycięcia i sprząta po sobie (`FLY=20` = dodatkowo 20 s lotu)
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
