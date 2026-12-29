@@ -34,9 +34,9 @@ for (const J of net.list) {
 }
 /* a car waiting at a stop line must not stand in the way of a tram or of a turning bus */
 const at = new Grid(); for (const J of moves.keys()) { J.r = max(...J.nodes.map(n => hypot(n.x - J.x, n.z - J.z))) + 26; at.add(J.x, J.z, J); }
-for (const r of lines) if (r.k != 'p') for (let s = 0; s < r.L; s += 1.5) {
+for (const r of [...lines, ...lines]) if (r.k != 'p') for (let s = 0; s < r.L; s += 1.5) { // twice, because a line moved back may reach the next rails
   const [x, y, z, dx, dz] = on(r, 1, s, 0); for (const J of at.near(x, z, 90)) if (hypot(x - J.x, z - J.z) < J.r) for (const a of J.approaches) if (abs(a.x * dx + a.z * dz) < .92) for (const m of moves.get(J)[J.approaches.indexOf(a)]) {
-    const B = m.box; if (x < B[0] - 2.4 || x > B[2] + 2.4 || z < B[1] - 2.4 || z > B[3] + 2.4) continue; for (let i = max(0, Math.ceil(-24 - m.from)); m.from + i < -a.stop + 2.5; i++) if ((m.p[i * 3] - x) ** 2 + (m.p[i * 3 + 2] - z) ** 2 < 5.8 && abs(m.p[i * 3 + 1] - y) < 3.5) { a.stop = min(max(a.stop, 2.5 - m.from - i), max(1, a.room - 5)); stop[a.k] = round(a.stop * 10); break; }
+    const B = m.box; if (x < B[0] - 2.4 || x > B[2] + 2.4 || z < B[1] - 2.4 || z > B[3] + 2.4) continue; for (let i = max(0, Math.ceil(min(-24, -a.stop - 1) - m.from)); m.from + i < -a.stop + 2.5; i++) if ((m.p[i * 3] - x) ** 2 + (m.p[i * 3 + 2] - z) ** 2 < 5.8 && abs(m.p[i * 3 + 1] - y) < 3.5) { a.stop = min(max(a.stop, 2.5 - m.from - i), max(1, a.room - 5)); stop[a.k] = round(a.stop * 10); break; }
   }
 }
 /* signal posts: right of the carriageway at the stop line, and left of it on wide one-way streets */
