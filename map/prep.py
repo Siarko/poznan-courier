@@ -4,7 +4,7 @@ from shapely.geometry import Polygon,LineString,box,Point,MultiPolygon
 from shapely.strtree import STRtree
 from shapely.ops import unary_union
 import mapbox_earcut as earcut
-import terrain,base64,zlib
+import terrain,tunnels,lanes,base64,zlib
 LAT0,LON0=52.4083,16.9340;KX=111320*math.cos(math.radians(LAT0))*1.0024;KZ=111267.
 T=500;R=9000;NT=R*2//T;REG=4;OUT='out'
 rnd=random.Random(5)
@@ -14,7 +14,7 @@ wf=osmium.geom.WKBFactory()
 W={'motorway':11,'trunk':10,'primary':9,'secondary':8.5,'tertiary':7.5,'unclassified':6.5,'residential':6.2,'living_street':5.5,'service':4,'motorway_link':6,'trunk_link':6,'primary_link':6,'secondary_link':6,'tertiary_link':6,'pedestrian':6,'track':3,'footway':2,'path':1.8,'cycleway':2.2,'construction':6}
 CLS={'motorway':0,'trunk':0,'primary':1,'secondary':1,'motorway_link':0,'trunk_link':0,'primary_link':1,'secondary_link':1,'tertiary':2,'tertiary_link':2,'unclassified':3,'residential':3,'living_street':3,'service':4,'construction':4,'pedestrian':5,'track':6,'footway':7,'path':7,'cycleway':7}
 LAND={'landuse':{'grass':0,'meadow':0,'recreation_ground':0,'village_green':0,'forest':1,'farmland':2,'orchard':6,'residential':3,'industrial':4,'commercial':4,'retail':4,'construction':7,'railway':10,'allotments':6,'cemetery':9,'garages':8,'education':3,'greenhouse_horticulture':4},'leisure':{'park':0,'garden':0,'pitch':5,'golf_course':0,'nature_reserve':None,'stadium':4,'playground':7},'natural':{'wood':1,'scrub':1,'grassland':0,'wetland':0,'sand':7,'beach':7,'shrubbery':0},'amenity':{'parking':8,'school':3,'university':3}}
-bl,rd,ld,wt,tr,parts,names=[],[],[],[],[],[],collections.defaultdict(list)
+rid=[];bl,rd,ld,wt,tr,parts,names=[],[],[],[],[],[],collections.defaultdict(list)
 ND={'crossing':[],'street_lamp':[],'traffic_signals':[],'bus_stop':[]};PK=[]
 num=lambda s:(lambda m:float(m.group()) if m else None)(re.search(r'\d+(\.\d+)?',s.replace(',','.')))
 B0=box(-R-300,-R-300,R+300,R+300)
@@ -30,18 +30,16 @@ class H(osmium.SimpleHandler):
     def way(s,w):
         t=w.tags;h=t.get('highway');rl=t.get('railway')
         if (h in W and t.get('area')!='yes') or rl in('rail','tram','light_rail'):
-            if t.get('tunnel') in('yes','building_passage') : return
+            if t.get('tunnel') in('yes','building_passage') and not(rl and not h and terrain.ways.get(w.id) and not terrain.ways[w.id].tu): return
             try: g=conv(wkblib.loads(wf.create_linestring(w),hex=True))
             except Exception: return
             if not g.intersects(B0): return
             if h: 
                 c=CLS[h];wd=W[h];one=t.get('oneway')=='yes'
-                if 'lanes' in t and c<4:
-                    l=num(t['lanes']); wd=max(3.5,l*3.25) if l else wd
-                elif one and c<3: wd=max(6.5,wd-1)
+                wd=lanes.width(w.id) or wd
                 if t.get('footway')in('sidewalk','crossing'): c=7
             else: c=8 if rl=='rail' else 9;wd=3 if rl=='rail' else 2.4;one=False
-            rd.append((c,wd,t.get('name','') if h and c<6 else '',1 if t.get('bridge') and t['bridge']!='no' else 0,1 if h and one else 0,g))
+            rd.append((c,wd,t.get('name','') if h and c<6 else '',1 if t.get('bridge') and t['bridge']!='no' else 0,1 if h and one else 0,g));rid.append(w.id)
     def area(s,a):
         t=a.tags
         isb='building' in t and t['building'] not in('no','construction','proposed') and not(t['building']=='stadium' and t.get('abandoned')=='yes');isp='building:part' in t and t['building:part']!='no'
@@ -75,7 +73,7 @@ bl=nb+parts
 res=STRtree([q for l,q in ld if l==3]);
 tiles={(i,j):dict(b=[],r=[],l=[],w=[],t=[],k=[],n=[],h=0,f=[],p=[],e=[],x=[],o=[],s=[],u=[],c=[]) for i in range(NT) for j in range(NT)}
 WU=[w.simplify(1.2) for w in wt];WU=[w if w.is_valid else w.buffer(0) for w in WU];WU=[p for w in WU for p in getattr(w,'geoms',[w])]
-LEV=terrain.water(WU);HT,USE,DECK,ROADM=terrain.run(WU,LEV,None);HT=terrain.carve(HT,WU,LEV)
+LEV=terrain.water(WU);MESH,HT,BEHIND,USE,DECK=terrain.run(WU,LEV,None);MESH,HT,BEHIND=(terrain.carve(a,WU,LEV) for a in(MESH,HT,BEHIND))   # HT: the ground above the tunnels, MESH: the terrain with their trenches
 yat=lambda x,z: terrain.samp(HT,np.atleast_1d(x),np.atleast_1d(z))
 def tile(x,z):
     i,j=int((x+R)//T),int((z+R)//T);return (i,j) if (i,j) in tiles else None
@@ -159,15 +157,38 @@ for q,lv in zip(WU,LEV):
         for p in polys(q.intersection(b)): tiles[i,j]['w'].append([round(lv*100),flat(p.exterior.coords[:-1],i,j),*[flat(h.coords[:-1],i,j) for h in p.interiors if Polygon(h).area>80]])
 lines=lambda g:[p for p in getattr(g,'geoms',[g]) if p.geom_type=='LineString' and p.length>1]
 near=wall.buffer(13)
-for c,wd,n,br,one,g in rd:
+from shapely.ops import substring
+# r[3]: 1 one-way, 2 bridge, lanes along the way << 2, lanes against it << 5, 256 lane lines, 512 open ramp of a tunnel
+def shown():
+    tap=lanes.tapers()
+    for (c,wd,n,br,one,g),i in zip(rd,rid):
+        q=lanes.S.get(i) if c<4 else None;w=terrain.ways.get(i);fl=one+2*br+(512 if w and w.ramp else 0)
+        if not q: yield c,wd,n,fl,g;continue
+        ln=fl+(min(7,q.f)<<2)+(min(7,q.b)<<5);cut=[0,g.length]
+        if not br:
+            for e in(0,1):
+                nw=tap.get((i,e))
+                if nw is None: continue
+                l=min((wd-nw)*5,g.length/2,30);m=max(1,round(l/3))
+                for k in range(m): a,b=l*k/m,l*(k+1)/m;yield c,nw+(wd-nw)*(k+.5)/m,n,ln,substring(g,*((a,b) if e==0 else(g.length-b,g.length-a)))
+                cut[e]=l if e==0 else g.length-l
+        if cut[1]-cut[0]>.1: yield c,wd,n,ln+(256 if q.mark else 0),substring(g,*cut)
+for c,wd,n,fl,g in shown():
     if c==7 and g.length<14: continue
     g=g.simplify(.5 if c<5 else 1)
     for i,j,b in spread(g,12):
         t=tiles[i,j]
         for p in lines(g.intersection(b)):
             if n and n not in t['n']: t['n'].append(n)
-            t['r'].append([c,round(wd*10),t['n'].index(n) if n else -1,one+2*br,*flat(p.coords,i,j)])
+            t['r'].append([c,round(wd*10),t['n'].index(n) if n else -1,fl,*flat(p.coords,i,j)])
 import bridges,pickle
+def put_section(w,s,a,b,na,nb,half,walls,off,ta,tb):
+    k=tile((a[0]+b[0])/2,(a[1]+b[1])/2);q=lanes.S.get(w.id) if w.c<4 else None
+    if k: ox,oz=k[0]*T-R,k[1]*T-R;tiles[k].setdefault('g',[]).append([w.c,walls+((min(7,q.f)<<2)+(min(7,q.b)<<5)+(256 if q.mark else 0) if q else 0),*[round(v) for v in(s*10,half*10,(a[0]-ox)*10,(a[1]-oz)*10,a[2]*100,(b[0]-ox)*10,(b[1]-oz)*10,b[2]*100,na[0]*1000,na[1]*1000,nb[0]*1000,nb[1]*1000,*[o*10 for o in off],*[y*100 for y in ta],*[y*100 for y in tb])]])
+def put_wall(x,z,ux,uz,half,y0,y1):
+    k=tile(x,z)
+    if k: tiles[k].setdefault('gw',[]).append([round(v) for v in((x-k[0]*T+R)*10,(z-k[1]*T+R)*10,ux*1000,uz*1000,half*10,y0*100,y1*100)])
+tunnels.build(USE,*[lambda x,z,A=A: terrain.samp(A,x,z) for A in(MESH,HT,BEHIND)],put_section,put_wall)
 SL=[];ONM={}
 for oi,ws in bridges.members(USE).items():
     o=bridges.O[oi];r=bridges.slab(o,ws)
@@ -227,7 +248,9 @@ for o,S,w in SL:
 print('pier rows',npi);json.dump(MD,open('md.json','w'));pickle.dump([(o['n'],o['st'],S) for o,S,w in SL],open('sl.pkl','wb'))
 # 101x101 grid every 5 m, in cm: second differences, deflate, base64
 for (i,j),t in tiles.items():
-    a=np.round(HT[j*100:j*100+101,i*100:i*100+101]*100).astype(np.int32);d=np.diff(a,axis=1,prepend=0);d=np.diff(d,axis=0,prepend=0);t['h']=base64.b64encode(zlib.compress(d.astype('<i2').tobytes(),9)).decode()
+    a,up=(np.round(A[j*100:j*100+101,i*100:i*100+101]*100).astype(np.int32) for A in(MESH,HT))
+    if (a!=up).any(): t['v']=[int(v) for k in np.flatnonzero(a!=up) for v in(k,up.flat[k])]
+    d=np.diff(a,axis=1,prepend=0);d=np.diff(d,axis=0,prepend=0);t['h']=base64.b64encode(zlib.compress(d.astype('<i2').tobytes(),9)).decode()
 FT={'fence':0,'wall':1,'retaining_wall':2,'hedge':3,'guard_rail':4,'city_wall':5,'jersey_barrier':6};DR=STRtree([g.buffer(w/2+.2) for c,w,n,br,o,g in rd if c<5 or c>7])
 for k_,hh,a,x in terrain.bar:
     if k_=='line':

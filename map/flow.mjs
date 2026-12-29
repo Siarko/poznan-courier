@@ -16,11 +16,11 @@ const COUNTS = [
 let seed = 7; const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 
 const D = JSON.parse(fs.readFileSync(`${DIR}/traffic.json`)), EDGE = 8000;
-const E = D.e.map(r => { let x = 0, z = 0, L = 0; const p = []; for (let k = 4; k < r.length; k += 3) { x += r[k]; z += r[k + 1]; p.push([x / 10, z / 10]); } for (let k = 1; k < p.length; k++) L += hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1]); return { a: r[0], b: r[1], c: r[2] & 7, one: !!(r[2] & 8), sig: (r[2] >> 4 & 1) + (r[2] >> 5 & 1), w: r[3] / 10, p, L, m: p[p.length >> 1] }; });
+const E = D.e.map(r => { let x = 0, z = 0, L = 0; const p = []; for (let k = 4; k < r.length; k += 3) { x += r[k]; z += r[k + 1]; p.push([x / 10, z / 10]); } for (let k = 1; k < p.length; k++) L += hypot(p[k][0] - p[k - 1][0], p[k][1] - p[k - 1][1]); return { a: r[0], b: r[1], c: r[2] & 7, one: !!(r[2] & 8), lanes: [r[2] >> 6 & 7, r[2] >> 9 & 7], sig: (r[2] >> 4 & 1) + (r[2] >> 5 & 1), w: r[3] / 10, p, L, m: p[p.length >> 1] }; });
 const N = 1 + E.reduce((s, e) => max(s, e.a, e.b), 0), pos = []; for (const e of E) { pos[e.a] = e.p[0]; pos[e.b] = e.p[e.p.length - 1]; }
 
 const SPEED = [85, 42, 33, 17], LANE = (process.env.LANE || '17000,8500,6000,2000').split(',').map(Number), arcs = [];
-E.forEach((e, i) => { const lanes = e.one ? max(1, round(e.w / 3.25)) : max(1, round(e.w / 6.5)), t = e.L / SPEED[e.c] * 3.6 + e.sig * 6 + (e.c == 3 ? 3 : 0), cap = LANE[e.c] * lanes; arcs.push({ i, f: e.a, t: e.b, t0: t, cost: t, cap, v: 0 }); if (!e.one) arcs.push({ i, f: e.b, t: e.a, t0: t, cost: t, cap, v: 0 }); });
+E.forEach((e, i) => { const t = e.L / SPEED[e.c] * 3.6 + e.sig * 6 + (e.c == 3 ? 3 : 0), cap = d => LANE[e.c] * max(1, e.lanes[d]); arcs.push({ i, f: e.a, t: e.b, t0: t, cost: t, cap: cap(0), v: 0 }); if (!e.one) arcs.push({ i, f: e.b, t: e.a, t0: t, cost: t, cap: cap(1), v: 0 }); });
 const out = Array.from({ length: N }, () => []), indeg = new Uint16Array(N); arcs.forEach(a => { out[a.f].push(a); indeg[a.t]++; });
 
 const W = new Float64Array(N), G = 100, grid = new Map(), key = (x, z) => floor(x / G) * 1000 + floor(z / G);
