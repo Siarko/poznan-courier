@@ -2,6 +2,7 @@
 // Data and meshes are in metres; city.js applies the city scale.
 import { keep, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
+import { terrainLevels, levelIndex } from './terrain-mesh.js';
 export const T = 500, R = 9000, NT = 36, REG = 4;   // tile edge, data radius, ground level, tile count, tiles per file
 const hex = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), pal = a => a.map(hex);
 const WALL = [pal(['#ead9bd', '#e2c9a0', '#d9b98c', '#e8dccb', '#d3c8b4', '#dcb7a0', '#cdd1bd', '#e6cf9a', '#d8c3b0', '#f2e9da']), pal(['#ebe7dd', '#dcd6ca', '#e9dfc8', '#d6dbd8', '#efe3cf', '#ddc9b0']), pal(['#ffffff', '#e8d6cc', '#ffe6d6', '#dccac4']), pal(['#ffffff', '#dfe9f2', '#f2e6d8']), pal(['#d3d6d6', '#bcc5c9', '#dcd7cb', '#aab6b0']), pal(['#cfc8ba', '#b9b1a3', '#d8cfbd', '#a99f90'])];
@@ -178,7 +179,8 @@ export function buildTile(D, HM, hi = false) {
   if (wl.length) { out.wm = wm; out.wl = wl; out.wp = Float32Array.from(wp); }
   /* the skirt hides gaps between levels of detail */
   { const n = GN + 1, V = n * n + 4 * n, gp = new Float32Array(V * 3), gn = new Int8Array(V * 4), h = (i, j) => HM[Math.min(GN, Math.max(0, j)) * n + Math.min(GN, Math.max(0, i))]; let k = 0; const put = (i, j, d) => { const q = 1 / Math.hypot((h(i - 1, j) - h(i + 1, j)) / 10, 1, (h(i, j - 1) - h(i, j + 1)) / 10) * 127; gp[k * 3] = i * 5; gp[k * 3 + 1] = h(i, j) - d; gp[k * 3 + 2] = j * 5; gn[k * 4] = (h(i - 1, j) - h(i + 1, j)) / 10 * q; gn[k * 4 + 1] = q; gn[k * 4 + 2] = (h(i, j - 1) - h(i, j + 1)) / 10 * q; k++; };
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) put(i, j, 0); for (let i = 0; i < n; i++) put(i, 0, 7); for (let i = 0; i < n; i++) put(i, GN, 7); for (let i = 0; i < n; i++) put(0, i, 7); for (let i = 0; i < n; i++) put(GN, i, 7); out.gp = gp; out.gn = gn; }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) put(i, j, 0); for (let i = 0; i < n; i++) put(i, 0, 7); for (let i = 0; i < n; i++) put(i, GN, 7); for (let i = 0; i < n; i++) put(0, i, 7); for (let i = 0; i < n; i++) put(GN, i, 7); out.gp = gp; out.gn = gn; out.normalMap = Uint8Array.from(gn.subarray(0, n * n * 4), v => Math.round((v / 127 + 1) * 127.5));
+    const levels = terrainLevels(HM, n), { index, ranges } = levelIndex(levels); out.gi = index; out.ranges = ranges; out.levels = levels.map(t => ({ tri: Uint16Array.from(t.tri), half: Int32Array.from(t.half) })); }
   D.t = D.t.filter((v, i) => { i &= ~1; const x = D.t[i] + D.i * T - R, z = D.t[i + 1] + D.j * T - R; return !NOTREE.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2]); });
   out.trees = new Float32Array(D.t.length / 2 * 3); for (let i = 0; i < D.t.length / 2; i++) out.trees.set([D.t[i * 2], D.t[i * 2 + 1], hAt(D.t[i * 2], D.t[i * 2 + 1])], i * 3); out.h = HM; out.names = D.n; out.rs = [];
   for (const r of D.r) if (r[0] < 5) { const c = new Float32Array(r.length - 4); for (let i = 4; i < r.length; i += 2) { c[i - 4] = r[i] / 10 + ox; c[i - 3] = r[i + 1] / 10 + oz; } out.rs.push([r[0], r[2], c]); }
