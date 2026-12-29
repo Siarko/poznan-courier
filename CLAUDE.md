@@ -44,6 +44,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `courier.js` | zlecenia, garaże, nawigacja (`PL` = garaże, `JOBS` = zlecenia) |
 | `clouds.js`, `voxel.js` | chmury; kostkowanie siatek i odłamki |
 | `wireframe.js` | podgląd siatki trójkątów (klawisz G) |
+| `profiler.js` | profiler (klawisz B): czas procesora i karty, przycięcia z przyczyną. Doczytywany przy włączeniu, podmienia mierzone funkcje i oddaje je po wyłączeniu |
 | `landmarks.js` | silnik modeli (`Vol`), paleta, pierwsze zabytki |
 | `landmarks2.js`, `landmarks3.js` | dalsze modele, w `landmarks3.js` chlebak, Posnania, Bałtyk, Altum, Arena |
 | `landmark-view.js` | pokazywanie, kolizje i walenie się modeli |
@@ -74,6 +75,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `pf`: trójkąty i wywołania rysowania; `brk`: rozbijanie detali
 - `rk`: celność rakiet względem celownika i zrzuty szuflad do `output/rk_*.jpg` (`PART=aim|foes|fly|road` = jedna część)
 - `wire`: zrzuty podglądu siatki i zgodność krawędzi z trójkątami (`W=park` = jeden widok)
+- `prof`: profiler znajduje podłożone przycięcia i sprząta po sobie (`FLY=20` = dodatkowo 20 s lotu)
 - bez przeglądarki: `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 
 Po większej zmianie: `fin`, `reg` i zrzuty miejsc, których dotyczyła.

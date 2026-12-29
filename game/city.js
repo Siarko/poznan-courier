@@ -153,7 +153,7 @@ export function createCity({ scene, coarse, Batch, M4, CYL, scale = 1, water = n
   const rectD = (i, j, x, z) => { const a = i * T - R, b = j * T - R; return Math.hypot(Math.max(a - x, 0, x - a - T), Math.max(b - z, 0, z - b - T)); };
   /* tiles ahead along the velocity (vx, vz) load first */
   function update(x, z, vx = 0, vz = 0, all = false) {
-    lm.update(x, z, RADW * 1.15); x /= K; z /= K; vx /= K; vz /= K; const RAD = RADW / K; for (let n = all ? 99 : 1; n > 0 && ready.length; n--) { const o = ready.shift(); if (o.op == 'lm') { if (o.lm) lm.put(o.lm); else if (o.k || o.err) { bad++; api.err = o.err; } continue; } const t = tiles.get(KEY(o.i, o.j)); if (!t) { o.bmp?.close?.(); continue; } if (o.err) { bad++; t.busy = false; t.wait = performance.now() + 4000; api.err = o.err; continue; } put(t, o); }
+    lm.update(x, z, RADW * 1.15); x /= K; z /= K; vx /= K; vz /= K; const RAD = RADW / K; for (let n = all ? 99 : 1; n > 0 && ready.length; n--) { const o = ready.shift(); api.probe?.(o); if (o.op == 'lm') { if (o.lm) lm.put(o.lm); else if (o.k || o.err) { bad++; api.err = o.err; } continue; } const t = tiles.get(KEY(o.i, o.j)); if (!t) { o.bmp?.close?.(); continue; } if (o.err) { bad++; t.busy = false; t.wait = performance.now() + 4000; api.err = o.err; continue; } put(t, o); }
     if ((tick++ & 7) && !all) return; const lim = worker ? 4 : 1, I = Math.floor((x + R) / T), J = Math.floor((z + R) / T), n = Math.ceil(RAD / T) + 1; if (flight >= lim) return; const want = [], now = performance.now();
     for (const t of [...tiles.values()]) { const d = rectD(t.i, t.j, x, z); if (d > RAD + 500 && !t.busy) drop(t); }
     for (let i = I - n; i <= I + n; i++) for (let j = J - n; j <= J + n; j++) {
