@@ -81,6 +81,11 @@ three.js przelicza ustawienia materiału przy każdej zmianie rodzaju obiektu lu
 - Auto nie jedzie wprost po linii ulicy (ma ona załamania i uskoki): przednia oś goni punkt przed sobą, tylna jest ciągnięta (`steer`). Bliżej niż `look` metrów przed zakrętem auto już skręca, a przy dużym skręcie (`bend`) zwalnia.
 - `SHOWN` to liczba aut w grze na jedno prawdziwe. Limit aut (`NC`) jest osiągany tylko w szczycie w centrum.
 
+### Trudność kuriera
+- Liczby są w `CC` w `courier.js`, liczba ścigających i blokady w `JOBS` (`caps`, `blocks`). Zlecenie ma być napięte, ale do przejścia, także dla kogoś, kto strzela przez połowę czasu.
+- Ścigający ginie, gdy skończy mu się wytrzymałość albo zostanie mu mniej niż połowa kostek (`CFG.wreck`). Ranny jest wolniejszy, lżejszy i słabiej taranuje (`vigour`).
+- Gdy auto stoi dociśnięte do przeszkody, pościg po `pin.after` sekundach cofa się na `pin.room` sekund i daje się odepchnąć (`pinTick`).
+
 ### Nowy pojazd
 Wpis w `FLEET` i funkcja modelu w `buildVehicle`. Nie przybywa od tego wywołań rysowania, ale każde auto przelicza wierzchołki całego swojego zestawu, więc z daleka podobne rodzaje pożyczają model (`far`). Udziały może podmienić drugi argument `pickKind`.
 
@@ -104,6 +109,8 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `fin`: trzy zlecenia do garażu; `reg`: trasy, pościg, wyspa; `ga`: garaże
 - `m2`: zrzuty z `views.mjs` do `output/n_*.jpg` (`T=2` = noc); `z3`: jazda, lądowanie i walenie z `cases.mjs`; `dbg`: przejazd po mostach
 - `pf`: trójkąty i wywołania rysowania; `brk`: rozbijanie detali
+- `foe`: czas zniszczenia ścigających działkiem, szkody od muru, wyjazd spod ściany przy 0–3 ścigających (`PART=gun|wall|pin`)
+- `bot`: całe zlecenia przejechane przez automat, z przyczynami strat (`JOBS=0,1,2`, `V=` prędkość w m/s, `DUTY=.5` = strzela przez połowę czasu, `LIM=` limit w sekundach; stadion trwa ok. 9 min, więc uruchamiaj `node test.mjs bot`, bo `t.sh` przerywa po 290 s)
 - `fleet`: zrzuty wszystkich pojazdów do `output/fleet_*.jpg`, strzały i siła zderzenia potrzebne do rozbicia każdego rodzaju
 - `rk`: celność rakiet względem celownika i zrzuty szuflad do `output/rk_*.jpg` (`PART=aim|foes|fly|road` = jedna część)
 - `slow`: wolny lot, hamowanie i lądowanie na S; linie `untouched` (lot bez S) mają być identyczne przed zmianą i po niej
