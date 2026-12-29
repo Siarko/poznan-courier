@@ -98,7 +98,7 @@ export function buildTile(D, HM, hi = false) {
     }
     rng[bi * 2 + 1] = ni - rng[bi * 2]; if (!hi) sol.push({ x0: x0 + ox, z0: z0 + oz, x1: x1 + ox, z1: z1 + oz, y0: mn ? y0 : gm - 2, y1, rings, bi, col: wc, rc: c, gd, fh, mat: m });
   }
-  const ASPHALT = hex(ROAD[0]), SERVICE = hex(ROAD[4]), side = hex('#a9a297'), PAVE = hex('#b3aca0'), KERB = hex('#d9d3c6'), STEEL = hex('#8b8f94'), BALL = hex('#ffffff'), LINE = hex('#e8e2d4'), GREEN = hex('#5d7f3a'), POST = hex('#6b6f73');
+  const ASPHALT = hex(ROAD[0]), SERVICE = hex(ROAD[4]), BED = hex('#80756a'), side = hex('#a9a297'), PAVE = hex('#b3aca0'), KERB = hex('#d9d3c6'), STEEL = hex('#8b8f94'), BALL = hex('#ffffff'), LINE = hex('#e8e2d4'), GREEN = hex('#5d7f3a'), POST = hex('#6b6f73');
   const segs = []; for (const r of D.r) if (!(r[3] & 2)) for (let i = 6; i < r.length; i += 2) segs.push([r[i - 2] / 10, r[i - 1] / 10, r[i] / 10, r[i + 1] / 10, r[1] / 20, r[0], r]);
   const sd2 = (q, x, z) => { const dx = q[2] - q[0], dz = q[3] - q[1], t = Math.min(1, Math.max(0, ((x - q[0]) * dx + (z - q[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - q[0] - dx * t, z - q[1] - dz * t); };
   const rails = (ax, ay, az, bx, by, bz, y, tr) => { const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, nx = -dz / L, nz = dx / L; for (const g of [-.75, .75]) beam(ax + nx * g, ay, az + nz * g, bx + nx * g, by, bz + nz * g, tr ? .06 : .05, y, y + (tr ? .05 : .15), STEEL, 5); };
@@ -130,7 +130,7 @@ export function buildTile(D, HM, hi = false) {
   for (const [k, X, Z, Y, nx_, nz_, hw, ...cs] of D.q || []) { const x = X / 10, z = Z / 10, y = Y / 100, nx = nx_ / 1000, nz = nz_ / 1000, w = hw / 10, f = k == 1, cap = f ? .35 : .9, r = f ? .24 : k == 2 ? .7 : .52; if (cs.length > 3 || f) box(x, z, nx, nz, w * (f ? .8 : .9), f ? .3 : .6, y - cap, y + .06, side, 5, side, 5, true); for (let i = 0; i < cs.length; i += 3) { const a = cs[i] / 10, b = cs[i + 1] / 10, g = cs[i + 2] / 100; box(a, b, nx, nz, cs.length > 3 || f ? r : Math.min(2.6, w * .7), r, g - 1, y - (cs.length > 3 || f ? cap : 0) + .06, side, 5); if (hi && cs.length > 3) box(a, b, (nx - nz) * .7071, (nz + nx) * .7071, r, r, g - 1, y - cap, side, 5); if (!hi) sol.push({ x: a + ox, z: b + oz, y0: g - 1, y1: y, hx: r, hz: r, s: 0, c: 1 }); } }
   D.k.forEach(([c, hw, ax, az, ay, bx, bz, by, hm, inn, edges = [], marks], n) => {
     ax /= 10; az /= 10; bx /= 10; bz /= 10; ay /= 100; by /= 100; const w = hw / 10, dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, e = .25 + w * .06, foot = c > 4 && c < 8, th = foot ? .5 : c == 8 ? 1.3 : 1, sl = (by - ay) / L; const A = [ax - ux * e, ay - sl * e, az - uz * e], B = [bx + ux * e, by + sl * e, bz + uz * e];
-    beam(...A, ...B, w, inn ? -.05 : -th, foot ? .06 : c == 4 ? .01 : c == 9 ? .02 : .03, side, 5, c == 8 || foot ? PAVE : c == 4 ? SERVICE : ASPHALT, c == 8 || foot ? 6 : 5, !inn);
+    beam(...A, ...B, w, inn ? -.05 : -th, foot ? .06 : c == 4 ? .01 : c == 9 ? .02 : .03, side, 5, c == 8 ? BED : foot ? PAVE : c == 4 ? SERVICE : ASPHALT, c == 8 || foot ? 6 : 5, !inn);
     const on = (t, o, h = 0) => [ax + ux * t - uz * o, ay + sl * t + h, az + uz * t + ux * o];
     for (let i = 0; i < edges.length; i += 4) { // side, 1 = kerb, 2 = parapet with a railing, from, to; runs that reach the end of a span overlap the next one
       const o = edges[i], rail = edges[i + 1] > 1, t0 = edges[i + 2] < 2 ? -e : edges[i + 2] / 10, t1 = edges[i + 3] > L * 10 - 2 ? L + e : edges[i + 3] / 10;
@@ -143,7 +143,7 @@ export function buildTile(D, HM, hi = false) {
       let ok = true; for (const q of segs) if ((q[5] < 7 || q[5] > 7) && sd2(q, mx, mz) < q[4] + 1.1) { ok = false; break; } if (ok) { const pw = foot ? .3 : Math.min(w * .62, 3.2); box(mx, mz, -uz, ux, pw, foot ? .3 : .55, g0 - 1, my - th + .05, side, 5); if (!foot) box(mx, mz, -uz, ux, Math.min(w * .92, 5.5), .7, my - th - .8, my - th + .02, side, 5, side, 5, true); } }
     if (!hi) sol.push({ x: mx + ox, z: mz + oz, y0: Math.min(ay, by) - th, y1: Math.max(ay, by) + .03, ya: A[1] + .03, yb: B[1] + .03, hx: w, hz: L / 2 + e, s: ux, c: uz });
   });
-  const roof = { pos: [], uv: [], idx: [] }, LIT = hex('#fff1d6'), TILE = hex('#b9b6aa'), CONC = hex('#7f7b74'), BED = hex('#80756a');
+  const roof = { pos: [], uv: [], idx: [] }, LIT = hex('#fff1d6'), TILE = hex('#b9b6aa'), CONC = hex('#7f7b74');
   for (const [c, fl, s0, hw, X0, Z0, Y0, X1, Z1, Y1, nax, naz, nbx, nbz, ...rest] of D.g || []) {
     const w = hw / 10, n = rest.length / 3, off = rest.slice(0, n).map(v => v / 10), ta = rest.slice(n, 2 * n).map(v => v / 100), tb = rest.slice(2 * n).map(v => v / 100), ay = Y0 / 100, by = Y1 / 100;
     const A = (o, h) => [X0 / 10 + nax / 1000 * o, ay + h, Z0 / 10 + naz / 1000 * o], B = (o, h) => [X1 / 10 + nbx / 1000 * o, by + h, Z1 / 10 + nbz / 1000 * o], dx = (X1 - X0) / 10, dz = (Z1 - Z0) / 10, L = Math.hypot(dx, dz) || 1e-3, ux = dx / L, uz = dz / L, mx = (X0 + X1) / 20, mz = (Z0 + Z1) / 20, my = (ay + by) / 2, rail = c > 7;
@@ -187,16 +187,16 @@ export function buildTile(D, HM, hi = false) {
   if (hi) {
     const inT = (x, z) => x >= 0 && z >= 0 && x < T && z < T;
     for (const r of D.r) {
-      const c = r[0], br = r[3] & 2, hAt_ = r[3] & 512 ? trenchAt : hAt; if (br || c > 3 && c < 8) continue; const w = r[1] / 20;
+      const c = r[0], br = r[3] & 2, hAt_ = r[3] & 512 ? trenchAt : hAt; if (br || c > 3) continue; const w = r[1] / 20;
       for (let i = 6; i < r.length; i += 2) {
-        const ax = r[i - 2] / 10, az = r[i - 1] / 10, bx = r[i] / 10, bz = r[i + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < .3) continue; const n = Math.ceil(L / (c > 7 ? 9 : 5)), dx = (bx - ax) / n, dz = (bz - az) / n, l = L / n, nx = -dz / l, nz = dx / l;
+        const ax = r[i - 2] / 10, az = r[i - 1] / 10, bx = r[i] / 10, bz = r[i + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < .3) continue; const n = Math.ceil(L / 5), dx = (bx - ax) / n, dz = (bz - az) / n, l = L / n, nx = -dz / l, nz = dx / l;
         for (let q = 0; q < n; q++) {
           const x0 = ax + dx * q, z0 = az + dz * q, x1 = x0 + dx, z1 = z0 + dz, mx = x0 + dx / 2, mz = z0 + dz / 2; if (!inT(mx, mz)) continue;
-          if (c > 7) { const y0 = hAt_(x0, z0), y1 = hAt_(x1, z1), up = Math.max(0, hAt_(mx, mz) - (y0 + y1) / 2); if (c == 8) beam(x0, y0 + up, z0, x1, y1 + up, z1, 1.5, -.2, .14, BALL, 6, BALL, 14, false, .125); rails(x0, y0 + up, z0, x1, y1 + up, z1, c == 8 ? .14 : .03, c == 9); continue; }
           for (const s of [-1, 1]) { const o = s * (w + .14), X0 = x0 + nx * o, Z0 = z0 + nz * o; for (const [p, q] of openRoadside(X0, Z0, dx / l, dz / l, l, r, mx, mz)) { const a = X0 + dx / l * p, b = Z0 + dz / l * p, e = X0 + dx / l * q, f = Z0 + dz / l * q; beam(a, hAt_(a, b), b, e, hAt_(e, f), f, .15, -.1, .15, KERB, 5); } }
         }
       }
     }
+    for (const [c, X0, Z0, Y0, X1, Z1, Y1] of D.rt || []) { const x0 = X0 / 10, z0 = Z0 / 10, x1 = X1 / 10, z1 = Z1 / 10, y0 = Y0 / 100, y1 = Y1 / 100, k = .12 / (Math.hypot(x1 - x0, z1 - z0) || 1), ex = (x1 - x0) * k, ey = (y1 - y0) * k, ez = (z1 - z0) * k, P = [x0 - ex, y0 - ey, z0 - ez, x1 + ex, y1 + ey, z1 + ez]; if (c == 8) beam(...P, 1.5, -.3, .1, BALL, 6, BALL, 14, false, .125); rails(...P, c == 8 ? .1 : .05, c == 9); }
     const FC = [hex('#8f9a94'), hex('#c9c0b0'), hex('#b3aca0'), GREEN, hex('#c3c8cb'), hex('#a5674e'), hex('#b9b5ad')], FH = [1.5, 1.8, 1.4, 1.4, .8, 4.5, .9], FW = [.05, .14, .2, .4, .08, .5, .22];
     for (const f of D.f || []) { if (f.some((q, i) => i > 3 && i % 2 && NOFENCE.some(([x, z, r]) => Math.hypot(f[i - 1] / 10 + ox - x, q / 10 + oz - z) < r))) continue; const t = f[0], H = f[1] > 3 ? Math.min(6, f[1] / 10) : FH[t], w = FW[t], dark = t == 0 && (f[2] + f[3]) % 3;
       for (let i = 4; i < f.length; i += 2) { const ax = f[i - 2] / 10, az = f[i - 1] / 10, bx = f[i] / 10, bz = f[i + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < .4) continue; const n = Math.ceil(L / 6), ux = (bx - ax) / L, uz = (bz - az) / L;

@@ -74,7 +74,7 @@ bl=nb+parts
 res=STRtree([q for l,q in ld if l==3]);
 tiles={(i,j):dict(b=[],r=[],l=[],w=[],t=[],k=[],n=[],h=0,f=[],p=[],e=[],x=[],o=[],s=[],u=[],c=[]) for i in range(NT) for j in range(NT)}
 WU=[w.simplify(1.2) for w in wt];WU=[w if w.is_valid else w.buffer(0) for w in WU];WU=[p for w in WU for p in getattr(w,'geoms',[w])]
-LEV=terrain.water(WU);MESH,HT,BEHIND,USE,DECK=terrain.run(WU,LEV,None);MESH,HT,BEHIND=(terrain.carve(a,WU,LEV) for a in(MESH,HT,BEHIND))   # HT: the ground above the tunnels, MESH: the terrain with their trenches
+LEV=terrain.water(WU);MESH,HT,BEHIND,USE,DECK=terrain.run(WU,LEV,None)   # HT: the ground above the tunnels, MESH: the terrain with their trenches
 yat=lambda x,z: terrain.samp(HT,np.atleast_1d(x),np.atleast_1d(z))
 def tile(x,z):
     i,j=int((x+R)//T),int((z+R)//T);return (i,j) if (i,j) in tiles else None
@@ -164,17 +164,29 @@ def shown():
     tap=lanes.tapers()
     for (c,wd,n,br,one,g),i in zip(rd,rid):
         q=lanes.S.get(i) if c<4 else None;w=terrain.ways.get(i);fl=one+2*br+(512 if w and w.ramp else 0)
-        if not q: yield c,wd,n,fl,g;continue
+        if not q: yield i,c,wd,n,fl,g;continue
         ln=fl+(min(7,q.f)<<2)+(min(7,q.b)<<5);cut=[0,g.length]
         if not br:
             for e in(0,1):
                 nw=tap.get((i,e))
                 if nw is None: continue
                 l=min((wd-nw)*5,g.length/2,30);m=max(1,round(l/3))
-                for k in range(m): a,b=l*k/m,l*(k+1)/m;yield c,nw+(wd-nw)*(k+.5)/m,n,ln,substring(g,*((a,b) if e==0 else(g.length-b,g.length-a)))
+                for k in range(m): a,b=l*k/m,l*(k+1)/m;yield i,c,nw+(wd-nw)*(k+.5)/m,n,ln,substring(g,*((a,b) if e==0 else(g.length-b,g.length-a)))
                 cut[e]=l if e==0 else g.length-l
-        if cut[1]-cut[0]>.1: yield c,wd,n,ln+(256 if q.mark else 0),substring(g,*cut)
-for c,wd,n,fl,g in shown():
+        if cut[1]-cut[0]>.1: yield i,c,wd,n,ln+(256 if q.mark else 0),substring(g,*cut)
+# a way running on a deck high above the ground is marked as a bridge there, so that it is not painted on the slope below
+raised={}
+for w,k,hm in DECK:
+    if not w.br and min(w.z[k],w.z[k+1])-hm>1: raised.setdefault(w.id,[]).append(LineString([w.xy[k],w.xy[k+1]]).buffer(.2,cap_style=2))
+raised={k:unary_union(v) for k,v in raised.items()}
+def painted():
+    for i,c,wd,n,fl,g in shown():
+        u=raised.get(i)
+        if u is None or not u.intersects(g): yield c,wd,n,fl,g;continue
+        for p in lines(g.difference(u)):
+            if p.length>.5: yield c,wd,n,fl,p
+        for p in lines(g.intersection(u)): yield c,wd,n,fl|2,p
+for c,wd,n,fl,g in painted():
     if c==7 and g.length<14: continue
     g=g.simplify(.5 if c<5 else 1)
     for i,j,b in spread(g,12):
@@ -216,6 +228,14 @@ for w,i,hm in DECK:
         if y is not None: inn=1;nin+=1
         ox,oz=k[0]*T-R,k[1]*T-R;tiles[k]['k'].append([w.c,round(w.w*5+(6 if w.c<4 and not inn else 3 if not inn else 0)),round((a[0]-ox)*10),round((a[1]-oz)*10),round(za*100),round((b2[0]-ox)*10),round((b2[1]-oz)*10),round(zb*100),round(hm*100),*([1] if inn else [])])
 print('spans on slabs',nin,'of',len(DECK))
+# tracks on the ground keep their own profile, because the 5 m terrain grid only follows it roughly
+decked={(w.id,i) for w,i,hm in DECK}
+for w in USE:
+    if w.c<8 or w.tu: continue
+    for i in range(len(w.v)-1):
+        if (w.id,i) in decked: continue
+        a,b2=w.xy[i],w.xy[i+1];k=tile((a[0]+b2[0])/2,(a[1]+b2[1])/2)
+        if k: ox,oz=k[0]*T-R,k[1]*T-R;tiles[k].setdefault('rt',[]).append([w.c,*[round(v) for v in((a[0]-ox)*10,(a[1]-oz)*10,w.z[i]*100,(b2[0]-ox)*10,(b2[1]-oz)*10,w.z[i+1]*100)]])
 npi=0
 for o,S,w in SL:
     st=STY.get(o['st'],0);rail=w.c>=8;L=[0]
