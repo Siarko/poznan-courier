@@ -54,8 +54,8 @@ export function buildTile(D, HM, hi = false) {
         w[i * 2] = ax + ox; w[i * 2 + 1] = az + oz; if (ax < x0) x0 = ax; if (ax > x1) x1 = ax; if (az < z0) z0 = az; if (az > z1) z1 = az;
         const a = v(bx, y0, bz, nx, 0, nz, u1, 0, wc, l); v(ax, y0, az, nx, 0, nz, u, 0, wc, l); v(ax, h, az, nx, 0, nz, u, v1, wc, l); v(bx, h, bz, nx, 0, nz, u1, v1, wc, l); tri(a, a + 1, a + 2); tri(a, a + 2, a + 3);
         if (plint) { const s = nv; v(bx, gm - .5, bz, nx, 0, nz, L / 26, 0, wc, 5); v(ax, gm - .5, az, nx, 0, nz, 0, 0, wc, 5); v(ax, gd, az, nx, 0, nz, 0, .1, wc, 5); v(bx, gd, bz, nx, 0, nz, L / 26, .1, wc, 5); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); }
-        if (par && !hi) { // from afar the parapet is just its top edge
-          pos[(a + 2) * 3 + 1] = pos[(a + 3) * 3 + 1] = ht; const s = nv, e = nx * .4, f = nz * .4; v(bx, ht, bz, 0, 1, 0, 0, 0, wc, 5); v(ax, ht, az, 0, 1, 0, L / 26, 0, wc, 5); v(ax - e, ht, az - f, 0, 1, 0, L / 26, .02, wc, 5); v(bx - e, ht, bz - f, 0, 1, 0, 0, .02, wc, 5); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3);
+        if (par && !hi) { // from afar the parapet is one sloping strip, bright from the street and from above
+          const s = nv, e = nx * .6, f = nz * .6; v(bx, h - .1, bz, nx * .8, .6, nz * .8, 0, 0, wc, 5); v(ax, h - .1, az, nx * .8, .6, nz * .8, L / 26, 0, wc, 5); v(ax - e, ht, az - f, nx * .8, .6, nz * .8, L / 26, .03, wc, 5); v(bx - e, ht, bz - f, nx * .8, .6, nz * .8, 0, .03, wc, 5); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3);
         }
         if (hi) {
           const ux = dx / L, uz = dz / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
