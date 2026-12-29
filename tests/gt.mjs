@@ -1,0 +1,8 @@
+import {pre} from './pre.mjs';import {tools} from './lib2.mjs';
+const V={park:[170,7,-1440,130,4,-1480],rynek:[-20,14,20,30,4,-15],lot:[-300,120,700,-900,10,0],river:[420,30,300,620,0,-100],citadel:[250,60,-1000,150,10,-1500],bank:[700,25,450,800,0,150],lake:[1900,30,500,2400,0,650]};
+export default async q=>{const{p,ev}=q;await pre(p);const L=await tools(q);await p.evaluate("game.setTime(1);game.combat.begin('free');run(.3,{});window.ground=()=>{let n=0,m=0;game.city.group.traverse(o=>{if(o.material?.customProgramCacheKey?.()=='ground'){m++;n+=Math.min(o.geometry.index.count,o.geometry.drawRange.count)/3}});return n+' in '+m+' tiles'}");
+for(const[n,v]of Object.entries(V).filter(([n])=>!process.env.W||process.env.W==n)){await L.V('gt_'+n,...v,{t:5,cl:1});await ev(n,"JSON.stringify({ground:ground(),frame:game.wire.triangles,glError:game.renderer.getContext().getError()})");
+await p.evaluate("while(game.wire.mode!='mesh')game.press.KeyG()");await q.shot('gt_'+n+'_mesh');await p.evaluate("while(game.wire.mode!='off')game.press.KeyG()")}
+if(!process.env.W||process.env.W=='crater'){const x=150,z=-1460;await L.V('gt_crater_before',x+12,9,z+12,x,0,z,{t:5});
+await ev('craters',`(()=>{const o=[],k=1.3;for(const[a,b]of [[0,0],[-9,-6]]){const X=(${x}+a)*k,Z=(${z}+b)*k,h=game.city.H(X,Z),t=performance.now();game.city.smash(new (game.st.p.constructor)(X,h,Z),4);o.push((performance.now()-t).toFixed(1)+' ms, depth '+(h-game.city.H(X,Z)).toFixed(2))}return o.join('; ')+'; '+ground()})()`);
+await q.shot('gt_crater');await p.evaluate("while(game.wire.mode!='mesh')game.press.KeyG()");await q.shot('gt_crater_mesh')}};
