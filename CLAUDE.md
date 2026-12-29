@@ -39,6 +39,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `city.js` | doczytywanie kwadratów, kolizje, niszczenie, drobne obiekty |
 | `tile.js` | geometria i tekstura jednego kwadratu, działa w `city-worker.js` |
 | `terrain-mesh.js` | siatka terenu: rzadka na płaskim, gęsta przy nierównościach i lejach; cztery poziomy (`TOLERANCE`), progi odległości w `TERRAIN_LOD` w `city.js` |
+| `lod.js` | poziomy szczegółów: `IndexLevel` wybiera części jednej siatki (budynki, zabytki), `Pool` rysuje jednym wywołaniem ten sam model z całego miasta (drzewa, detale, auta), `buildKit` łączy kilka modeli w jeden. Progi w `FADE` w `city.js` (jednostki świata gry) |
 | `traffic.js` | ruch uliczny, tramwaje, pociągi |
 | `combat.js` | wrogowie, pociski, tryby |
 | `rack.js` | szuflady z rakietami po bokach auta i model rakiety gracza |
@@ -55,6 +56,10 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 
 ### Klucze w danych kwadratu
 `b` budynki, `r` drogi, `l` zieleń i place, `w` woda, `t` drzewa, `k` pasy na przęsłach (10. pole = leży na płycie), `m` płyty mostów, `q` filary, `h` teren, `f` płoty, `p` ławki, kosze i słupy, `z` detale `[rodzaj, x, z, kąt]`, `d` wysokości rzeczy stojących na mostach, `o` latarnie, `s` sygnalizacja, `u` przystanki, `c` auta, `x` przejścia, `e` linie energetyczne, `n` nazwy.
+
+### Poziomy szczegółów
+- Najwięcej kosztuje procesor, czyli liczba wywołań rysowania i obiektów w scenie, a nie trójkąty. Nowy drobiazg dopisuj do `PROPS`, nie twórz dla niego osobnej siatki w kwadracie.
+- Sąsiednie poziomy przenikają się wzorem punktów według odległości od kamery. Cień rzuca tylko to, co leży w zasięgu mapy cienia.
 
 ### Nowy model
 Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, promień `r`, budynki do pominięcia `skip` i wieże do zwalenia `tow`. `gl` to gładka powierzchnia pod koła, bo stopnie kostek zatrzymują auto. Duże obrysy wypełniaj `prism`, nie `Vol.poly`.
@@ -77,6 +82,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `rk`: celność rakiet względem celownika i zrzuty szuflad do `output/rk_*.jpg` (`PART=aim|foes|fly|road` = jedna część)
 - `wire`: zrzuty podglądu siatki i zgodność krawędzi z trójkątami (`W=park` = jeden widok)
 - `prof`: profiler znajduje podłożone przycięcia i sprząta po sobie (`FLY=20` = dodatkowo 20 s lotu)
+- `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
 - bez przeglądarki: `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 
