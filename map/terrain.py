@@ -16,8 +16,8 @@ T0=time.time();log=lambda *a:print(f'[{time.time()-T0:.0f}s]',*a,flush=True)
 num=lambda s:(lambda m:float(m.group()) if m else None)(re.search(r'\d+(\.\d+)?',(s or '').replace(',','.')))
 W={'motorway':11,'trunk':10,'primary':9,'secondary':8.5,'tertiary':7.5,'unclassified':6.5,'residential':6.2,'living_street':5.5,'service':4,'motorway_link':6,'trunk_link':6,'primary_link':6,'secondary_link':6,'tertiary_link':6,'pedestrian':6,'track':3,'footway':2.4,'path':2.2,'cycleway':2.6,'steps':2.4,'construction':6}
 CLS={'motorway':0,'trunk':0,'primary':1,'secondary':1,'motorway_link':0,'trunk_link':0,'primary_link':1,'secondary_link':1,'tertiary':2,'tertiary_link':2,'unclassified':3,'residential':3,'living_street':3,'service':4,'construction':4,'pedestrian':5,'track':6,'footway':7,'path':7,'cycleway':7,'steps':7}
-class Way: __slots__=('id','c','w','br','tu','ly','one','emb','n','on','xy','z','v','tags','cov','ramp')
-ways={};bar=[];wwy=[];emb=[];nodes=collections.defaultdict(list);rel=[]
+class Way: __slots__=('id','kind','c','w','br','tu','ly','one','emb','n','on','xy','z','v','tags','cov','ramp')
+ways={};bar=[];bar_ids=[];wwy=[];emb=[];nodes=collections.defaultdict(list);rel=[]
 class H(osmium.SimpleHandler):
     def node(s,n):
         t=n.tags;k=None
@@ -36,14 +36,14 @@ class H(osmium.SimpleHandler):
         a=np.array(xy)
         if a[:,0].max()<-R or a[:,0].min()>R or a[:,1].max()<-R or a[:,1].min()>R: return
         if wall:
-            bar.append((ba,num(t.get('height')) or 0,a,t.get('fence_type','')));
+            bar.append((ba,num(t.get('height')) or 0,a,t.get('fence_type','')));bar_ids.append(f'osm:w{w.id}')
             if not(h or rail): return
-        if pl: bar.append(('line',0,a,ids));return
+        if pl: bar.append(('line',0,a,ids));bar_ids.append(f'osm:w{w.id}');return
         if em: emb.append(('emb',a));return
         if ww:
             if t.get('tunnel','no')=='no': wwy.append((ww,a,num(t.get('width')) or 0))
             return
-        q=Way();q.id=w.id;br=t.get('bridge','no')!='no';tu=t.get('tunnel','no')
+        q=Way();q.id=w.id;q.kind=h if h in W and not rail else rl;br=t.get('bridge','no')!='no';tu=t.get('tunnel','no')
         if tu=='building_passage' : return
         q.c=CLS[h] if h in W and not rail else(8 if rl in('rail','narrow_gauge') else 9 if rl=='tram' else 8)
         q.w=W[h] if q.c<8 else 3.2 if q.c==8 else 2.6

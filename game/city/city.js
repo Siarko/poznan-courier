@@ -8,7 +8,7 @@ import { createDetails } from './details.js';
 import { Batch, M4, CYL } from './batch.js';
 import { floorUnder, overGarage, dropGarages } from './garages.js';
 import { SITES } from './landmarks.js';
-import { gone, fencePlace, WALLS, THINGS, masks, tileKey, cutAt, setMask, applyEdit, decodeEdits, siteOf } from './edits.js';
+import { gone, objectsAt, fencePlace, WALLS, THINGS, masks, tileKey, cutAt, setMask, applyEdit, decodeEdits, siteOf } from './edits.js';
 import { CUT_GLSL, cutTexture, cutDepthMaterial, fillTexture, touched, pits, cap, pitFloor } from './cut-view.js';
 import { FULL, withBand, createView, buildKit, Scatter, Pool, IndexLevel } from './lod.js';
 import { voxelize, meshVox, voxGeo, carve, voxMaterial, VOXFRAG } from './voxel.js';
@@ -26,7 +26,7 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   const send = m => { flight++; m.base = base; m.garages = garages; m.id = ++seq; worker ? worker.postMessage(m) : local(m); };
   const tell = e => { applyEdit(e); worker?.postMessage({ op: 'edit', edit: e }); };
   /* tiles wait for the edits, so that no tile is built twice */
-  let edited = false; const editsReady = (edits ? Promise.resolve(edits) : fetch(base + 'data/edits.json').then(r => r.json())).then(decodeEdits).then(e => tell({ models: [...e.models], masks: [...e.masks], gone: e.gone })).catch(x => { api.err = 'edits.json: ' + x.message; }).finally(() => { edited = true; });
+  let edited = false; const editsReady = (edits ? Promise.resolve(edits) : fetch(base + 'data/edits.json').then(r => r.json())).then(decodeEdits).then(e => tell({ models: [...e.models], masks: [...e.masks], gone: e.gone, objects: e.objects, kept: e.kept })).catch(x => { api.err = 'edits.json: ' + x.message; }).finally(() => { edited = true; });
   const onDone = o => { flight = Math.max(0, flight - 1); ready.push(o); };
 
   /* 16 px per window, 1 px = one voxel of about 20 cm */
@@ -295,10 +295,12 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
     const old = { ...gone }, now = { sites: new Set(next.sites), fences: new Set(next.fences) }, differ = k => [...[...old[k]].filter(q => !now[k].has(q)), ...[...now[k]].filter(q => !old[k].has(q))]; tell({ gone: { sites: [...now.sites], fences: [...now.fences] } }); for (const k of differ('sites')) forget(k);
     const places = [...differ('fences').map(id => [...fencePlace(id), 8]), ...differ('sites').map(k => [SITES[k].x, SITES[k].z, SITES[k].r + 30])]; if (places.length) for (const t of tiles.values()) if (places.some(([x, z, r]) => rectD(t.i, t.j, x, z) < r)) refresh(t);
   }
+  /* list: edits of map objects, see world.js */
+  function setObjects(list) { const l = new Set(objectsAt.keys()); tell({ objects: list }); for (const k of objectsAt.keys()) l.add(k); for (const t of tiles.values()) if (l.has(t.i + '_' + t.j)) refresh(t); }
   const lm = createLandmarks({ group: scene, H, ground, K: () => K, at, addSol, unSol, hooks: { scene, get debris() { return api.debris; }, dust: (x, y, z, r) => dust(x, y, z, 4 + r | 0, r * .5 * K, (1 + r * .5) * K), rumble: (p, k) => api.rumble?.(p, k), smash: (p, r, w) => smash(p, r, w), fell: (n, c, t) => api.onFell?.(n, c, t) } });
   const api = { details: DE, pools,
     lm, group, setSignals, update, lod, H, W, smash, bump, collapse, breakFence, breakCar: (b, v) => breakProp(b.t, 'c', b.ci, v), tick: tick_, dead: DEAD, near5, put(b) { addSol({}, [b], false); return b; }, unput: unSol, debris: null, part: null, road, at, tiles, grid, err: '', near: (x, z) => { const l = grid.get(ck(Math.floor(x / CELL), Math.floor(z / CELL))) || NONE; return masks.size && l.length && cutAt(x / K, z / K) & WALLS ? l.filter(b => b.vx || b.cut || b.ci != null || b.t.i == null) : l; },
-    editsReady, ground, pick, conceal, setGone, addModel, removeModel, showCuts, applyCuts,
+    editsReady, ground, pick, conceal, setGone, setObjects, addModel, removeModel, showCuts, applyCuts,
     setTime(t) { lm.setTime(t); U.emk.value = t.em; const k = t.st ? 1 : t.sun[1] < .4 ? .3 : 0; poolM.opacity = k * .55; headM.color.set(0xffd9a0).multiplyScalar(k ? .9 + k * 2.4 : .75); lamps.power(1.3 + k * .4); glows.enabled = k > 0; glows.dirty = true; },
     progress(x, z, r) { x /= K; z /= K; r /= K; let a = 0, b = 0; const n = Math.ceil(r / T) + 1, I = Math.floor((x + R) / T), J = Math.floor((z + R) / T); for (let i = I - n; i <= I + n; i++) for (let j = J - n; j <= J + n; j++) if (rectD(i, j, x, z) < r) { b++; if (tiles.get(KEY(i, j))?.ok) a++; } return a / b; },
     radar(g, x, z, r) { for (const t of tiles.values()) if (t.ok && rectD(t.i, t.j, x / K, z / K) * K < r) g.drawImage(t.mini, (t.i * T - R) * K, (t.j * T - R) * K, T * K + 1, T * K + 1); },
