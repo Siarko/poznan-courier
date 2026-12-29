@@ -7,7 +7,7 @@ export const FULL = [-2, -1, NEVER, NEVER + 1];
 /* A kit is one geometry holding several props, so that one draw call serves them all. `part` numbers the prop a vertex
    belongs to; `pick` is per instance: the prop to show and its own fade-out distances. The other props collapse to a point. */
 export function pickPart(s) { s.vertexShader = 'attribute float part;attribute vec3 pick;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nif(abs(part-pick.x)>.5)transformed=vec3(0.);'); }
-const kitDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); kitDepth.onBeforeCompile = pickPart; kitDepth.customProgramCacheKey = () => 'kit depth';
+export const kitDepthMaterial = () => { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); m.onBeforeCompile = pickPart; m.customProgramCacheKey = () => 'kit depth'; return m; }, kitDepth = kitDepthMaterial();
 export function buildKit(geometries) {
   const names = ['position', 'normal', 'color', 'vs'], out = new THREE.BufferGeometry(), total = geometries.reduce((n, g) => n + g.attributes.position.count, 0), index = [], part = new Float32Array(total); let v = 0;
   for (const n of names) { const { itemSize, array, normalized } = geometries[0].attributes[n], a = new array.constructor(total * itemSize); let o = 0; for (const g of geometries) { a.set(g.attributes[n].array, o); o += g.attributes[n].array.length; } out.setAttribute(n, new THREE.BufferAttribute(a, itemSize, normalized)); }
