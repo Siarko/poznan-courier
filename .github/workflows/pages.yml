@@ -1,7 +1,7 @@
 name: GitHub Pages
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
     paths: ['game/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
@@ -19,9 +19,28 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main
+          path: published
+      - id: release
+        working-directory: published
+        run: |
+          ref=$(git ls-remote --heads origin 'refs/heads/release/*' | cut -f2 | sort -V | tail -1)
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - if: steps.release.outputs.ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.release.outputs.ref }}
+          path: release
+      # A Pages deployment replaces the whole site, so both versions go into every one
+      - run: |
+          game=published/game
+          [ -d "$game" ] || game=published/gra # main before release/2026-12-29
+          cp -r "$game" site
+          if [ -d release ]; then cp -r release/game site/preview; fi
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: game
+          path: site
       - id: deploy
         uses: actions/deploy-pages@v5

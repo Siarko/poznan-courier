@@ -10,6 +10,7 @@ Odpowiadamy po polsku.
 
 ## Branche
 - Pracujemy na branchach feature i release. `main` to wersja opublikowana: każda zmiana w `game/` na `main` trafia od razu na stronę gry.
+- Najnowszy release jest do sprawdzenia przed scaleniem pod https://siarko.github.io/poznan-courier/preview/, aktualizuje go każda zmiana w `game/` na release. Podgląd ma osobne zapisy gry (`storage.js`), więc w kodzie gry nie używamy `localStorage` bezpośrednio.
 - Release (`release/RRRR-MM-DD`) powstaje z `main`. Feature powstaje z bieżącego release i jego PR idzie do tego release, nigdy prosto do `main`.
 - Claude sam scala feature do release oraz tworzy i usuwa branche.
 - Release do `main` scala tylko M. Claude przygotowuje PR.
@@ -47,6 +48,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `landmark-view.js` | pokazywanie, kolizje i walenie się modeli |
 | `bridges.js`, `bridge-data.js` | mosty z własnym modelem; dane generuje `map/bridge_data.py` |
 | `details.js` | 32 rodzaje drobiazgów |
+| `storage.js` | zapisy gry, osobne dla podglądu release |
 
 ### Klucze w danych kwadratu
 `b` budynki, `r` drogi, `l` zieleń i place, `w` woda, `t` drzewa, `k` pasy na przęsłach (10. pole = leży na płycie), `m` płyty mostów, `q` filary, `h` teren, `f` płoty, `p` ławki, kosze i słupy, `z` detale `[rodzaj, x, z, kąt]`, `d` wysokości rzeczy stojących na mostach, `o` latarnie, `s` sygnalizacja, `u` przystanki, `c` auta, `x` przejścia, `e` linie energetyczne, `n` nazwy.

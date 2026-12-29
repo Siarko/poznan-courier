@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { voxelize, meshVox, cloneVox, carve, voxMaterial, voxGeo, createDebris } from './voxel.js';
+import { storage } from './storage.js';
 
 export const CFG = {
   hp: 100, rockets: 8, reload: 1.7, fireGap: .32, flares: 4, flareReload: 7, repairHidden: 5, lockTime: .55, lockRange: 800,
@@ -22,7 +23,7 @@ const Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 export function createCombat(g) {
   const { scene, cam, st, f, u, V, M4, Batch, flat, CYL, ICO, clouds, $ } = g;
   const S = { mode: 'free', hp: 100, rockets: 8, flares: 4, turbo: 1, dry: false, heat: 0, level: 1, score: 0, kills: 0, time: 0, dead: false, over: false, seen: 99, state: 'calm', calm: 9, last: V(), foes: [], shots: [], decoys: [], lock: null, lockT: 0, fire: 0, trig: false, hurt: 0, spawnT: 0, best: 0 };
-  try { S.best = +localStorage.getItem('auto-rekord') || 0; } catch { }
+  try { S.best = +storage.getItem('auto-rekord') || 0; } catch { }
   const a1 = V(), a2 = V(), a3 = V(), q1 = new THREE.Quaternion();
 
   const PN = g.coarse ? 900 : 2600, P = []; for (let i = 0; i < PN; i++) P.push({ l: 0 }); let pi = 0; const glows = [];
@@ -243,7 +244,7 @@ export function createCombat(g) {
   const CARC = [[.58, .05, .012], [.58, .05, .012], [.02, .02, .022], [.8, .72, .55], [.03, .04, .05]];
   function chips(n, v, hot = .4) { for (let i = 0; i < n; i++) { a1.randomDirection(); debris.add(st.p.x + a1.x * .8, st.p.y + a1.y * .5, st.p.z + a1.z * 1.4, st.v.x * .8 + a1.x * v, st.v.y * .8 + abs(a1.y) * v, st.v.z * .8 + a1.z * v, rr(.1, .22), CARC[random() * 5 | 0], random() < hot ? 1 : 0, rr(2.5, 5)); } }
   function die() {
-    S.dead = true; S.hp = 0; S.dieT = 0; boom(st.p, 1.7); chips(170, 17, .5); st.w.add(a1.randomDirection().multiplyScalar(3)); if (S.mode == 'chase' && S.score > S.best) { S.best = S.score; S.rec = true; try { localStorage.setItem('auto-rekord', S.best); } catch { } } say('Trafiony!', 2);
+    S.dead = true; S.hp = 0; S.dieT = 0; boom(st.p, 1.7); chips(170, 17, .5); st.w.add(a1.randomDirection().multiplyScalar(3)); if (S.mode == 'chase' && S.score > S.best) { S.best = S.score; S.rec = true; try { storage.setItem('auto-rekord', S.best); } catch { } } say('Trafiony!', 2);
   }
   const fmt = s => `${s / 60 | 0}:${String(s % 60 | 0).padStart(2, '0')}`;
   function panel(kind) {
