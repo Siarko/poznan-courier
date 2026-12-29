@@ -1,9 +1,9 @@
 // Pure functions: they run in a worker, or on the main thread as a fallback.
 // Data and meshes are in metres; city.js applies the city scale.
-import { keep, build, NOFENCE, NODECK } from './landmarks.js';
+import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
-import { applyCuts } from './edits.js';
+import { applyCuts, gone, fenceId } from './edits.js';
 import { terrainLevels, levelIndex } from './terrain-mesh.js';
 export const T = 500, R = 9000, NT = 36, REG = 4;   // tile edge, data radius, ground level, tile count, tiles per file
 const hex = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), pal = a => a.map(hex);
@@ -202,12 +202,12 @@ export function buildTile(D, HM, hi = false) {
     const FC = [hex('#8f9a94'), hex('#c9c0b0'), hex('#b3aca0'), GREEN, hex('#c3c8cb'), hex('#a5674e'), hex('#b9b5ad')], FH = [1.5, 1.8, 1.4, 1.4, .8, 4.5, .9], FW = [.05, .14, .2, .4, .08, .5, .22];
     for (const f of D.f || []) { if (f.some((q, i) => i > 3 && i % 2 && NOFENCE.some(([x, z, r]) => Math.hypot(f[i - 1] / 10 + ox - x, q / 10 + oz - z) < r))) continue; const t = f[0], H = f[1] > 3 ? Math.min(6, f[1] / 10) : FH[t], w = FW[t], dark = t == 0 && (f[2] + f[3]) % 3;
       for (let i = 4; i < f.length; i += 2) { const ax = f[i - 2] / 10, az = f[i - 1] / 10, bx = f[i] / 10, bz = f[i + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < .4) continue; const n = Math.ceil(L / 6), ux = (bx - ax) / L, uz = (bz - az) / L;
-        for (let q = 0; q < n; q++) { const x0 = ax + (bx - ax) * q / n, z0 = az + (bz - az) * q / n, x1 = ax + (bx - ax) * (q + 1) / n, z1 = az + (bz - az) * (q + 1) / n, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, st = ni; let y0 = hAt(x0, z0), y1 = hAt(x1, z1), bot = -.4, tp = H;
+        for (let q = 0; q < n; q++) { const x0 = ax + (bx - ax) * q / n, z0 = az + (bz - az) * q / n, x1 = ax + (bx - ax) * (q + 1) / n, z1 = az + (bz - az) * (q + 1) / n, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, st = ni, id = fenceId(mx + ox, mz + oz); if (gone.fences.has(id)) continue; let y0 = hAt(x0, z0), y1 = hAt(x1, z1), bot = -.4, tp = H;
           if (t == 2) { const a = hAt(mx - uz * 3.4, mz + ux * 3.4), b = hAt(mx + uz * 3.4, mz - ux * 3.4), hi_ = Math.max(a, b), lo_ = Math.min(a, b); y0 = y1 = hi_; bot = lo_ - hi_ - .5; tp = Math.max(.25, H - (hi_ - lo_) > 1 ? .5 : .25); }
           if (t == 0) { if (dark) { beam(x0, y0, z0, x1, y1, z1, .03, .15, .24, POST, 5); beam(x0, y0, z0, x1, y1, z1, .03, H - .2, H - .1, POST, 5); for (let k = .3; k < L / n; k += .55) box(x0 + ux * k, z0 + uz * k, ux, uz, .035, .035, hAt(x0 + ux * k, z0 + uz * k), y0 + (y1 - y0) * k / (L / n) + H, POST, 5); } else { beam(x0, y0, z0, x1, y1, z1, w, .1, H, [hex('#7d6a52'), hex('#9aa39a')][(f[2] + f[3]) & 1], 7); box(x0, z0, ux, uz, .1, .1, y0 - .3, y0 + H + .15, POST, 5); } }
           else if (t == 4) { beam(x0, y0, z0, x1, y1, z1, w, .42, .76, FC[4], 5, FC[4], 5, true); box(x0, z0, ux, uz, .07, .07, y0 - .2, y0 + .7, POST, 5); }
           else { beam(x0, y0, z0, x1, y1, z1, w, bot, tp, FC[t], t == 3 ? 6 : 5); if (t == 1 || t == 5) beam(x0, y0, z0, x1, y1, z1, w + .07, tp, tp + .12, side, 5); }
-          const lo_ = Math.min(y0, y1) + bot, hi_ = Math.max(y0, y1) + tp; sol.push({ x: mx + ox, z: mz + oz, y0: lo_, y1: hi_, hx: Math.max(.12, w), hz: L / n / 2, s: ux, c: uz, fi: fr.length / 2, brk: [5, 13, 18, 3, 12, 30, 20][t], col: t == 0 ? POST : FC[t] }); fr.push(st, ni - st); } } }
+          const lo_ = Math.min(y0, y1) + bot, hi_ = Math.max(y0, y1) + tp; sol.push({ x: mx + ox, z: mz + oz, y0: lo_, y1: hi_, hx: Math.max(.12, w), hz: L / n / 2, s: ux, c: uz, fi: fr.length / 2, id, brk: [5, 13, 18, 3, 12, 30, 20][t], col: t == 0 ? POST : FC[t] }); fr.push(st, ni - st); } } }
   }
   /* index ranges for detail levels: buildings (same order as rng), then runs of up to 40 m, then fences (same order as fr) */
   const parts = Array.from(rng), restEnd = fr.length ? fr[0] : ni; let run = bi < 0 ? 0 : rng[bi * 2] + rng[bi * 2 + 1];
@@ -254,7 +254,7 @@ export function drawGround(g, S, D) {
     const w = q[3] + 16, L = Math.hypot(q[7] - q[4], q[8] - q[5]) || 1, dx = (q[7] - q[4]) / L * 5, dz = (q[8] - q[5]) / L * 5, a = ends.get(end(q[4], q[5])) == 1 ? 1 : 0, b = ends.get(end(q[7], q[8])) == 1 ? 1 : 0, corner = (x, z, nx, nz, s) => [x + nx * w * s / 1000, z + nz * w * s / 1000], A = s => corner(q[4] + dx * a, q[5] + dz * a, q[10], q[11], s), B = s => corner(q[7] - dx * b, q[8] - dz * b, q[12], q[13], s); portals.push([m, [...A(1), ...B(1), ...B(-1), ...A(-1)]]);
   }
   const R_ = D.r.filter(r => S < 300 || !(r[3] & 2)).map(r => ({ c: r[0], w: r[1], ramp: r[3] & 512 && portals.filter(([m]) => [4, r.length - 2].some(i => Math.hypot(r[i] - m[0], r[i + 1] - m[1]) < 20)), p: r.slice(4) })), line = (r, w, c) => { if (r.ramp) { g.save(); for (const [, q] of r.ramp) { g.beginPath(); g.rect(0, 0, T * 10, T * 10); path(q, 1); g.clip('evenodd'); } } g.beginPath(); path(r.p); g.lineWidth = w; g.strokeStyle = c; g.stroke(); if (r.ramp) g.restore(); };
-  if (S > 300) for (const b of D.b) { g.beginPath(); for (let i = 9; i < b.length; i++) path(b[i], 1); g.fillStyle = '#4a454059'; g.strokeStyle = '#3a353026'; g.lineWidth = 34; g.stroke(); g.fill(); }
+  if (S > 300) for (const b of D.b) { if (gone.sites.size && replaced(b, D.i * T - R, D.j * T - R, gone.sites)) continue; g.beginPath(); for (let i = 9; i < b.length; i++) path(b[i], 1); g.fillStyle = '#4a454059'; g.strokeStyle = '#3a353026'; g.lineWidth = 34; g.stroke(); g.fill(); }
   for (const c of [7, 6]) for (const r of R_) if (r.c == c) line(r, Math.max(r.w, 14), ROAD[c]);
   for (const r of R_) if (r.c < 4 || r.c == 5) line(r, r.w + 46, '#b3aca0');
   for (const r of R_) if (r.c < 4) line(r, r.w + 7, '#d6d0c3');

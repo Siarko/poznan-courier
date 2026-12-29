@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SITES, CH, meshChunk } from './landmarks.js';
+import { gone } from './edits.js';
 import { REGATTA_COURSE } from './landmarks2.js';
 import { VOXFRAG } from './voxel.js';
 import { FULL, withBand, IndexLevel } from './lod.js';
@@ -95,7 +96,7 @@ else totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.78,.5)*nt*(.36*exp(-max(vH
   let ck = 0; function update(x, z, far = 1e9) { if (ck++ % 20) return; regatta(x, z); let dmg = 0; for (const k in L) { const l = L[k], d = hypot(l.s.x * K() - x, l.s.z * K() - z);
     // a few damaged models are kept so that holes do not vanish on return
     if (d > far && !(l.dmg && dmg++ < 4)) { drop1(k); continue; } if (!l.ready) { place(l); continue; } const sh = d < 650; if (sh !== l.shadow) { l.shadow = sh; for (const m of l.ch.values()) if (m.isMesh) m.castShadow = sh; } l.g.visible = d < 3600; } }
-  const want = (x, z, far) => { let b = null, bd = far; for (const k in SITES) if (!L[k] && !ask.has(k)) { const d = hypot(SITES[k].x - x, SITES[k].z - z); if (d < bd) { bd = d; b = k; } } return b && [b, bd]; }, ask = new Set();
+  const want = (x, z, far) => { let b = null, bd = far; for (const k in SITES) if (!L[k] && !ask.has(k) && !gone.sites.has(k)) { const d = hypot(SITES[k].x - x, SITES[k].z - z); if (d < bd) { bd = d; b = k; } } return b && [b, bd]; }, ask = new Set();
   const lod = view => { for (const k in L) if (L[k].ready && L[k].g.visible) for (const q of L[k].levels) q.update(view); };
   return { L, remove: drop1, move(k) { L[k].ready = false; place(L[k]); }, put, lod, want, ask, solid, top, touch, hit, tick, update, setTime(t) { NT.value = t.st ? 1 : t.sun[1] < .4 ? .3 : 0; }, rescale() { for (const k in L) { const l = L[k]; if (l.sol && !l.sol.gone) unSol(l.sol); group.remove(l.g); l.ready = false; } } };
 }

@@ -105,7 +105,10 @@ Te trzy dopisuje `map/junctions.mjs`:
 - `models`: kostki po zamianie (nie plik Blockbench), położenie `x`, `z` w metrach mapy, `y` = `null` stawia na ziemi, `rot` w stopniach zgodnie z zegarem. `cuts`: na kwadrat maska co 0,5 m, bajt = 1 budynki, mosty i płoty + 2 drobiazgi + głębokość dołu w półmetrach `<< 2`, zapisana jako `[ile pominąć, ile, wartość, …]`.
 - W Blockbench 16 jednostek to 1 m, północ to -z, poziom 0 to ziemia. Obroty liczymy w kolejności ZYX.
 - Otwór w budynku wycina go na całej wysokości. Budynek zakryty maską w całości worker usuwa z danych, przecięty dostaje ściany z `cap`.
-- Ruch uliczny nie wie o modelach ani dołach. Zabytków i mostów z własnym modelem edytor nie usuwa, nadal robią to listy `skip`, `NODECK`, `NOFENCE` i `NOTREE` w kodzie.
+- „Usuń obiekt”: pojedyncze drzewo albo drobiazg (`city.pick`) to jedna komórka maski z bitem 2, więc znika też to, co stoi w tej samej połówce metra. Zabytki i odcinki płotów są w `removed`: `landmarks` to klucze z `SITES`, `fences` to numery z `fenceId` (środek odcinka).
+- Zmiana podziału płotów na odcinki w `tile.js` albo przeliczenie mapy, które je przesunie, unieważnia numery w `fences`.
+- Po usuniętym zabytku zostaje pusty plac: jego listy `skip`, `NODECK`, `NOFENCE` i `NOTREE` w kodzie nadal działają. Mostów i torów edytor nie usuwa.
+- Ruch uliczny nie wie o modelach ani dołach.
 - `city.H` w dole daje jego dno, `city.ground` zawsze teren sprzed kopania.
 
 ### Poziomy szczegółów

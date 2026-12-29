@@ -7,7 +7,8 @@ import { CYCLE, YELLOW } from './junctions.js';
 import { createDetails } from './details.js';
 import { Batch, M4, CYL } from './batch.js';
 import { floorUnder, overGarage, dropGarages } from './garages.js';
-import { WALLS, THINGS, masks, tileKey, cutAt, setMask, applyEdit, decodeEdits, siteOf } from './edits.js';
+import { SITES } from './landmarks.js';
+import { gone, fencePlace, WALLS, THINGS, masks, tileKey, cutAt, setMask, applyEdit, decodeEdits, siteOf } from './edits.js';
 import { CUT_GLSL, cutTexture, cutDepthMaterial, fillTexture, touched, pits, cap, pitFloor } from './cut-view.js';
 import { FULL, withBand, createView, buildKit, Scatter, Pool, IndexLevel } from './lod.js';
 import { voxelize, meshVox, voxGeo, carve, voxMaterial, VOXFRAG } from './voxel.js';
@@ -25,7 +26,7 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   const send = m => { flight++; m.base = base; m.garages = garages; m.id = ++seq; worker ? worker.postMessage(m) : local(m); };
   const tell = e => { applyEdit(e); worker?.postMessage({ op: 'edit', edit: e }); };
   /* tiles wait for the edits, so that no tile is built twice */
-  let edited = false; const editsReady = (edits ? Promise.resolve(edits) : fetch(base + 'data/edits.json').then(r => r.json())).then(decodeEdits).then(e => tell({ models: [...e.models], masks: [...e.masks] })).catch(x => { api.err = 'edits.json: ' + x.message; }).finally(() => { edited = true; });
+  let edited = false; const editsReady = (edits ? Promise.resolve(edits) : fetch(base + 'data/edits.json').then(r => r.json())).then(decodeEdits).then(e => tell({ models: [...e.models], masks: [...e.masks], gone: e.gone })).catch(x => { api.err = 'edits.json: ' + x.message; }).finally(() => { edited = true; });
   const onDone = o => { flight = Math.max(0, flight - 1); ready.push(o); };
 
   /* 16 px per window, 1 px = one voxel of about 20 cm */
@@ -80,12 +81,13 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   const view = createView(), pools = [], pool = o => { const p = new Pool({ parent: group, ...o, cast: o.cast !== false && !coarse }); pools.push(p); return p; }, voxPool = (geometry, band, o = {}) => pool({ geometry, material: withBand(voxMaterial(), band, !!o.kit), ...o });
   const lightBand = [-2, -1, FADE.propsEnd - 45, FADE.propsEnd], heads = pool({ geometry: headG, material: withBand(headM, lightBand), cast: false, receive: false, tint: false }), glows = pool({ geometry: poolG, material: withBand(poolM, lightBand), cast: false, receive: false, tint: false }); glows.enabled = false;
   const lamps = createLamps(CYCLE, YELLOW), lampEnd = 110 + 3.7 * 62, lampPool = pool({ geometry: lamps.geometry, material: withBand(lamps.material, [-2, -1, lampEnd - 45, lampEnd]), cast: false, receive: false }), signals = new Map();
+  const SHAPES = {};
   /* Props share a few kits. A kit costs the vertices of all its props for each instance, so props of similar size go together. */
   const PROPS = { ...PG, ...Object.fromEntries(carB.map((g, i) => ['car' + i, g])), ...Object.fromEntries(DE.map((e, k) => ['z' + k, [e.g, e.far, e.cast !== false]])) };
   {
     const near = [], far = [], reach = g => { g.computeBoundingBox(); const { min: a, max: b } = g.boundingBox; return Math.max(b.x - a.x, b.y - a.y, b.z - a.z); };
     /* small things fade out sooner; nothing outlives the detailed tile it belongs to */
-    for (const k in PROPS) { const [g, coarser, cast = true] = PROPS[k], s = reach(g), end = Math.min(FADE.propsEnd, 110 + s * 62), out = [end - 45, end], two = g.index.count >= 200; near.push({ k, g, cast, out: two ? FADE.props : out }); if (two) far.push({ k, g: coarser, cast: cast && s > 2.5, out }); PROPS[k] = []; }
+    for (const k in PROPS) { const [g, coarser, cast = true] = PROPS[k], s = reach(g), end = Math.min(FADE.propsEnd, 110 + s * 62), out = [end - 45, end], two = g.index.count >= 200; SHAPES[k] = g; near.push({ k, g, cast, out: two ? FADE.props : out }); if (two) far.push({ k, g: coarser, cast: cast && s > 2.5, out }); PROPS[k] = []; }
     for (const [list, band] of [[near, [-2, -1, ...FADE.props]], [far, [...FADE.props, FADE.propsEnd - 45, FADE.propsEnd]]]) { list.sort((a, b) => a.g.index.count - b.g.index.count); while (list.length) { const kit = [], size = () => kit.reduce((n, q) => n + q.g.index.count / 3, 0); do kit.push(list.shift()); while (list.length && size() + list[0].g.index.count / 3 < 520); const p = voxPool(buildKit(kit.map(q => q.g)), band, { kit: true }); kit.forEach((q, part) => PROPS[q.k].push([p, { part, out: q.out, cast: q.cast }])); } }
   }
   /* each far cluster of 2 x 2 tiles is one draw call; everything nearer is one per level for the whole city */
@@ -104,7 +106,7 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
     t.tr = by.map((l, s) => {
       const trees = scatter(t, l.length, i => { const [x, z, a, y] = l[i], q = .8 + a * .65; return M4(x, y - .15, z, 0, Math.floor(a * 4) * Math.PI / 2, 0, q, q * (.92 + a * .25), q); }, i => { const a = l[i][2]; return c.setRGB(.82 + a * .3, .88 + (a * 7 % 1) * .2, .85); }, 12); if (!trees) return null;
       NEAR_TREES[s].forEach((p, k) => p.add(trees, k == 2 ? thin(l, 1400, .9) : {})); const crowd = thin(l, 750, .84), [wide, tall] = FAR_TREE[s], distant = scatter(t, l.length, i => { const [x, z, a, y] = l[i], q = .8 + a * .65; return M4(x, y - .15, z, 0, 0, 0, q * wide, q * (.92 + a * .25) * tall, q * wide); }, i => { const a = l[i][2]; return c.setRGB(.82 + a * .3, .88 + (a * 7 % 1) * .2, .85).multiply(FAR_TINT[s]); }, 12);
-      cluster(t, 'trees', TREES[0][3], [...e, ...f], false).add(distant, crowd); return { hide(i) { trees.hide(i); distant.hide(i); }, dispose() { trees.dispose(); distant.dispose(); } }; });
+      cluster(t, 'trees', TREES[0][3], [...e, ...f], false).add(distant, crowd); return { trees, hide(i) { trees.hide(i); distant.hide(i); }, dispose() { trees.dispose(); distant.dispose(); } }; });
     t.treeSlot = slot; for (const i of dead || []) hideTree(t, i);
   }
   const hideTree = (t, i) => t.tr?.[t.treeSlot[i * 2]].hide(t.treeSlot[i * 2 + 1]);
@@ -124,14 +126,14 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
     for (const t of tiles.values()) if (t.hi) { for (const m of t.pr.s.m) if (m) { t.hp.splice(t.hp.indexOf(m), 1); m.dispose(); } t.pr.s = posts(t); t.hp.push(...t.pr.s.m.filter(Boolean)); for (const i of DEAD.get(KEY(t.i, t.j))?.s || []) hide(t.pr.s, i); }
   }
   function putHi(t, d) {
-    const D = DEAD.get(KEY(t.i, t.j)), g = t.hg = new THREE.Group(); g.matrixAutoUpdate = false; t.g.add(g); if (d.idx.length) { t.hb = geom(d, g, bandsOf(t).near); if (t.cut) t.hb.mesh.customDepthMaterial = t.cut.depth; t.hrng = d.rng; t.fenceAt = d.fenceAt; if (D) { for (const i of D.b) t.hb.hide(i); for (const i of D.f) t.hb.hide(d.fenceAt + i); } useB(t.b, bandsOf(t).far); }
+    const D = DEAD.get(KEY(t.i, t.j)), g = t.hg = new THREE.Group(); g.matrixAutoUpdate = false; t.g.add(g); if (d.idx.length) { t.hb = geom(d, g, bandsOf(t).near); if (t.cut) t.hb.mesh.customDepthMaterial = t.cut.depth; t.hrng = d.rng; t.fenceAt = d.fenceAt; t.fences = d.sol.filter(b => b.fi != null); if (D) { for (const i of D.b) t.hb.hide(i); for (const i of D.f) t.hb.hide(d.fenceAt + i); } useB(t.b, bandsOf(t).far); }
     const cars = [[], [], []], slot = t.carSlot; for (let k = 0; k < d.c.length; k += 4) { const q = carKind(d.c, k); cars[q].push(d.c[k], d.c[k + 1], d.c[k + 2], d.c[k + 3]); }
     const cm = cars.map((a, i) => place(t, PROPS['car' + i], a, carPaint(a))), one = (k, a) => ({ a, m: [place(t, PROPS[k], a)] });
     t.pr = { o: one('lamp', d.o), s: posts(t), u: one('stop', d.u), c: { a: d.c, m: cm, slot }, b: one('ben', d.p[0]), k: one('bin', d.p[1]), l: one('bol', d.p[2]), x: one('cat', d.p[3]) }; t.pr.o.m.push(place(t, [[heads], [glows]], d.o)); t.pz = []; for (const [k, a] of d.z || []) { const n = 'z' + k; t.pr[n] = { a, m: [placeD(t, k, a)] }; t.pz.push(n); }
     t.hp = Object.values(t.pr).flatMap(q => q.m).filter(Boolean); if (D) for (const k in t.pr) for (const i of D[k] || []) hide(t.pr[k], i);
     scaleSol(d.sol); addSol(t, D ? d.sol.filter(b => !(b.fi != null && D.f.has(b.fi) || b.ci != null && D.c?.has(b.ci))) : d.sol, true); t.hi = true;
   }
-  function dropHi(t) { if (!t.hi) return; t.g.remove(t.hg); t.hb?.dispose(); for (const m of t.hp) m.dispose(); useB(t.b, bandsOf(t).all); for (const k of t.cells || []) { const l = grid.get(k); if (l) grid.set(k, l.filter(b => b.t != t || !b.hi)); } t.hi = false; t.hg = t.hb = t.pr = null; }
+  function dropHi(t) { if (!t.hi) return; t.g.remove(t.hg); t.hb?.dispose(); for (const m of t.hp) m.dispose(); useB(t.b, bandsOf(t).all); for (const k of t.cells || []) { const l = grid.get(k); if (l) grid.set(k, l.filter(b => b.t != t || !b.hi)); } t.hi = false; t.hg = t.hb = t.pr = t.fences = null; }
 
   /* the damage registry outlives unloading and reloading of a tile */
   const DEAD = new Map(), FALL = [], reg = t => { const k = KEY(t.i, t.j); return DEAD.get(k) || DEAD.set(k, { b: new Set(), f: new Set(), t: new Set(), dm: [], cr: [] }).get(k); }, rr = (a, b) => a + Math.random() * (b - a);
@@ -268,10 +270,35 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   const involved = (t, r) => reaches(t, r) || t.ok && t.sol.some(b => b.rings && b.x0 / K < r[2] && b.x1 / K > r[0] && b.z0 / K < r[3] && b.z1 / K > r[1]);
   function showCuts(r) { for (const t of tiles.values()) if (t.ok && involved(t, r)) dress(t); }
   function applyCuts(r, keys) { tell({ masks: keys.map(k => [k, masks.get(k)]) }); const wide = [r[0] - 100, r[1] - 100, r[2] + 100, r[3] + 100]; for (const t of tiles.values()) { if (t.ok && reaches(t, wide)) dress(t); if (involved(t, r)) refresh(t); } }
+  /* the nearest tree, small thing or piece of a fence on a ray, among the detailed tiles; from, way: world units */
+  const RAY = new THREE.Ray(), INV = new THREE.Matrix4(), MAT = new THREE.Matrix4(), BOX3 = new THREE.Box3(), AT = new THREE.Vector3(), PROBE = new THREE.Mesh(undefined, new THREE.MeshBasicMaterial()), CAST = new THREE.Raycaster();
+  function pick(from, way, reach) {
+    let best = null; const take = (d, o) => { if (d < reach) { reach = d; best = { ...o, d }; } }; CAST.set(from, way); PROBE.matrixAutoUpdate = false;
+    /* room: metres added around thin things, so that they are easy to hit */
+    const scan = (s, g, room, make, skip) => { if (!s) return; g.boundingBox || g.computeBoundingBox(); g.boundingSphere || g.computeBoundingSphere(); const r = (g.boundingSphere.center.length() + g.boundingSphere.radius) * 1.7 * K + room * K; for (let i = 0; i < s.n; i++) {
+      const o = i * 16, x = s.matrices[o + 12] - from.x, y = s.matrices[o + 13] - from.y, z = s.matrices[o + 14] - from.z, along = x * way.x + y * way.y + z * way.z; if (along < -r || along - r > reach || x * x + y * y + z * z - along * along > r * r || s.gone[i] || skip?.(i)) continue;
+      MAT.fromArray(s.matrices, o); let d = null; if (room) { RAY.set(from, way).applyMatrix4(INV.copy(MAT).invert()); BOX3.copy(g.boundingBox).expandByScalar(room); const h = BOX3.containsPoint(RAY.origin) ? null : RAY.intersectBox(BOX3, AT); if (h) d = h.applyMatrix4(MAT).distanceTo(from); } else { PROBE.geometry = g; PROBE.matrixWorld.copy(MAT); d = CAST.intersectObject(PROBE, false)[0]?.distance ?? null; } if (d != null) take(d, { ...make(i), geometry: g, matrix: MAT.clone() });
+    } };
+    for (const t of tiles.values()) {
+      if (!t.hi || rectD(t.i, t.j, from.x / K, from.z / K) * K > reach) continue; const ox = t.i * T - R, oz = t.j * T - R;
+      const orders = [[], [], []]; for (let i = 0; i < t.treeSlot?.length; i += 2) orders[t.treeSlot[i]][t.treeSlot[i + 1]] = i / 2; t.tr?.forEach((q, s) => q && scan(q.trees, TREES[s][0], 0, i => { const k = orders[s][i]; return { kind: 't', t, i: k, x: t.trees[k * 3] + ox, z: t.trees[k * 3 + 1] + oz }; }));
+      const cars = [[], [], []]; t.pr.c.slot?.forEach(([s, i], k) => { cars[s][i] = k; });
+      for (const k in t.pr) { const { a, m } = t.pr[k], make = i => ({ kind: k, t, i, x: a[i * 4] + ox, z: a[i * 4 + 1] + oz }); if (k == 'c') m.forEach((s, q) => scan(s, SHAPES['car' + q], .1, i => make(cars[q][i]), i => overGarage(a[cars[q][i] * 4] + ox, a[cars[q][i] * 4 + 1] + oz))); else scan(m[0], SHAPES[NAMES[k] || k], .15, make); }
+      for (const b of t.fences) { if (b.gone || Math.hypot(b.x - from.x, b.z - from.z) - b.hz > reach) continue; const x = from.x - b.x, z = from.z - b.z, e = .12 * K; RAY.origin.set(x * b.c - z * b.s, from.y, x * b.s + z * b.c); RAY.direction.set(way.x * b.c - way.z * b.s, way.y, way.x * b.s + way.z * b.c); BOX3.min.set(-b.hx - e, b.y0, -b.hz); BOX3.max.set(b.hx + e, b.y1 + e, b.hz); if (cutAt(b.x / K, b.z / K) & WALLS || BOX3.containsPoint(RAY.origin)) continue; const h = RAY.intersectBox(BOX3, AT); if (h) take(h.distanceTo(RAY.origin), { kind: 'f', t, b, id: b.id, x: b.x / K, z: b.z / K }); }
+    } return best;
+  }
+  const NAMES = { o: 'lamp', s: 'sig', u: 'stop', b: 'ben', k: 'bin', l: 'bol', x: 'cat' };
+  /* hides something that pick() found until its tile is built again */
+  function conceal(q) { if (q.kind == 't') hideTree(q.t, q.i); else if (q.kind == 'f') { unSol(q.b); q.t.hb?.hide(q.t.fenceAt + q.b.fi); } else { hide(q.t.pr[q.kind], q.i); if (q.kind == 'c' && q.t.fc) hide(q.t.fc, q.i); } }
+  /* next: { sites, fences } */
+  function setGone(next) {
+    const old = { ...gone }, now = { sites: new Set(next.sites), fences: new Set(next.fences) }, differ = k => [...[...old[k]].filter(q => !now[k].has(q)), ...[...now[k]].filter(q => !old[k].has(q))]; tell({ gone: { sites: [...now.sites], fences: [...now.fences] } }); for (const k of differ('sites')) forget(k);
+    const places = [...differ('fences').map(id => [...fencePlace(id), 8]), ...differ('sites').map(k => [SITES[k].x, SITES[k].z, SITES[k].r + 30])]; if (places.length) for (const t of tiles.values()) if (places.some(([x, z, r]) => rectD(t.i, t.j, x, z) < r)) refresh(t);
+  }
   const lm = createLandmarks({ group: scene, H, ground, K: () => K, at, addSol, unSol, hooks: { scene, get debris() { return api.debris; }, dust: (x, y, z, r) => dust(x, y, z, 4 + r | 0, r * .5 * K, (1 + r * .5) * K), rumble: (p, k) => api.rumble?.(p, k), smash: (p, r, w) => smash(p, r, w), fell: (n, c, t) => api.onFell?.(n, c, t) } });
   const api = { details: DE, pools,
     lm, group, setSignals, update, lod, H, W, smash, bump, collapse, breakFence, breakCar: (b, v) => breakProp(b.t, 'c', b.ci, v), tick: tick_, dead: DEAD, near5, put(b) { addSol({}, [b], false); return b; }, unput: unSol, debris: null, part: null, road, at, tiles, grid, err: '', near: (x, z) => { const l = grid.get(ck(Math.floor(x / CELL), Math.floor(z / CELL))) || NONE; return masks.size && l.length && cutAt(x / K, z / K) & WALLS ? l.filter(b => b.vx || b.cut || b.ci != null || b.t.i == null) : l; },
-    editsReady, ground, addModel, removeModel, showCuts, applyCuts,
+    editsReady, ground, pick, conceal, setGone, addModel, removeModel, showCuts, applyCuts,
     setTime(t) { lm.setTime(t); U.emk.value = t.em; const k = t.st ? 1 : t.sun[1] < .4 ? .3 : 0; poolM.opacity = k * .55; headM.color.set(0xffd9a0).multiplyScalar(k ? .9 + k * 2.4 : .75); lamps.power(1.3 + k * .4); glows.enabled = k > 0; glows.dirty = true; },
     progress(x, z, r) { x /= K; z /= K; r /= K; let a = 0, b = 0; const n = Math.ceil(r / T) + 1, I = Math.floor((x + R) / T), J = Math.floor((z + R) / T); for (let i = I - n; i <= I + n; i++) for (let j = J - n; j <= J + n; j++) if (rectD(i, j, x, z) < r) { b++; if (tiles.get(KEY(i, j))?.ok) a++; } return a / b; },
     radar(g, x, z, r) { for (const t of tiles.values()) if (t.ok && rectD(t.i, t.j, x / K, z / K) * K < r) g.drawImage(t.mini, (t.i * T - R) * K, (t.j * T - R) * K, T * K + 1, T * K + 1); },

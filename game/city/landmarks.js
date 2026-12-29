@@ -143,8 +143,11 @@ export const SITES = {
   cathedral: { n: 'Katedra', f: cathedral, x: 999, z: -364, a: [.9342, -.3569], r: 56, skip: [[1000, -364, 46]], tow: [[-29.8, -9.6, 6, 14], [-29.8, 10.6, 6, 14], [27, -.1, 4.8, 18], [17.4, -10.6, 4.4, 18], [16.8, 10.4, 4.4, 18]] },
 };
 Object.assign(SITES, M2.SITES2, M3.SITES3, BRIDGE_SITES);
+export const isBridge = k => k in BRIDGE_SITES || k == 'jordan';
 /* b[9]: first ring in decimetres, tile coordinates */
-export function keep(b, ox, oz) { const r = b[9]; let a = 1e9, c = -1e9, p = 1e9, q = -1e9; for (let i = 0; i < r.length; i += 2) { a = min(a, r[i]); c = max(c, r[i]); p = min(p, r[i + 1]); q = max(q, r[i + 1]); } const x = (a + c) / 20 + ox, z = (p + q) / 20 + oz; for (const k in SITES) for (const [u, v, R] of SITES[k].skip) if (hypot(x - u, z - v) < R) return false; return true; }
+export const keep = (b, ox, oz) => !replaced(b, ox, oz, Object.keys(SITES));
+/* whether one of these landmarks stands in place of building b */
+export function replaced(b, ox, oz, keys) { const r = b[9]; let a = 1e9, c = -1e9, p = 1e9, q = -1e9; for (let i = 0; i < r.length; i += 2) { a = min(a, r[i]); c = max(c, r[i]); p = min(p, r[i + 1]); q = max(q, r[i + 1]); } const x = (a + c) / 20 + ox, z = (p + q) / 20 + oz; for (const k of keys) for (const [u, v, R] of SITES[k]?.skip || []) if (hypot(x - u, z - v) < R) return true; return false; }
 
 export function meshChunk(V, cx, cy, cz) {
   const { S, lo, N, cells, pal, ty } = V, o = [cx * CH, cy * CH, cz * CH], M = o.map((q, i) => min(CH, N[i] - q)), st = [1, N[0], N[0] * N[1]], b0 = o[0] + o[1] * st[1] + o[2] * st[2], pos = [], nor = [], col = [], mt = [], idx = []; if (M.some(q => q <= 0)) return null; const mask = new Uint8Array(CH * CH);
