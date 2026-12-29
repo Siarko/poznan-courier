@@ -90,7 +90,7 @@ export function createProfiler({ renderer, scene, clouds, city, parts, info }) {
   }
 
   const el = (tag, css, parent, text) => { const e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; parent.append(e); return e; };
-  const panel = el('div', 'position:fixed;left:20px;bottom:205px;z-index:2;width:330px;max-height:calc(100vh - 220px);overflow:auto;padding:10px 12px;background:#1b1220e6;color:#fff6e6;font:14px/1.35 "Saira Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;touch-action:auto', document.body); panel.id = 'profiler';
+  const panel = el('div', 'position:fixed;left:20px;bottom:205px;z-index:2;width:330px;max-height:calc(100vh - 220px);overflow:auto;padding:10px 12px;background:#1b1220;color:#fff6e6;font:14px/1.35 "Saira Condensed","Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;touch-action:auto', document.body); panel.id = 'profiler';
   const head = el('div', 'font-size:17px;font-weight:800', panel), graph = el('canvas', 'display:block;width:306px;height:70px;margin:6px 0 2px;background:#0006', panel); graph.width = 612; graph.height = 140; const g = graph.getContext('2d');
   el('div', 'font-size:12px;margin-bottom:6px', panel).innerHTML = '<span style="color:#ff8a3c">■</span> procesor <span style="color:#6fd6ff">■</span> karta <span style="color:#8b8f98">■</span> cała klatka <span style="color:#ff2f1c">■</span> przycięcie';
   const bar = el('div', 'display:flex;gap:6px;margin-bottom:8px', panel), body = el('div', 'white-space:pre-wrap', panel);

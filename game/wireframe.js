@@ -10,14 +10,6 @@ export function createWireframe({ renderer, scene, sky }) {
     s.vertexShader = 'varying float vDist;\n' + s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\nvDist=-mvPosition.z;gl_Position=projectionMatrix*vec4(mvPosition.xyz*.9985,1.);');
     s.fragmentShader = 'varying float vDist;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a*=mix(.85,.12,smoothstep(20.,700.,vDist));');
   };
-  // three.js rebuilds the edge list only when the index version grows; terrain LOD swaps the whole index instead
-  const seen = new WeakMap();
-  lines.onBeforeRender = (_r, _s, _c, geometry) => {
-    const index = geometry.index; if (!index) return;
-    const last = seen.get(geometry);
-    if (last && last.index !== index) index.version = Math.max(index.version, last.version) + 1;
-    seen.set(geometry, { index, version: index.version });
-  };
   function pass(material, cam) {
     const visible = sky.visible, shadows = renderer.shadowMap.autoUpdate;
     sky.visible = false; renderer.shadowMap.autoUpdate = false; scene.overrideMaterial = material;
