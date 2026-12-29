@@ -12,5 +12,5 @@ export async function open(query = '', page = '', edits = null) {
     window.fly = async place => { const [x, y, z, heading, pitch] = place.split(',').map(Number), d = demo, c = d.map.city; d.free.goTo({ x, y, z, heading, pitch }); await d.map.cars?.load; for (let i = 0, end = performance.now() + 9e4; performance.now() < end; i++) { const p = d.cam.position; for (let k = 0; k < 6; k++) c.update(p.x, p.z, 0, 0, true); const s = c.stats(); if (c.progress(p.x, p.z, 900) >= 1 && !s.inFlight && !s.queued && i > 30) return; await new Promise(r => setTimeout(r, 15)); } throw new Error('the city did not load: ' + c.err + JSON.stringify(c.stats())); };
     window.shot = () => { demo.draw(); return document.getElementById('c').toDataURL('image/jpeg', .85); };
   });
-  await p.goto('http://map.test/' + page + query); await p.waitForFunction(() => window.demo, null, { timeout: 60000 }); return { p, errors, close: () => b.close() };
+  await p.goto('http://map.test/' + page + query); await p.waitForFunction(() => window.demo?.map, null, { timeout: 60000 }); return { p, errors, close: () => b.close() };
 }

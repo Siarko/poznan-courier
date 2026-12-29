@@ -8,6 +8,11 @@ const TILE = SIDE * CELL, R = 9000, FORMAT = 1;
 /* the map asks about single points very often, hence the plain array next to the keys */
 const flat = new Array(36 * 36).fill(null), slot = k => { const [i, j] = k.split('_'); return i * 36 + +j; };
 class Masks extends Map { set(k, m) { flat[slot(k)] = m; return super.set(k, m); } delete(k) { flat[slot(k)] = null; return super.delete(k); } }
+/* sites: keys of SITES; fences: numbers from fenceId() */
+export const gone = { sites: new Set(), fences: new Set() };
+const SPAN = 2e5, HALF = SPAN / 2;
+/* a fence is removed by pieces up to 6 m long, each known by its middle in decimetres; x, z in metres of the map */
+export const fenceId = (x, z) => (Math.round(x * 10) + HALF) * SPAN + Math.round(z * 10) + HALF, fencePlace = id => [(Math.floor(id / SPAN) - HALF) / 10, (id % SPAN - HALF) / 10];
 export const models = new Map(), masks = new Masks(), siteOf = id => 'u-' + id, tileKey = (i, j) => i + '_' + j;
 
 const cell = (x, z) => { const u = Math.floor((x + R) / CELL), v = Math.floor((z + R) / CELL); if (u < 0 || v < 0 || u >= 36 * SIDE || v >= 36 * SIDE) return 0; const m = flat[Math.floor(u / SIDE) * 36 + Math.floor(v / SIDE)]; return m ? m[(v % SIDE) * SIDE + u % SIDE] : 0; };
@@ -20,7 +25,7 @@ export function setModel(id, m) {
   SITES[k] = Object.assign(SITES[k] || {}, { n: m.name, x: m.x, z: m.z, y: m.y ?? undefined, a: [Math.cos(a), Math.sin(a)], r: Math.max(2, Math.min(w, d) * m.S / 2), skip: [], tow: [], added: id, f: () => { const v = new Vol(m.S, 0, 0, 0, 0, 0, 0); v.lo = [...m.lo]; v.N = [...m.N]; v.cells = m.cells.slice(); for (const c of m.pal) v.c(c); return v.finish(3); } });
 }
 /* the message with which the page tells the worker about a change */
-export function applyEdit({ models: a = [], masks: b = [] }) { for (const [id, m] of a) setModel(id, m); for (const [k, m] of b) setMask(k, m); }
+export function applyEdit({ models: a = [], masks: b = [], gone: c }) { if (c) { gone.sites = new Set(c.sites); gone.fences = new Set(c.fences); } for (const [id, m] of a) setModel(id, m); for (const [k, m] of b) setMask(k, m); }
 
 /* map data of a tile without the things that were cut out; positions are in decimetres, trees in metres */
 export function applyCuts(D) {
@@ -40,13 +45,13 @@ export function unpackMask(a) { const m = new Uint8Array(SIDE * SIDE); let i = 0
 const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 const toText = b => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
 
-/* the file: { version, models: [{ id, name, x, z, y (null = on the ground), rot (degrees clockwise), S, lo, N, pal, cells }], cuts: { tile: runs } } */
+/* the file: { version, models: [{ id, name, x, z, y (null = on the ground), rot (degrees clockwise), S, lo, N, pal, cells }], cuts: { tile: runs }, removed: { landmarks, fences } } */
 export async function encodeEdits(models, masks) {
   const cuts = {}; for (const [k, m] of masks) { const r = packMask(m); if (r.length) cuts[k] = r; } const list = [];
-  for (const [id, m] of models) { const { name, x, z, y, rot, S, lo, N, pal, cells } = m; list.push({ id, name, x, z, y, rot, S, lo, N, pal, cells: toText(await through(cells, new CompressionStream('deflate'))) }); } return { version: FORMAT, models: list, cuts };
+  for (const [id, m] of models) { const { name, x, z, y, rot, S, lo, N, pal, cells } = m; list.push({ id, name, x, z, y, rot, S, lo, N, pal, cells: toText(await through(cells, new CompressionStream('deflate'))) }); } return { version: FORMAT, models: list, cuts, removed: { landmarks: [...gone.sites], fences: [...gone.fences] } };
 }
 export async function decodeEdits(o) {
   if (o?.version !== FORMAT || !Array.isArray(o.models)) throw new Error('not a file with map edits'); const models = new Map(), masks = new Map();
   for (const m of o.models) { const cells = await through(Uint8Array.from(atob(m.cells), c => c.charCodeAt(0)), new DecompressionStream('deflate')); if (cells.length != m.N[0] * m.N[1] * m.N[2] || ![m.x, m.z, m.rot, m.S].every(Number.isFinite)) throw new Error('damaged model ' + m.id); models.set(String(m.id), { name: String(m.name), x: m.x, z: m.z, y: m.y ?? null, rot: m.rot, S: m.S, lo: m.lo, N: m.N, pal: m.pal, cells }); }
-  for (const k in o.cuts || {}) if (/^\d+_\d+$/.test(k) && k.split('_').every(n => n < 36)) masks.set(k, unpackMask(o.cuts[k])); return { models, masks };
+  for (const k in o.cuts || {}) if (/^\d+_\d+$/.test(k) && k.split('_').every(n => n < 36)) masks.set(k, unpackMask(o.cuts[k])); return { models, masks, gone: { sites: (o.removed?.landmarks || []).filter(k => SITES[k] && !SITES[k].added), fences: (o.removed?.fences || []).filter(Number.isSafeInteger) } };
 }
