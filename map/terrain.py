@@ -9,14 +9,14 @@ from scipy.interpolate import RectBivariateSpline
 from scipy.ndimage import gaussian_filter,distance_transform_edt,map_coordinates
 from scipy.spatial import cKDTree
 from dem import G as DEM
-import bridges
+import bridges,lanes,tunnels
 LAT0,LON0=52.4083,16.9340;KX=111320*math.cos(math.radians(LAT0))*1.0024;KZ=111267.;R=9000;Q=5.;GN=int(2*R/Q)+1;DATUM=52.
 P=lambda lon,lat:((lon-LON0)*KX,-(lat-LAT0)*KZ)
 T0=time.time();log=lambda *a:print(f'[{time.time()-T0:.0f}s]',*a,flush=True)
 num=lambda s:(lambda m:float(m.group()) if m else None)(re.search(r'\d+(\.\d+)?',(s or '').replace(',','.')))
 W={'motorway':11,'trunk':10,'primary':9,'secondary':8.5,'tertiary':7.5,'unclassified':6.5,'residential':6.2,'living_street':5.5,'service':4,'motorway_link':6,'trunk_link':6,'primary_link':6,'secondary_link':6,'tertiary_link':6,'pedestrian':6,'track':3,'footway':2.4,'path':2.2,'cycleway':2.6,'steps':2.4,'construction':6}
 CLS={'motorway':0,'trunk':0,'primary':1,'secondary':1,'motorway_link':0,'trunk_link':0,'primary_link':1,'secondary_link':1,'tertiary':2,'tertiary_link':2,'unclassified':3,'residential':3,'living_street':3,'service':4,'construction':4,'pedestrian':5,'track':6,'footway':7,'path':7,'cycleway':7,'steps':7}
-class Way: __slots__=('id','c','w','br','tu','ly','one','emb','n','on','xy','z','v','tags')
+class Way: __slots__=('id','c','w','br','tu','ly','one','emb','n','on','xy','z','v','tags','cov','ramp')
 ways={};bar=[];wwy=[];emb=[];nodes=collections.defaultdict(list);rel=[]
 class H(osmium.SimpleHandler):
     def node(s,n):
@@ -47,22 +47,27 @@ class H(osmium.SimpleHandler):
         if tu=='building_passage' : return
         q.c=CLS[h] if h in W and not rail else(8 if rl in('rail','narrow_gauge') else 9 if rl=='tram' else 8)
         q.w=W[h] if q.c<8 else 3.2 if q.c==8 else 2.6
-        if q.c<4:
-            l=num(t.get('lanes'))
-            if l: q.w=max(3.5,min(8,l)*3.25)
-            elif t.get('oneway')=='yes' and q.c<3: q.w=max(6.5,q.w-1)
+        if q.c<4: q.w=lanes.width(w.id) or q.w
         ly=0
         try: ly=int(t.get('layer','0').split(';')[0])
         except ValueError: pass
         if br and ly<1: ly=1
-        if tu!='no' and ly>=0: ly=-1
-        q.br=br;q.tu=tu!='no';q.ly=ly if br or q.tu else 0
+        q.br=br;q.tu=tu!='no' and ly<0;q.cov=tu!='no' and ly>=0 and q.c<8;q.ramp=False;q.ly=ly if br or q.tu else 0
         q.one=t.get('oneway') in('yes','1') or t.get('junction')=='roundabout';q.emb=(t.get('embankment') in('yes','both'))*1-(t.get('cutting') in('yes','both'))*1
         q.n=ids;q.xy=a;q.tags=(t.get('name',''),t.get('service',''),rl or '',t.get('footway',''),t.get('usage',''));ways[w.id]=q
     def relation(s,r):
         t=r.tags
         if t.get('type')=='route' and t.get('route') in('tram','bus','train','light_rail'): rel.append((t['route'],t.get('ref',''),t.get('name',''),t.get('network',''),[m.ref for m in r.members if m.type=='w' and m.role in('','forward','backward')]))
 H().apply_file('poznan.osm.pbf',locations=True,idx='flex_mem')
+# pieces up to 10 m long between tunnels, and tunnels without a layer that continue others, belong to the same tunnel
+mouth=lambda:{n for w in ways.values() if w.tu for n in(w.n[0],w.n[-1])}
+under=mouth();short=[w for w in ways.values() if w.c<4 and not w.br and not w.tu and not w.cov and LineString(w.xy).length<10]
+near=under|{w.n[-1-e] for w in short for e in(0,-1) if w.n[e] in under}
+for w in ways.values():
+    if w.cov and w.c<4 and w.n[0] in near and w.n[-1] in near: w.cov=False;w.tu=True;w.ly=-1
+under=mouth()
+for w in short:
+    if w.n[0] in under and w.n[-1] in under: w.tu=True;w.ly=-1;log('joins two tunnels',w.id)
 log('roads',len(ways),'barriers',len(bar),'watercourses',len(wwy),'embankments',len(emb),'routes',len(rel),{k:len(v) for k,v in nodes.items()})
 
 g26=np.linspace(-R,R,26);gx=np.linspace(-R,R,GN)
@@ -113,7 +118,7 @@ def run(WT,lev,riverU):
         for i in range(len(a)-1): S.append((a[i,0],a[i,1],y[i],a[i+1,0],a[i+1,1],y[i+1],hw,4.5))
     L=np.full((GN,GN),-1e9,np.float32);U=np.full((GN,GN),1e9,np.float32);N=np.zeros((GN,GN),np.float32);D_=np.full((GN,GN),1e9,np.float32);S=np.array(S,np.float64);lib.burn(len(S),S,GN,-R,Q,L,U,N,D_,.55);base=np.minimum(base,U)
     use=[w for w in ways.values() if w.c<=4 or w.c>=8 or w.br]
-    use=[w for w in use if not(w.c==4 and w.tu) and not(w.tu and LineString(w.xy).length>(150 if w.c<8 else 90))]
+    use=[w for w in use if not(w.tu and(w.c==4 or w.c==8 and w.tags[2]=='')) and not(w.c==7 and w.tu)]
     X=[];vid={};E=[]
     cnt=collections.Counter(n for w in use for n in w.n)
     for w in use:
@@ -183,19 +188,23 @@ def run(WT,lev,riverU):
     segs=[];own=[]
     for w in use:
         for i in range(len(w.v)-1): segs.append(LineString([X[w.v[i]],X[w.v[i+1]]]));own.append((w,i))
-    tr=STRtree(segs);cr=[]
+    tr=STRtree(segs);cr=[];crossed=set()
     for k,(w,i) in enumerate(own):
         if not(w.br or w.tu): continue
         for m in tr.query(segs[k],predicate='intersects'):
             o,j=own[m]
             if o is w or o.ly==w.ly: continue
-            if w.tu and o.br or(w.ly<o.ly): continue
+            under_=w.tu and not o.br and o.ly>w.ly
+            if w.tu and o.br: crossed.add(w.id);continue
+            if w.ly<o.ly and not under_: continue
             if set(w.v[[i,i+1]])&set(o.v[[j,j+1]]): continue
             p=segs[k].intersection(segs[m])
             if p.geom_type!='Point': continue
             def par(q,s):
                 a,c=X[q.v[s]],X[q.v[s+1]];return min(1,max(0,math.dist(a,(p.x,p.y))/(math.dist(a,c) or 1)))
-            cl=(6.6 if o.c==8 else 5.9 if o.c<8 else 6.2) if w.c<7 or w.c>=8 else(6.8 if o.c==8 else 5.2);cl=cl*(w.ly-o.ly) if w.ly-o.ly<3 else cl*2
+            if under_: crossed.add(w.id);cr.append((o.v[j],o.v[j+1],par(o,j),w.v[i],w.v[i+1],par(w,i),5.9 if w.c<8 else 6.3));continue
+            if o.tu: crossed.add(o.id)
+            cl=(6.6 if o.c==8 else 5.9 if o.c<8 else 6.2) if w.c<7 or w.c>=8 else(6.8 if o.c==8 else 5.2);up=w.ly-o.ly-(1 if o.tu else 0);cl=cl*up if 0<up<3 else cl*2 if up else cl
             cr.append((w.v[i],w.v[i+1],par(w,i),o.v[j],o.v[j+1],par(o,j),cl))
     log('grade-separated crossings',len(cr))
     wtr=STRtree(WT);wat=[]
@@ -210,24 +219,58 @@ def run(WT,lev,riverU):
             for v in w.v:
                 if WT[i].contains(Point(X[v])): wat.append((v,lev[i]+c))
     wat+=HUMP;log('bridges over water, nodes',len(wat))
-    base_eq=(list(rows),list(cols),list(val),list(rhs),ne[0]);act=set();actw=set();z=b.copy()
+    # a long tunnel, or one with nothing marked above it, has to go below the ground by itself
+    tun=[w for w in use if w.tu];group={w.id:w.id for w in tun};bye=collections.defaultdict(list)
+    def root(i):
+        while group[i]!=i: i=group[i]
+        return i
+    for w in tun:
+        for n in(w.n[0],w.n[-1]): bye[n].append(w.id)
+    for l in bye.values():
+        for i in l[1:]: group[root(i)]=root(l[0])
+    size=collections.Counter()
+    for w in tun: size[root(w.id)]+=LineString(w.xy).length
+    for w in tun:   # nothing runs above a short one: a passage under a building, not a tunnel
+        if size[root(w.id)]<60 and w.id not in crossed: w.tu=False;w.cov=True;w.ly=0
+    log('passages',[(w.id,*map(round,w.xy[0])) for w in tun if w.cov]);tun=[w for w in tun if w.tu]
+    dep={}
+    for w in tun:
+        if size[root(w.id)]>200 and w.c>=8 or w.id not in crossed:
+            for v in w.v: dep[int(v)]=b[v]-5.8
+    dep=list(dep.items());log('tunnels',len(tun),'groups over 200 m',sum(v>200 for v in size.values()),'nodes pushed under the ground',len(dep))
+    base_eq=(list(rows),list(cols),list(val),list(rhs),ne[0]);act=set();actw=set();actd=set();z=b.copy()
     for it in range(5):
         rows[:],cols[:],val[:],rhs[:]=[list(a) for a in base_eq[:4]];ne[0]=base_eq[4];new=0
         for k,(a,c,s,d,e,t,cl) in enumerate(cr):
             if (z[a]*(1-s)+z[c]*s)-(z[d]*(1-t)+z[e]*t)<cl-.05 and k not in act: act.add(k);new+=1
         for k,(v,h) in enumerate(wat):
             if z[v]<h-.05 and k not in actw: actw.add(k);new+=1
+        for k,(v,h) in enumerate(dep):
+            if z[v]>h+.05 and k not in actd: actd.add(k);new+=1
         if it and not new: break
         for k in act: a,c,s,d,e,t,cl=cr[k];eq((a,c,d,e),(1-s,s,t-1,-t),cl,40.)
         for k in actw: eq((wat[k][0],),(1,),wat[k][1],20.)
+        for k in actd: eq((dep[k][0],),(1,),dep[k][1],20.)
         M=sp.csr_matrix((val,(rows,cols)),shape=(ne[0],NV));Wg=sp.diags(wg**1);AA=(M.T@M+Wg).tocsr();AA.sort_indices();z=pypardiso.spsolve(AA,M.T@np.array(rhs)+wg*tgt);log('pass',it,'new',new,'max raise',(z-b).max().round(1),'min',(z-b).min().round(1))
     bad=[(cl-((z[a]*(1-s)+z[c]*s)-(z[d]*(1-t)+z[e]*t))) for a,c,s,d,e,t,cl in cr];log('clearance short by >1 m:',sum(x>1 for x in bad),'of',len(bad))
     for w in use: w.z=z[w.v];w.xy=X[w.v]
-    S=[]
+    # ways within 45 m of a portal are its open ramps
+    joint=collections.defaultdict(list)
     for w in use:
-        if w.br: continue
+        if not w.tu and not w.br:
+            for n in(w.n[0],w.n[-1]): joint[n].append(w)
+    todo=[(n,45.) for w in tun for n in(w.n[0],w.n[-1]) if w.c<4 or w.c>=8]
+    while todo:
+        n,left=todo.pop()
+        for w in joint[n]:
+            if w.ramp: continue
+            w.ramp=True;l=LineString(w.xy).length
+            if l<left: todo.append((w.n[-1] if w.n[0]==n else w.n[0],left-l))
+    S=[];SR=[]
+    for w in use:
+        if w.br or w.tu: continue
         hw=w.w/2+(3.2 if w.c<4 else 2.6)
-        for i in range(len(w.v)-1): S.append((*w.xy[i],w.z[i],*w.xy[i+1],w.z[i+1],hw,26))
+        for i in range(len(w.v)-1): S.append((*w.xy[i],w.z[i],*w.xy[i+1],w.z[i+1],hw,26));SR.append(w.ramp)
     np_=0
     for w in use: # embankment under the end of a footbridge, so there is no step
         if not w.br or w.c not in(5,6,7): continue
@@ -235,15 +278,20 @@ def run(WT,lev,riverU):
             if cnt[w.n[-e]]>1 or len(w.v)<2: continue
             a=w.xy[-e];b_=w.xy[1 if not e else -2];d=a-b_;d=d/(np.hypot(*d) or 1);g_=float(samp(base,[a[0]],[a[1]])[0]);zz=w.z[-e]
             if not .15<zz-g_<3.5: continue
-            q_=a+d*max(8,(zz-g_)*9);S.append((*(a-d*6),zz-.12,*q_,float(samp(base,[q_[0]],[q_[1]])[0]),max(6.5,w.w/2+3),10));np_+=1
+            q_=a+d*max(8,(zz-g_)*9);SR.append(False);S.append((*(a-d*6),zz-.12,*q_,float(samp(base,[q_[0]],[q_[1]])[0]),max(6.5,w.w/2+3),10));np_+=1
     log('footbridge ramps',np_)
-    L[:]=-1e9;U[:]=1e9;D_[:]=1e9;S=np.array(S,np.float64);lib.burn(len(S),S,GN,-R,Q,L,U,N,D_,.58)
-    h=np.where(L>U,U,np.clip(base,np.minimum(L,U),np.maximum(L,U)));h=np.where(D_<=1,N,h);road=D_<=1
-    U2=np.full((GN,GN),1e9,np.float32);S2=S.copy();S2[:,6]+=3.3;S2[:,7]=8;L2=np.zeros_like(U2)-1e9;N2=np.zeros_like(U2);D2=np.full((GN,GN),1e9,np.float32);lib.burn(len(S2),S2,GN,-R,Q,L2,U2,N2,D2,1.3);h=np.minimum(h,U2+1.2)
-    s=gaussian_filter(h,.8);h=np.where(road,h,s).astype(np.float32);log('terrain',h.min().round(1),h.max().round(1))
-    decks=[];cand=[]
+    def lay(S):
+        L=np.full((GN,GN),-1e9,np.float32);U=np.full((GN,GN),1e9,np.float32);D_=np.full((GN,GN),1e9,np.float32);N=np.zeros((GN,GN),np.float32);S=np.ascontiguousarray(S);lib.burn(len(S),S,GN,-R,Q,L,U,N,D_,.58)
+        h=np.where(L>U,U,np.clip(base,np.minimum(L,U),np.maximum(L,U)));h=np.where(D_<=1,N,h);road=D_<=1
+        U2=np.full((GN,GN),1e9,np.float32);S2=S.copy();S2[:,6]+=3.3;S2[:,7]=8;L2=np.zeros_like(U2)-1e9;N2=np.zeros_like(U2);D2=np.full((GN,GN),1e9,np.float32);lib.burn(len(S2),S2,GN,-R,Q,L2,U2,N2,D2,1.3);h=np.minimum(h,U2+1.2)
+        s=gaussian_filter(h,.8);return np.where(road,h,s).astype(np.float32),road
+    S=np.array(S,np.float64);h,road=lay(S);behind=lay(S[~np.array(SR)])[0]
+    surface,h,behind=cut(h,behind,use)
+    log('terrain',h.min().round(1),h.max().round(1))
+    decks=[];cand=[];mesh=h
     for w in use:
         if w.tu: continue
+        h=mesh if w.ramp else surface
         a=w.xy;m=(a[1:]+a[:-1])/2;zm=(w.z[1:]+w.z[:-1])/2;hm=samp(h,m[:,0],m[:,1])
         dd=np.diff(a,axis=0);ln=np.hypot(*dd.T)+1e-9;nx,nz=-dd[:,1]/ln,dd[:,0]/ln;o=w.w/2
         lo=np.minimum(np.minimum(hm,samp(h,m[:,0]+nx*o,m[:,1]+nz*o)),samp(h,m[:,0]-nx*o,m[:,1]-nz*o))
@@ -262,7 +310,18 @@ def run(WT,lev,riverU):
         log('extended spans',new)
     for w,hm,on,gap in cand:
         for i in np.nonzero(on)[0]: decks.append((w,int(i),float(hm[i])))
-    return h,use,decks,road
+    return mesh,surface,behind,use,decks
+def cut(h,behind,use):
+    """ground above the tunnels, and the terrain with their trenches; a grid point belongs to a tunnel or to an open ramp, whichever is nearer"""
+    dt=np.full((GN,GN),1e9);dr=np.full((GN,GN),1e9);low=np.full((GN,GN),1e9);top=np.full((GN,GN),-1e9)
+    for w in use:
+        if w.br or not(w.tu or w.ramp): continue
+        for i in range(len(w.v)-1):
+            a,b=w.xy[i],w.xy[i+1];(x0,x1),(z0,z1)=((int(max(0,(min(a[k],b[k])-45+R)//Q)),int(min(GN-1,(max(a[k],b[k])+45+R)//Q+1))) for k in(0,1))
+            X,Z=np.meshgrid(np.arange(x0,x1+1)*Q-R,np.arange(z0,z1+1)*Q-R);d=b-a;t=np.clip(((X-a[0])*d[0]+(Z-a[1])*d[1])/(d@d+1e-9),0,1);D=np.hypot(X-a[0]-d[0]*t,Z-a[1]-d[1]*t);k=np.s_[z0:z1+1,x0:x1+1]
+            if w.tu: y=w.z[i]+(w.z[i+1]-w.z[i])*t;e=np.maximum(0,D-w.w/2-6);dt[k]=np.minimum(dt[k],D);low[k]=np.minimum(low[k],y+e*3);top[k]=np.maximum(top[k],y+tunnels.CLEAR+tunnels.ROOF-e*.5)
+            else: dr[k]=np.minimum(dr[k],D)
+    m=(dt<45)&(dt<dr-1e-6);behind=np.maximum(behind,top);surface=np.where(m,behind,h);return surface.astype(np.float32),np.where(m,np.minimum(surface,low),h).astype(np.float32),behind.astype(np.float32)
 def carve(h,WT,lev):
     im=np.zeros((GN,GN),np.float32)
     m=rast(WT);d=distance_transform_edt(m)*Q;L=np.zeros((GN,GN),np.float32);import PIL.Image as I,PIL.ImageDraw as D
