@@ -5,7 +5,7 @@ import { VOXFRAG } from './voxel.js';
 import { FULL, withBand, IndexLevel } from './lod.js';
 const { floor, min, max, abs, hypot, atan2, sin, cos, random, PI } = Math, rr = (a, b) => a + random() * (b - a), B = 4;
 
-export function createLandmarks({ group, H, K, at, addSol, unSol, hooks }) {
+export function createLandmarks({ group, H, ground, K, at, addSol, unSol, hooks }) {
   const L = {}, FALL = [], NT = { value: 0 };
   const makeMat = () => { const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .82 });
   mat.onBeforeCompile = s => {
@@ -40,7 +40,7 @@ else totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.78,.5)*nt*(.36*exp(-max(vH
   }
   /* the ground height is known only after the map tile has loaded */
   function place(l) {
-    const { s } = l, k = K(), [c, q] = s.a, X = s.x * k, Z = s.z * k; if (!at(X, Z)?.ok) return; let y = 0, n = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const x = (s.x + i * s.r * .4) * k, z = (s.z + j * s.r * .4) * k; if (!at(x, z)?.ok) return; y += H(x, z); n++; } l.gy = s.y ?? y / n / k; l.g.position.set(X, l.gy * k, Z); l.g.rotation.y = -atan2(q, c); l.g.scale.setScalar(k); l.g.updateMatrixWorld(true); group.add(l.g); for (const q of l.levels) q.dirty = true;
+    const { s } = l, k = K(), [c, q] = s.a, X = s.x * k, Z = s.z * k; if (!at(X, Z)?.ok) return; let y = 0, n = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const x = (s.x + i * s.r * .4) * k, z = (s.z + j * s.r * .4) * k; if (!at(x, z)?.ok) return; y += ground(x, z); n++; } l.gy = s.y ?? y / n / k; l.g.position.set(X, l.gy * k, Z); l.g.rotation.y = -atan2(q, c); l.g.scale.setScalar(k); l.g.updateMatrixWorld(true); group.add(l.g); for (const q of l.levels) q.dirty = true;
     const u0 = l.lo[0] * l.S, u1 = u0 + l.N[0] * l.S, v0 = l.lo[2] * l.S, v1 = v0 + l.N[2] * l.S; let a = 1e9, b = -1e9, d = 1e9, e = -1e9; for (const u of [u0, u1]) for (const v of [v0, v1]) { const x = u * c - v * q, z = u * q + v * c; a = min(a, x); b = max(b, x); d = min(d, z); e = max(e, z); } const hw = max(b - a, e - d) / 4 * k; if (l.sol && !l.sol.gone) unSol(l.sol); l.sol = { vx: l, x: X + (a + b) / 2 * k, z: Z + (d + e) / 2 * k, hx: hw, hz: hw, s: 0, c: 1, y0: (l.gy + l.lo[1] * l.S) * k, y1: (l.gy + (l.lo[1] + l.N[1]) * l.S) * k }; addSol({}, [l.sol], false); l.ready = true;
   }
   /* world coordinates → fractional cells */
@@ -97,5 +97,5 @@ else totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.78,.5)*nt*(.36*exp(-max(vH
     if (d > far && !(l.dmg && dmg++ < 4)) { drop1(k); continue; } if (!l.ready) { place(l); continue; } const sh = d < 650; if (sh !== l.shadow) { l.shadow = sh; for (const m of l.ch.values()) if (m.isMesh) m.castShadow = sh; } l.g.visible = d < 3600; } }
   const want = (x, z, far) => { let b = null, bd = far; for (const k in SITES) if (!L[k] && !ask.has(k)) { const d = hypot(SITES[k].x - x, SITES[k].z - z); if (d < bd) { bd = d; b = k; } } return b && [b, bd]; }, ask = new Set();
   const lod = view => { for (const k in L) if (L[k].ready && L[k].g.visible) for (const q of L[k].levels) q.update(view); };
-  return { L, put, lod, want, ask, solid, top, touch, hit, tick, update, setTime(t) { NT.value = t.st ? 1 : t.sun[1] < .4 ? .3 : 0; }, rescale() { for (const k in L) { const l = L[k]; if (l.sol && !l.sol.gone) unSol(l.sol); group.remove(l.g); l.ready = false; } } };
+  return { L, remove: drop1, move(k) { L[k].ready = false; place(L[k]); }, put, lod, want, ask, solid, top, touch, hit, tick, update, setTime(t) { NT.value = t.st ? 1 : t.sun[1] < .4 ? .3 : 0; }, rescale() { for (const k in L) { const l = L[k]; if (l.sol && !l.sol.gone) unSol(l.sol); group.remove(l.g); l.ready = false; } } };
 }

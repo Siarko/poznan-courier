@@ -37,7 +37,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 - Mapa nie importuje niczego spoza `game/city/` (sprawdza to `node city.mjs`). Gra korzysta z mapy przez `createMap` w `map.js` i dostaje od niej zdarzenia (`effects`): punkty, napisy i dźwięki należą do gry.
 - Ruch uliczny i garaże podziemne to warstwy: `traffic: false` i `garages: false` je wyłączają. Bez garaży ulica nad nimi jest cała.
 - Światło, niebo i pory dnia (`sky.js`) oraz woda (`water.js`) są osobno, bo projekt może mieć własne.
-- `game/city/index.html` to demo samej mapy: https://siarko.github.io/poznan-courier/preview/city/. Tam sprawdzaj zmiany mapy, które nie dotyczą gry.
+- `game/city/index.html` to demo samej mapy: https://siarko.github.io/poznan-courier/preview/city/. Tam sprawdzaj zmiany mapy, które nie dotyczą gry. Edytor mapy jest obok: `editor.html`.
 
 ### Pliki gry (`game/`)
 | Plik | Rola |
@@ -53,7 +53,13 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | Plik | Rola |
 |---|---|
 | `map.js` | wejście: `createMap` łączy miasto, ruch i garaże |
-| `index.html` | demo: wolna kamera, pory dnia, warstwy, siatka, wybuch pod X |
+| `index.html` | demo: pory dnia, warstwy, siatka, wybuch pod X |
+| `editor.html`, `editor.js` | edytor: modele z Blockbench, otwory, cofanie, wersja robocza w IndexedDB, plik `edits.json` |
+| `viewer.js` | wspólna podstawa dema i edytora: scena, wolna kamera, szukanie punktu pod kursorem |
+| `bbmodel.js` | `.bbmodel` → kostki (`parse`, `loadTextures`, `voxelize`) |
+| `edits.js` | zmiany z edytora: modele dopisywane do `SITES`, maski otworów, format pliku; działa na stronie i w workerze |
+| `cut-view.js` | wygląd i kolizje otworów: wycinanie w shaderze, doły, ściany przeciętych budynków |
+| `examples/kiosk.bbmodel` | model próbny, używa go też test `editor` |
 | `sky.js`, `water.js` | słońce, niebo, odbicia i pory dnia (`TIMES`); woda |
 | `batch.js` | składanie brył z trójkątów (`Batch`, `M4`, `CYL`) |
 | `solids.js` | czy punkt leży w bryle zwróconej przez `city.near` |
@@ -92,6 +98,14 @@ Te trzy dopisuje `map/junctions.mjs`:
 - `y`: linie na jezdni `[rodzaj, x, z, …]`; 0 środek drogi, 1 między pasami, 2 podwójna ciągła. Urywają się na skrzyżowaniach i przy zebrach.
 - 11. i 12. pole `k`: krawędzie przęsła `[strona, rodzaj, od, do, …]` (1 krawężnik, 2 murek z barierką, brak wpisu = nic) i linie na przęśle `[faza, rodzaj, przesunięcie, od, do, …]`, w decymetrach.
 - `me`: barierki płyt z `m`, w tej samej kolejności: `[strona, od, do, …]` w tysięcznych długości.
+
+### Edytor i `data/edits.json`
+- `edits.json` to jedyne miejsce na modele i otwory dodane przez M. Edytor zapisuje pracę w przeglądarce, a na mapę dla wszystkich trafia ona dopiero po podmianie tego pliku w repo.
+- `models`: kostki po zamianie (nie plik Blockbench), położenie `x`, `z` w metrach mapy, `y` = `null` stawia na ziemi, `rot` w stopniach zgodnie z zegarem. `cuts`: na kwadrat maska co 0,5 m, bajt = 1 budynki, mosty i płoty + 2 drobiazgi + głębokość dołu w półmetrach `<< 2`, zapisana jako `[ile pominąć, ile, wartość, …]`.
+- W Blockbench 16 jednostek to 1 m, północ to -z, poziom 0 to ziemia. Obroty liczymy w kolejności ZYX.
+- Otwór w budynku wycina go na całej wysokości. Budynek zakryty maską w całości worker usuwa z danych, przecięty dostaje ściany z `cap`.
+- Ruch uliczny nie wie o modelach ani dołach. Zabytków i mostów z własnym modelem edytor nie usuwa, nadal robią to listy `skip`, `NODECK`, `NOFENCE` i `NOTREE` w kodzie.
+- `city.H` w dole daje jego dno, `city.ground` zawsze teren sprzed kopania.
 
 ### Poziomy szczegółów
 - Najwięcej kosztuje procesor, czyli liczba wywołań rysowania i obiektów w scenie, a nie trójkąty. Nowy drobiazg dopisuj do `PROPS`, nie twórz dla niego osobnej siatki w kwadracie.
@@ -144,7 +158,7 @@ Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, 
 6. W `tests/`: `node clean.mjs ../map/out` usuwa drobiazgi stojące w modelach.
 7. W `map/`: `node junctions.mjs out` porządkuje skrzyżowania i mosty: linie, barierki, płoty, sygnalizację i słupy na jezdni, wjazdy. Uruchamiaj raz, na świeżych danych.
 8. W `map/`: `node signals.mjs out` (ok. 10 s) tworzy `out/signals.json`.
-9. Skopiuj `map/out` do `game/city/data`.
+9. Skopiuj `map/out` do `game/city/data`, ale nie kasuj tam `edits.json`: to zmiany z edytora, `map/` ich nie tworzy.
 
 Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań drzewa mogą stanąć w modelu. Sprawdza to `pr.mjs`, a wyjątki są w `NOTREE`.
 
@@ -168,6 +182,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
 - `spot`: zrzuty dowolnych miejsc z pliku `F=widoki.json`, `{nazwa: [x, y, z, cel x, y, z]}`
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
+- `node editor.mjs` (ok. 1,5 min): edytor mapy: zamiana modelu na kostki, ustawianie, otwory, cofanie, zapis i odczyt, zrzuty `output/editor_*.jpg`
 - `node city.mjs` (ok. 1 min): mapa bez gry: granica importów, demo z warstwami i bez, zrzuty `output/city_*.jpg`
 - bez przeglądarki: `node jn.mjs ../game/city/data` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node lights.mjs [minuty] [miejsce]` skrzyżowania: pojazdy wjeżdżające w siebie, przejazdy na czerwonym, przepustowość, czekanie i czas procesora (`WHERE=5` = najgorsze miejsca, `PAIRS=1` = opis par, `SEED=1` = powtarzalny przebieg; zatory widać dopiero po ok. 10 minutach ruchu na Kaponierze), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node smooth.mjs ../game/city/data [-v]` równość dróg i torów: odstępstwo nawierzchni od profilu, zmiana nachylenia na 8 m, spadki (`-v` = 30 najgorszych miejsc; przy tunelach bywają fałszywe trafienia), `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/city/data/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/city/data/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 
