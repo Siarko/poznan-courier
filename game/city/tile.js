@@ -3,6 +3,7 @@
 import { keep, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
+import { applyCuts } from './edits.js';
 import { terrainLevels, levelIndex } from './terrain-mesh.js';
 export const T = 500, R = 9000, NT = 36, REG = 4;   // tile edge, data radius, ground level, tile count, tiles per file
 const hex = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), pal = a => a.map(hex);
@@ -277,8 +278,8 @@ export async function tileData(base, i, j) {
 const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
 export async function job(m) {
   if (m.garages === false) dropGarages();
-  if (m.op == 'lm') return { id: m.id, op: 'lm', i: -1, j: -1, lm: build(m.k) };
-  const D = await tileData(m.base, m.i, m.j), out = { id: m.id, op: m.op, i: m.i, j: m.j, S: m.S }; if (m.op == 'hi') { out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D), true); return out; }
+  if (m.op == 'lm') return { id: m.id, op: 'lm', k: m.k, i: -1, j: -1, lm: build(m.k) };
+  const data = await tileData(m.base, m.i, m.j), D = data && applyCuts(data), out = { id: m.id, op: m.op, i: m.i, j: m.j, S: m.S, swap: m.swap }; if (m.op == 'hi') { out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D), true); return out; }
   const cv = typeof OffscreenCanvas == 'function' ? new OffscreenCanvas(m.S, m.S) : Object.assign(document.createElement('canvas'), { width: m.S, height: m.S });
   if (m.op == 'tile') out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D));
   drawGround(cv.getContext('2d'), m.S, D); out.bmp = cv.transferToImageBitmap ? cv.transferToImageBitmap() : await createImageBitmap(cv); return out;

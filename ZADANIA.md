@@ -10,9 +10,9 @@
 ## Mapa jako osobny projekt
 M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Zrobione: mapa wydzielona do `game/city/`, z własnym demem.
-- Następny etap: własne modele z Blockbench na mapie. Model `.bbmodel` zamieniony na kostki (`Vol` w `landmarks.js`) dostaje kolizje, niszczenie i poziomy szczegółów tak jak zabytki. Ustawienie na mapie ma być zapisane w pliku danych, a nie w kodzie.
-- Razem z tym: malowanie otworów w siatce tam, gdzie koliduje z modelem. Dziś otwory są w kodzie, w czterech listach: `skip` (budynki), `NODECK` (mosty), `NOFENCE` (płoty) i `NOTREE` (drzewa). Mają stać się jedną listą w danych. Otworu w terenie jeszcze nie ma, wycinają go tylko garaże i tunele.
-- Edytor powstanie na bazie dema.
+- Zrobione: edytor mapy (`game/city/editor.html`): modele z Blockbench, otwory w budynkach i ziemi, plik `data/edits.json`.
+- Do sprawdzenia na prawdziwym modelu od M. Dotąd edytor widział tylko model próbny, napisany ręcznie według źródeł Blockbench.
+- Pomysły na dalej: otwór do wybranej wysokości, usuwanie zabytków i mostów w edytorze (przeniesienie `skip`, `NODECK`, `NOFENCE` i `NOTREE` do danych), ruch uliczny omijający modele i doły.
 - Na końcu: osobne repozytorium z `game/city/`, `map/` i testami mapy. Większość testów mapy nadal uruchamia całą grę, trzeba je wtedy przenieść na demo.
 
 ## Potem: dalsze zmniejszanie liczby wywołań rysowania
