@@ -30,7 +30,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 ## Układ współrzędnych
 - Metry od Starego Rynku (52.4083, 16.9340): x na wschód, z na południe. Wysokość względem 52 m n.p.m., woda Warty ma 0.
 - Świat gry = metry × K (SK, domyślnie 1,3).
-- Kwadraty 500 m, promień danych 9000 m, 81 plików `poznan/rI_J.json` po 4×4 kwadraty i `traffic.json` z siecią ulic.
+- Kwadraty 500 m, promień danych 9000 m, 81 plików `poznan/rI_J.json` po 4×4 kwadraty, `traffic.json` z siecią ulic i `flow.json` z natężeniem ruchu na nich (dziesiątki aut na dobę, dwie liczby na odcinek: zgodnie z jego kierunkiem i przeciwnie).
 
 ## Pliki gry
 | Plik | Rola |
@@ -41,6 +41,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `terrain-mesh.js` | siatka terenu: rzadka na płaskim, gęsta przy nierównościach i lejach; cztery poziomy (`TOLERANCE`), progi odległości w `TERRAIN_LOD` w `city.js` |
 | `lod.js` | poziomy szczegółów: `IndexLevel` wybiera części jednej siatki (budynki, zabytki), `Pool` rysuje jednym wywołaniem ten sam model z całego miasta (drzewa, detale, auta), `buildKit` łączy kilka modeli w jeden. Progi w `FADE` w `city.js` (jednostki świata gry) |
 | `traffic.js` | ruch uliczny, tramwaje, pociągi |
+| `flow.js` | ile aut ma być na której ulicy o danej godzinie (`HOURS`), wybór skrętów, światła, pierwszeństwo, omijanie ślepych ulic |
 | `fleet.js` | rodzaje pojazdów w ruchu: tabela `FLEET` (udziały według klasy ulicy, wymiary, odporność) i ich modele |
 | `combat.js` | wrogowie, pociski, tryby |
 | `rack.js` | szuflady z rakietami po bokach auta i model rakiety gracza |
@@ -68,6 +69,11 @@ three.js przelicza ustawienia materiału przy każdej zmianie rodzaju obiektu lu
 - nowe światło ma być na warstwach 0 i 1 (`layers.enable(1)`);
 - przezroczysty materiał dwustronny z mieszaniem addytywnym ma `forceSinglePass`.
 
+### Ruch uliczny
+- Rozkład dobowy (`HOURS`) jest zmierzony: kordon centralny Poznania, 8 maja 2019. Natężenie na poszczególnych ulicach jest oszacowane przez `map/flow.mjs`: podróże między budynkami i wlotami na mapę, najszybszą trasą z omijaniem korków. Sprawdzają je pomiary na mostach i ulicach centrum (`COUNTS`), model myli się na nich zwykle do dwóch razy, a na kilku ulicach (Święty Marcin, Strzelecka) dużo bardziej.
+- Gra nie ma zegara. Pora dnia w `TIMES` ma godzinę `hr`: złota godzina 16 (szczyt), południe 12, noc 23.
+- `SHOWN` to liczba aut w grze na jedno prawdziwe. Limit aut (`NC`) jest osiągany tylko w szczycie w centrum.
+
 ### Nowy pojazd
 Wpis w `FLEET` i funkcja modelu w `buildVehicle`. Nie przybywa od tego wywołań rysowania, ale każde auto przelicza wierzchołki całego swojego zestawu, więc z daleka podobne rodzaje pożyczają model (`far`). Udziały może podmienić drugi argument `pickKind`.
 
@@ -79,8 +85,9 @@ Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, 
 2. Do `map/` wrzuć `poznan.osm.pbf` (wycinek BBBike, ok. 43 MB, nie trzymamy go w repo).
 3. `python3 prep.py` (ok. 2,5 min) tworzy `out/`. Woła `traffic.py` i `details.py`.
 4. `python3 bridge_data.py` odświeża `game/bridge-data.js`.
-5. W `tests/`: `node clean.mjs ../map/out` usuwa drobiazgi stojące w modelach.
-6. Skopiuj `map/out` do `game/poznan`.
+5. `node flow.mjs out --streets` (ok. 45 s) tworzy `out/flow.json` i porównuje go z pomiarami. `flow.json` musi pochodzić z tego samego przebiegu co `traffic.json`.
+6. W `tests/`: `node clean.mjs ../map/out` usuwa drobiazgi stojące w modelach.
+7. Skopiuj `map/out` do `game/poznan`.
 
 Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań drzewa mogą stanąć w modelu. Sprawdza to `pr.mjs`, a wyjątki są w `NOTREE`.
 
@@ -93,9 +100,10 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `rk`: celność rakiet względem celownika i zrzuty szuflad do `output/rk_*.jpg` (`PART=aim|foes|fly|road` = jedna część)
 - `slow`: wolny lot, hamowanie i lądowanie na S; linie `untouched` (lot bez S) mają być identyczne przed zmianą i po niej
 - `wire`: zrzuty podglądu siatki i zgodność krawędzi z trójkątami (`W=park` = jeden widok)
+- `traf`: ruch przy Kaponierze o trzech porach dnia, zrzuty `output/traf_*.jpg`
 - `prof`: profiler znajduje podłożone przycięcia i sprząta po sobie (`FLY=20` = dodatkowo 20 s lotu)
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
-- bez przeglądarki: `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
+- bez przeglądarki: `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 
 Po większej zmianie: `fin`, `reg` i zrzuty miejsc, których dotyczyła.
