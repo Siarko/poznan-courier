@@ -7,6 +7,14 @@
 - W OpenStreetMap jest 250 oznaczonych wjazdów podziemnych i 243 bez typu. Obrysów prawie nie ma.
 - Dziewięć obecnych garaży naziemnych jest w `courier.js` (`PL`).
 
+## Mapa jako osobny projekt
+M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
+- Zrobione: mapa wydzielona do `game/city/`, z własnym demem.
+- Następny etap: własne modele z Blockbench na mapie. Model `.bbmodel` zamieniony na kostki (`Vol` w `landmarks.js`) dostaje kolizje, niszczenie i poziomy szczegółów tak jak zabytki. Ustawienie na mapie ma być zapisane w pliku danych, a nie w kodzie.
+- Razem z tym: malowanie otworów w siatce tam, gdzie koliduje z modelem. Dziś otwory są w kodzie, w czterech listach: `skip` (budynki), `NODECK` (mosty), `NOFENCE` (płoty) i `NOTREE` (drzewa). Mają stać się jedną listą w danych. Otworu w terenie jeszcze nie ma, wycinają go tylko garaże i tunele.
+- Edytor powstanie na bazie dema.
+- Na końcu: osobne repozytorium z `game/city/`, `map/` i testami mapy. Większość testów mapy nadal uruchamia całą grę, trzeba je wtedy przenieść na demo.
+
 ## Potem: dalsze zmniejszanie liczby wywołań rysowania
 - Zostały głównie dalekie budynki i teren (po jednym na kwadrat) oraz auto gracza (ok. 33 części).
 - Pomysły: łączenie dalekich budynków z kilku kwadratów, jedna siatka auta, wyłączanie miasta pod ziemią.

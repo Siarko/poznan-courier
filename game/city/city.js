@@ -5,20 +5,22 @@ import { Triangulation, TOLERANCE, levelIndex } from './terrain-mesh.js';
 import { createLamps } from './signals.js';
 import { CYCLE, YELLOW } from './junctions.js';
 import { createDetails } from './details.js';
-import { floorUnder, overGarage } from './garages.js';
+import { Batch, M4, CYL } from './batch.js';
+import { floorUnder, overGarage, dropGarages } from './garages.js';
 import { FULL, withBand, createView, buildKit, Scatter, Pool, IndexLevel } from './lod.js';
 import { voxelize, meshVox, voxGeo, carve, voxMaterial, VOXFRAG } from './voxel.js';
 const KEY = (i, j) => i + ',' + j, CELL = 40, NONE = [], ck = (a, b) => a * 65536 + b;
 /* camera distances in world units at which one level fades into the next */
 const FADE = { roofs: [300, 325], trees: [[160, 172], [330, 348], [660, 690], [1750, 1950]], props: [96, 105], propsEnd: 425, cars: [900, 1050] };
 
-export function createCity({ scene, coarse, Batch, M4, CYL, scale = 1, water = null }) {
+export function createCity({ scene, coarse, scale = 1, water = null, garages = true }) {
   let K = scale; // game-world units = metres * K
+  if (!garages) dropGarages();
   const HI = 330, RADW = coarse ? 1800 : 3200, MAXS = coarse ? 1024 : 2048, base = new URL('./', import.meta.url).href, group = new THREE.Group(); scene.add(group); group.visible = false;
   const tiles = new Map(), grid = new Map(), ready = []; let flight = 0, worker = null, seq = 0, tick = 0, bad = 0;
   const local = m => job(m).then(o => onDone(o)).catch(x => onDone({ ...m, err: String(x) }));
   try { worker = new Worker(new URL('./city-worker.js', import.meta.url), { type: 'module' }); worker.onmessage = e => onDone(e.data); worker.onerror = () => { if (!worker) return; worker = null; flight = 0; for (const t of tiles.values()) t.busy = false; }; } catch { worker = null; }
-  const send = m => { flight++; m.base = base; m.id = ++seq; worker ? worker.postMessage(m) : local(m); };
+  const send = m => { flight++; m.base = base; m.garages = garages; m.id = ++seq; worker ? worker.postMessage(m) : local(m); };
   const onDone = o => { flight = Math.max(0, flight - 1); ready.push(o); };
 
   /* 16 px per window, 1 px = one voxel of about 20 cm */

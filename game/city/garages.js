@@ -113,6 +113,8 @@ function inflancka() {
 }
 
 export const GARAGES = [inflancka()];
+/* called once in every thread, before any tile is read */
+export const dropGarages = () => { GARAGES.length = 0; };
 export const COLORS = { WALL, FLOOR, CEIL };
 
 /* plan <-> map */

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { voxGeo, voxMaterial } from './voxel.js';
+import { voxGeo, voxMaterial } from './city/voxel.js';
 
 /* Rocket drawers behind the seats. Car coordinates: x to the left side, y up, z forward; metres. */
 const SHUT = .5, OPEN = 1.35, Y0 = .2, Z0 = -.55, PITCH = .17, OPEN_TIME = .2, SHUT_TIME = .4, STAY = 2.5, FLYING = 40;

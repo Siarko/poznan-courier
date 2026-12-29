@@ -2,7 +2,7 @@
 // Data and meshes are in metres; city.js applies the city scale.
 import { keep, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
-import { furnish, overGarage } from './garages.js';
+import { furnish, overGarage, dropGarages } from './garages.js';
 import { terrainLevels, levelIndex } from './terrain-mesh.js';
 export const T = 500, R = 9000, NT = 36, REG = 4;   // tile edge, data radius, ground level, tile count, tiles per file
 const hex = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), pal = a => a.map(hex);
@@ -271,11 +271,12 @@ export function drawGround(g, S, D) {
 const cache = new Map();
 export async function tileData(base, i, j) {
   if (i < 0 || j < 0 || i >= NT || j >= NT) return null; const a = i / REG | 0, b = j / REG | 0, k = a + '_' + b; let p = cache.get(k);
-  if (!p) { p = fetch(`${base}poznan/r${k}.json`).then(r => { if (!r.ok) throw new Error('missing file ' + k); return r.json(); }).then(l => new Map(l.map(t => [t.i + ',' + t.j, t]))); p.catch(() => cache.delete(k)); } else cache.delete(k);
+  if (!p) { p = fetch(`${base}data/r${k}.json`).then(r => { if (!r.ok) throw new Error('missing file ' + k); return r.json(); }).then(l => new Map(l.map(t => [t.i + ',' + t.j, t]))); p.catch(() => cache.delete(k)); } else cache.delete(k);
   cache.set(k, p); while (cache.size > 34) cache.delete(cache.keys().next().value); const D = (await p).get(i + ',' + j); return D ? furnish(D) : null;
 }
 const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
 export async function job(m) {
+  if (m.garages === false) dropGarages();
   if (m.op == 'lm') return { id: m.id, op: 'lm', i: -1, j: -1, lm: build(m.k) };
   const D = await tileData(m.base, m.i, m.j), out = { id: m.id, op: m.op, i: m.i, j: m.j, S: m.S }; if (m.op == 'hi') { out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D), true); return out; }
   const cv = typeof OffscreenCanvas == 'function' ? new OffscreenCanvas(m.S, m.S) : Object.assign(document.createElement('canvas'), { width: m.S, height: m.S });

@@ -97,16 +97,18 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
 <script type="module">
 import * as THREE from 'three';
-import {createClouds} from './clouds.js';
+import {createClouds} from './city/clouds.js';
 import {createCombat} from './combat.js';
-import {createCity} from './city.js';
+import {createMap} from './city/map.js';
+import {Batch as MeshBatch,M4,CYL} from './city/batch.js';
+import {TIMES,createSky} from './city/sky.js';
+import {createWater} from './city/water.js';
+import {polyIn,polyEdge,inBox,topY,hits} from './city/solids.js';
 import {createCourier} from './courier.js';
-import {createTraffic} from './traffic.js';
-import {voxGeo,voxMaterial} from './voxel.js';
-import {createWireframe} from './wireframe.js';
+import {voxGeo,voxMaterial} from './city/voxel.js';
+import {createWireframe} from './city/wireframe.js';
 import {storage} from './storage.js';
-import {createFreeCam,parsePlace} from './freecam.js';
-import {createGarages} from './garage-view.js';
+import {createFreeCam,parsePlace} from './city/freecam.js';
 let clouds=null,combat=null,courier=null,city=null; // active data-driven city; null = island
 const dyn=[];
 const $=i=>document.getElementById(i), V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
@@ -143,27 +145,7 @@ function draw(){renderer.setRenderTarget(rt);cam.layers.set(0);wire.render(cam);
 function present(){renderer.setRenderTarget(null);renderer.render(postScene,postCam)}
 const fit=()=>{renderer.setSize(innerWidth,innerHeight,false);{const q=renderer.getPixelRatio();rt.setSize(Math.max(1,innerWidth*q|0),Math.max(1,innerHeight*q|0));postMat.uniforms.asp.value=innerWidth/innerHeight}cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()};addEventListener('resize',fit);fit();
 scene.fog=new THREE.Fog(0,300,3600);
-const sun=new THREE.DirectionalLight(0xffffff,3), hemi=new THREE.HemisphereLight(0xffffff,0x554433,1);
-sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-130,right:130,top:130,bottom:-130,near:10,far:900});sun.shadow.bias=-.0004;sun.shadow.normalBias=.35;
-scene.add(sun,sun.target,hemi);
-/* lights are on both layers: a pass with a different set of lights makes three.js rebuild the parameters of every lit material */
-sun.layers.enable(1);hemi.layers.enable(1);
-const skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{top:{value:new THREE.Color()},mid:{value:new THREE.Color()},hor:{value:new THREE.Color()},sunc:{value:new THREE.Color()},sd:{value:V(0,1,0)},time:{value:0},stars:{value:0},cl:{value:1}},
-vertexShader:`varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-fragmentShader:`varying vec3 d;uniform vec3 top,mid,hor,sunc,sd;uniform float time,stars,cl;
-float h(vec2 p){p=fract(p*vec2(123.34,345.45));p+=dot(p,p+34.345);return fract(p.x*p.y);}
-float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
-void main(){vec3 v=normalize(d);float y=max(v.y,0.);vec3 c=mix(hor,mid,smoothstep(0.,.22,y));c=mix(c,top,smoothstep(.12,.7,y));
-float s=max(dot(v,sd),0.);c+=sunc*(pow(s,900.)*6.+pow(s,60.)*.35+pow(s,7.)*.28);
-if(v.y>.02){vec2 p=v.xz/(v.y+.12)*1.7+time*.006;float f=n(p)*.5+n(p*2.1)*.27+n(p*4.3)*.15+n(p*9.)*.08;float k=smoothstep(.5,.78,f)*smoothstep(.02,.2,v.y)*cl;c=mix(c,mix(mid*.8,hor+sunc*.35,smoothstep(.45,.85,1.25-f+s*.3)),k*.8);
-c+=stars*step(.9978,fract(sin(dot(floor(v.xz/(v.y+.4)*230.),vec2(12.9898,78.233)))*43758.5453))*(1.-k);}
-gl_FragColor=vec4(c,1.);
-#include <tonemapping_fragment>
-#include <colorspace_fragment>
-}`});
-const sky=new THREE.Mesh(new THREE.SphereGeometry(5500,32,20),skyMat);sky.frustumCulled=false;sky.renderOrder=-1;scene.add(sky);
-const wire=createWireframe({renderer,scene,sky});
-const pmrem=new THREE.PMREMGenerator(renderer);
+const air=createSky({renderer,scene}),{sun,hemi,sky}=air,wire=createWireframe({renderer,scene,sky});
 
 const S=3200,N=320,CELL=S/N,HM=new Float32Array((N+1)*(N+1));
 const hash=(x,y)=>{let n=Math.imul(x,374761393)+Math.imul(y,668265263)|0;n=Math.imul(n^n>>>13,1274126177);return((n^n>>>16)>>>0)/4294967296};
@@ -202,31 +184,14 @@ const GRID=new Map(),GS=40,key=(i,j)=>i*4096+j, NONE=[];
 function solid(x,y0,y1,z,hx,hz,yaw=0){const b={x,z,y0,y1,hx,hz,c:Math.cos(yaw),s:Math.sin(yaw)},r=Math.abs(b.c)*hx+Math.abs(b.s)*hz,q=Math.abs(b.s)*hx+Math.abs(b.c)*hz;
  for(let i=Math.floor((x-r-2)/GS);i<=Math.floor((x+r+2)/GS);i++)for(let j=Math.floor((z-q-2)/GS);j<=Math.floor((z+q+2)/GS);j++){const k=key(i,j);(GRID.get(k)||GRID.set(k,[]).get(k)).push(b)}return b}
 const near=(x,z)=>city?city.near(x,z):GRID.get(key(Math.floor(x/GS),Math.floor(z/GS)))||NONE;
-/* rings [x,z,x,z…]; every ring after the first is a courtyard */
-function polyIn(b,x,z){let c=false;for(const q of b.rings)for(let i=0,j=q.length-2;i<q.length;j=i,i+=2)if((q[i+1]>z)!=(q[j+1]>z)&&x<(q[j]-q[i])*(z-q[i+1])/(q[j+1]-q[i+1])+q[i])c=!c;return c}
-const EDGE={d:0,x:0,z:0};function polyEdge(b,x,z){let m=1e9;for(const q of b.rings)for(let i=0,j=q.length-2;i<q.length;j=i,i+=2){const dx=q[i]-q[j],dz=q[i+1]-q[j+1],t=clamp(((x-q[j])*dx+(z-q[j+1])*dz)/(dx*dx+dz*dz||1),0,1),a=q[j]+dx*t,c=q[j+1]+dz*t,d=(x-a)**2+(z-c)**2;if(d<m){m=d;EDGE.x=a;EDGE.z=c}}EDGE.d=Math.sqrt(m);return EDGE}
-const inBox=(b,x,z,m)=>x>b.x0-m&&x<b.x1+m&&z>b.z0-m&&z<b.z1+m;
-const topY=(b,lz)=>b.ya==null?b.y1:b.ya+(b.yb-b.ya)*clamp((lz/b.hz+1)/2,0,1);
 /* callers look for ground up to about .6 above their own height, so a low ceiling must not lift them to the street */
 function groundH(x,z,y){let h=baseH(x,z,y-.6);for(const b of near(x,z)){if(b.vx){const q=city.lm.top(b.vx,x,z,y);if(q>h)h=q;continue}if(b.y1<=h||b.y1>y&&b.ya==null)continue;if(b.rings){if(inBox(b,x,z,0)&&polyIn(b,x,z))h=b.y1;continue}const dx=x-b.x,dz=z-b.z,lz=dx*b.s+dz*b.c;if(Math.abs(dx*b.c-dz*b.s)<b.hx&&Math.abs(lz)<b.hz){const q=topY(b,lz);if(q>h&&q<=y)h=q}}return h}
-const hitB=(x,y,z,m=.3)=>near(x,z).find(b=>{if(b.vx)return y>b.y0&&y<b.y1&&city.lm.solid(b.vx,x,y,z,m);if(b.rings)return y>b.y0-m&&y<b.y1+m&&inBox(b,x,z,m)&&(polyIn(b,x,z)||m>0&&polyEdge(b,x,z).d<m);const dx=x-b.x,dz=z-b.z,lz=dx*b.s+dz*b.c;return y>b.y0-m&&y<topY(b,lz)+m&&Math.abs(dx*b.c-dz*b.s)<b.hx+m&&Math.abs(lz)<b.hz+m}),blocked=(x,y,z,m)=>!!hitB(x,y,z,m);
+const hitB=(x,y,z,m=.3)=>near(x,z).find(b=>hits(b,x,y,z,m,city?.lm)),blocked=(x,y,z,m)=>!!hitB(x,y,z,m);
 
 const col=c=>new THREE.Color(c);
-class Batch{constructor(){this.p=[];this.n=[];this.u=[];this.c=[];this.i=[]}
- geom(g,m,c){const o=this.p.length/3,P=g.attributes.position,Q=g.attributes.normal,U=g.attributes.uv,nm=new THREE.Matrix3().getNormalMatrix(m),v=V();c=col(c);
-  for(let k=0;k<P.count;k++){v.fromBufferAttribute(P,k).applyMatrix4(m);this.p.push(v.x,v.y,v.z);v.fromBufferAttribute(Q,k).applyMatrix3(nm).normalize();this.n.push(v.x,v.y,v.z);this.u.push(U?U.getX(k):0,U?U.getY(k):0);this.c.push(c.r,c.g,c.b)}
-  if(g.index)for(const k of g.index.array)this.i.push(k+o);else for(let k=0;k<P.count;k++)this.i.push(k+o);return this}
- quad(a,b,c,d,co,uv=[0,0,1,0,1,1,0,1]){const o=this.p.length/3,n=V().crossVectors(b.clone().sub(a),d.clone().sub(a)).normalize();co=co.isColor?co:col(co);[a,b,c,d].forEach(v=>{this.p.push(v.x,v.y,v.z);this.n.push(n.x,n.y,n.z);this.c.push(co.r,co.g,co.b)});this.u.push(...uv);this.i.push(o,o+1,o+2,o,o+2,o+3);return this}
- box(x,y,z,sx,sy,sz,c,yaw=0,tw=0,th=1){ // y = bottom; tw,th = facade tile size in metres
-  const C_=Math.cos(yaw),S_=Math.sin(yaw),P=(a,b,d)=>V(x+a*C_+d*S_,b,z-a*S_+d*C_),X=sx/2,Z=sz/2,T=y+sy;c=c.isColor?c:col(c);
-  const uv=l=>{if(!tw)return;const u=Math.max(1,Math.round(l/tw*8))/8,v=Math.max(1,Math.round(sy/th*8))/8,o=(rnd()*8|0)/8,q=(rnd()*8|0)/8;return[o,q,o+u,q,o+u,q+v,o,q+v]};
-  this.quad(P(-X,y,Z),P(X,y,Z),P(X,T,Z),P(-X,T,Z),c,uv(sx)).quad(P(X,y,-Z),P(-X,y,-Z),P(-X,T,-Z),P(X,T,-Z),c,uv(sx));
-  this.quad(P(X,y,Z),P(X,y,-Z),P(X,T,-Z),P(X,T,Z),c,uv(sz)).quad(P(-X,y,-Z),P(-X,y,Z),P(-X,T,Z),P(-X,T,-Z),c,uv(sz));
-  if(!tw){this.quad(P(-X,T,Z),P(X,T,Z),P(X,T,-Z),P(-X,T,-Z),c);if(y>8)this.quad(P(-X,y,-Z),P(X,y,-Z),P(X,y,Z),P(-X,y,Z),c)}return this}
- build(){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(this.p,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(this.n,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(this.u,2));g.setAttribute('color',new THREE.Float32BufferAttribute(this.c,3));g.setIndex(this.i);return g}
+class Batch extends MeshBatch{constructor(){super();this.random=rnd}
  mesh(m,sh=1,rec=1){const o=new THREE.Mesh(this.build(),m);o.castShadow=!!sh;o.receiveShadow=!!rec;scene.add(o);return o}}
-const M4=(x,y,z,rx=0,ry=0,rz=0,sx=1,sy=sx,sz=sx)=>new THREE.Matrix4().compose(V(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz)),V(sx,sy,sz));
-const CYL=new THREE.CylinderGeometry(1,1,1,12),CONE=new THREE.ConeGeometry(1,1,8),ICO=new THREE.IcosahedronGeometry(1,1);
+const CONE=new THREE.ConeGeometry(1,1,8),ICO=new THREE.IcosahedronGeometry(1,1);
 const flat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.88}), litMat=new THREE.MeshBasicMaterial({vertexColors:true});
 const plain=new Batch(),lit=new Batch();
 function tex(w,h,draw,srgb=1){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t}
@@ -235,13 +200,8 @@ function gable(b,x,y,z,w,h,l,yaw,c,wall){const C_=Math.cos(yaw),S_=Math.sin(yaw)
  const w2=w/2,l2=l/2;b.quad(P(-w2,0,l2),P(w2,0,l2),P(0,h-.25,l2),P(0,h-.25,l2),wall).quad(P(w2,0,-l2),P(-w2,0,-l2),P(0,h-.25,-l2),P(0,h-.25,-l2),wall)}
 
 const fields=[],mapCv=document.createElement('canvas');const MS=2048;mapCv.width=mapCv.height=MS;
-const facades=[],spinners=[],rings=[];let trafficI,traffic=[],water;
+const facades=[],spinners=[],rings=[];let trafficI,traffic=[],sea;
 
-function makeWater(){
- {const nt=tex(256,256,(c,w)=>{const im=c.createImageData(w,w),H=(x,y)=>{let s=0;for(const[a,b,p]of[[1,2,0],[3,-1,1],[-2,4,2],[5,3,4],[-6,2,.5],[7,-6,3],[2,9,1.7]])s+=Math.sin((a*x+b*y)/w*6.283+p)/Math.hypot(a,b)**.8;return s};for(let y=0;y<w;y++)for(let x=0;x<w;x++){const h=H(x,y),v=V((h-H(x+1,y))*9,(h-H(x,y+1))*9,1).normalize();im.data.set([v.x*127+128,v.y*127+128,v.z*127+128,255],(y*w+x)*4)}c.putImageData(im,0,0)},0);nt.repeat.set(330,330);
- water=new THREE.Mesh(new THREE.PlaneGeometry(14000,14000).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x1d5c70,roughness:.16,metalness:.25,normalMap:nt,normalScale:new THREE.Vector2(.35,.35),transparent:true,opacity:.92}));{const o=new THREE.Mesh(new THREE.PlaneGeometry(14000,14000).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x2a5560,roughness:1}));o.position.y=-17;scene.add(o)}water.receiveShadow=true;water.material.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-vec3 n2=texture2D(normalMap,vNormalMapUv.yx*.23).xyz*2.-1.;normal=normalize(normal*.6+tbn*vec3(n2.xy*.3,n2.z)*.6);normal=normalize(mix(normal,nonPerturbedNormal,smoothstep(30.,650.,length(vViewPosition))*.96));`)};scene.add(water)}
-}
 async function build(prog){
  for(let j=0;j<=N;j++){for(let i=0;i<=N;i++)HM[j*(N+1)+i]=shape(i*CELL-S/2,j*CELL-S/2);if(j%40==0){prog(j/N*.35);await tick()}}
  const FC=['#c9a545','#dcb94a','#7f9a3c','#8a5f3c','#e0c92f','#9aa84a','#8d76a8'];
@@ -516,9 +476,9 @@ function drawWind(){const k=FX.on?smooth(.12,.9,FX.k):0;wind.m.visible=k>.01;if(
  for(let i=0;i<WN;i++){const o=wind.o[i],x=w(o.x,P.x),y=w(o.y,P.y),z=w(o.z,P.z),d=Math.hypot(x,y,z),al=(x*st.v.x+y*st.v.y+z*st.v.z)/sp,off=Math.sqrt(Math.max(0,d*d-al*al)),b=k*dim*smooth(WB*.5,WB*.28,d)*smooth(2.2,6,off);
   wind.p.set([P.x+x,P.y+y,P.z+z,P.x+x-vx,P.y+y-vy,P.z+z-vz],i*6);wind.c.set([b,b,b,0,0,0],i*6)}wind.g.attributes.position.needsUpdate=wind.g.attributes.color.needsUpdate=true}
 
-const TIMES=[{n:'Złota godzina',hr:16,sun:[-.72,.27,.5],c:0xffbd82,i:4.5,top:'#3c6a9c',mid:'#e2a873',hor:'#ffb673',sc:'#ff9a48',h:['#b4c0e6','#8a6b58',1.35],lit:.95,em:.16,ex:.9,fog:'#efc09a',env:.75,st:0},{n:'Południe',hr:12,sun:[.35,.86,.35],c:0xfff3df,i:3.9,top:'#1e63ad',mid:'#6fb0dc',hor:'#cfe4ea',sc:'#fff0cc',h:['#d6ecff','#8a7a58',1.5],lit:.72,em:0,ex:.86,fog:'#c3dbe3',env:.8,st:0},{n:'Noc',hr:23,sun:[.4,.55,-.5],c:0x8fa8ff,i:.85,top:'#050a1e',mid:'#101c3e',hor:'#33305a',sc:'#5a6aa8',h:['#6a7cc0','#2a2436',.75],lit:1.5,em:1.35,ex:1.1,fog:'#262648',env:.9,st:1}];let tod=0;
-function setTime(i){tod=i;const t=TIMES[i],d=V(...t.sun).normalize(),U=skyMat.uniforms;U.sd.value.copy(d);U.top.value.set(t.top);U.mid.value.set(t.mid);U.hor.value.set(t.hor);U.sunc.value.set(t.sc);U.stars.value=t.st;U.cl.value=t.st?.35:1;sun.color.set(t.c);sun.intensity=t.i;sun.dir=d;hemi.color.set(t.h[0]);hemi.groundColor.set(t.h[1]);hemi.intensity=t.h[2];scene.fog.color.set(t.fog);renderer.toneMappingExposure=t.ex;litMat.color.setScalar(t.lit);for(const f of facades)f.m.emissiveIntensity=f.sign?(t.st?.8:.05):t.em;if(build.glow)build.glow.material.opacity=t.st?.75:i==0?.25:0;head.intensity=t.st?260:0;headMat.emissiveIntensity=t.st?3:.9;
- const s=new THREE.Scene(),m=new THREE.Mesh(new THREE.SphereGeometry(50,24,16),skyMat);s.add(m);const tm=renderer.toneMapping;renderer.toneMapping=THREE.NoToneMapping;const rt=pmrem.fromScene(s,0,.1,100);renderer.toneMapping=tm;scene.environment=rt.texture;scene.environmentIntensity=t.env;clouds?.setTime(t);combat?.setTint(t);poznanCity?.setTime(t);cars?.setTime(t);garages?.setTime(t)}
+let tod=0;
+function setTime(i){tod=i;const t=TIMES[i];air.setTime(t);litMat.color.setScalar(t.lit);for(const f of facades)f.m.emissiveIntensity=f.sign?(t.st?.8:.05):t.em;if(build.glow)build.glow.material.opacity=t.st?.75:i==0?.25:0;head.intensity=t.st?260:0;headMat.emissiveIntensity=t.st?3:.9;
+ clouds?.setTime(t);combat?.setTint(t);map?.setTime(t)}
 
 let au=null,muted=false;
 function audio(){if(au)return;try{const a=new(window.AudioContext||webkitAudioContext)(),out=a.createGain();out.gain.value=.5;out.connect(a.destination);const O=(t,fr,g,q)=>{const o=a.createOscillator(),e=a.createGain(),l=a.createBiquadFilter();o.type=t;o.frequency.value=fr;l.type='lowpass';l.frequency.value=q;e.gain.value=g;o.connect(l).connect(e).connect(out);o.start();return{o,e,l}};
@@ -582,8 +542,8 @@ function visuals(dt){drawWind();car.position.copy(st.p);car.quaternion.copy(st.q
  if(!free.on&&st.skid>.3&&st.wheelsOn&&fr%2==0)for(const i of[2,3])puff(V(wheels[i].x,-.5,wheels[i].z).applyQuaternion(st.q).add(st.p),V(0,.8,0),'#d8d0c8',.28*st.skid,1.6);
  const wy=waterY(st.p.x,st.p.z);if(!free.on&&st.p.y<wy+4&&st.near&&st.v.length()>8&&terrainH(st.p.x,st.p.z)<wy)puff(V(st.p.x+R(-1,1),wy+.2,st.p.z+R(-1,1)).addScaledVector(f,-1.5),V(R(-2,2),3,R(-2,2)),'#e6f4f8',.4,1.7);
  spinners.forEach((s,i)=>s.rotation.z+=dt*(i?1.1:.7));for(const o of rings)if(!o.got)o.scale.setScalar(1+Math.sin(time*2.5+o.position.x)*.025);
- sky.position.copy(cam.position);skyMat.uniforms.time.value=time;water.position.set(Math.round(cam.position.x/42.42)*42.42,0,Math.round(cam.position.z/42.42)*42.42);water.material.normalMap.offset.set(time*.02,time*.013);
- if(free.on)sun.target.position.copy(free.focus(terrainH(cam.position.x,cam.position.z)));else sun.target.position.copy(st.p).addScaledVector(camDir,45);sun.position.copy(sun.target.position).addScaledVector(sun.dir,420);city?.lod(cam.position,sun);
+ air.follow(cam.position,time);sea.follow(cam.position,time);
+ air.aim(free.on?free.focus(terrainH(cam.position.x,cam.position.z)):t1.copy(st.p).addScaledVector(camDir,45));city?.lod(cam.position,sun);
  if(city){const k=garages.update(dt,st.p,f,cam.position),[c,g,i]=TIMES[tod].h;hemi.intensity=mix(i,[3,2.6,5.5][tod],k);hemi.color.set(c).lerp(HALL,k);hemi.groundColor.set(g).lerp(HALL,k*.6)}}
 function logic(dt){
  if(st.p.y<waterY(st.p.x,st.p.z)-.6&&terrainH(st.p.x,st.p.z)<waterY(st.p.x,st.p.z)&&!st.fly){st.v.multiplyScalar(1-dt*2.5);st.sink+=dt;if(st.sink>1.1){respawn();msg('Auto nie pływa. Następnym razem F przed wodą.',3)}}else st.sink=0;
@@ -609,15 +569,19 @@ let slow=0,qs=0;function tuneQuality(dt){slow=dt>.026?slow+dt:Math.max(0,slow-dt
 
 // Storage keys stay Polish in all modules: renaming them would wipe players' saves
 let SK=1.3;try{const k=+storage.getItem('auto-skala');if(k>=1&&k<=2)SK=k}catch{} // 1 = real-world size
-const HOME={island:[-92,81.2,Math.PI/2],get poznan(){return[-972*SK,434*SK,Math.atan2(-95,-160)]}},worlds={},NAMES={poznan:'Poznań',island:'Wyspa'};let world='',loading=true,poznanCity=null,cars=null,garages=null;
+const HOME={island:[-92,81.2,Math.PI/2],get poznan(){return[-972*SK,434*SK,Math.atan2(-95,-160)]}},worlds={},NAMES={poznan:'Poznań',island:'Wyspa'};let world='',loading=true,map=null,poznanCity=null,cars=null,garages=null;
 const RP=[[-40,60,0,.4],[-1036,29,0,1.4],[-800,-13,0,.8],[-552,812,0,.3],[-722,757,16,1.2],[987,-356,0,1.2],[2472,596,14,1.57],[1500,330,30,1.57],[77,-1451,26,0],[-5166,1187,0,1.57],[-585,653,0,.6],[-1440,620,0,1.57],[-2226,711,0,.4],[3166,2036,0,.2]]; // x, z, height (0 = above the roof), rotation
 function ringsFit(){for(const o of rings)if(o.wait&&city.at(o.position.x,o.position.z)?.ok){o.wait=false;o.visible=combat?.S.mode!='courier';o.position.y=o.base[1]?Math.max(terrainH(o.position.x,o.position.z),waterY(o.position.x,o.position.z))+o.base[1]*SK:groundH(o.position.x,o.position.z,1e4)+13}}
-function setScale(k){if(k==SK)return;const q=k/SK;SK=k;try{storage.setItem('auto-skala',k)}catch{}if(!poznanCity)return;poznanCity.setScale(k);cars.setScale(k);for(const o of worlds.poznan.rings){o.position.set(o.base[0]*k,60,o.base[2]*k);o.wait=true;o.visible=false}if(!city)return;st.p.x*=q;st.p.z*=q;st.p.y=st.p.y*q+.6;for(const t of trails)t.h.length=0;if(combat)for(const e of combat.S.foes){e.p.x*=q;e.p.z*=q}}
+function setScale(k){if(k==SK)return;const q=k/SK;SK=k;try{storage.setItem('auto-skala',k)}catch{}if(!poznanCity)return;map.setScale(k);for(const o of worlds.poznan.rings){o.position.set(o.base[0]*k,60,o.base[2]*k);o.wait=true;o.visible=false}if(!city)return;st.p.x*=q;st.p.z*=q;st.p.y=st.p.y*q+.6;for(const t of trails)t.h.length=0;if(combat)for(const e of combat.S.foes){e.p.x*=q;e.p.z*=q}}
 async function setWorld(name,prog){
  if(world==name)return;loading=true;const old=worlds[world];
  if(name=='island'&&!worlds.island){city=null;const n=scene.children.length;rings.length=0;await build(prog);worlds.island={objs:scene.children.slice(n),rings:[...rings]}}
- if(name=='poznan'){if(!worlds.poznan){poznanCity=createCity({scene,coarse,Batch,M4,CYL,scale:SK,water});poznanCity.setTime(TIMES[tod]);garages=createGarages({scene,city:poznanCity,sound:d=>{if(d<50)combat.snd.noise(700,2,.16,.09,'bandpass',380)}});garages.setTime(TIMES[tod]);poznanCity.debris=combat.debris;poznanCity.part=combat.part;poznanCity.rumble=(p,k)=>combat.rumble(p,k);poznanCity.onFell=(n,c,t)=>{const s=t?600:Math.min(300,20+c/40|0);gain(s);if(t||c>2500)msg((t?`${n}: wieża runęła`:`${n}: zawalenie`)+(combat.S.mode=='chase'?`  +${s}`:''),1.8)};poznanCity.onCollapse=(b,v)=>{const n=v<900?40:v<6000?120:250;gain(n);msg(combat.S.mode=='chase'?`Budynek zburzony  +${n}`:'Budynek zburzony',1.4);combat.rumble(V((b.x0+b.x1)/2,b.gd,(b.z0+b.z1)/2),clamp(v/6000,.4,1.8))};
-  cars=createTraffic({scene,Batch,M4,CYL,V,st,base:new URL('./',import.meta.url).href,smashFx:{deb:(...a)=>combat.debris.add(...a),boom:(p,k)=>combat.boom(p,k),score:k=>{const n={car:20,b:60,t:80,p:100}[k]||20;gain(n);if(combat.S.mode=='chase')msg(`Staranowany ${{car:'samochód',b:'autobus',t:'tramwaj',p:'pociąg'}[k]}  +${n}`,1.3)}}});cars.setScale(SK);cars.setTime(TIMES[tod]);cars.load.then(()=>poznanCity.setSignals(cars.signals()));const l=RP.map(([x,z,y,a])=>{const o=new THREE.Mesh(new THREE.TorusGeometry(7,.42,10,44),new THREE.MeshBasicMaterial({color:0xffb52e}));o.base=[x,y,z];o.position.set(x*SK,60,z*SK);o.rotation.y=a;o.wait=true;o.visible=false;scene.add(o);return o});worlds.poznan={objs:[poznanCity.group,cars.group,garages.group,...l],rings:l}}
+ if(name=='poznan'){if(!worlds.poznan){map=createMap({scene,coarse,scale:SK,water:sea.mesh,driver:st.p,effects:{debris:combat.debris,part:combat.part,rumble:(p,k)=>combat.rumble(p,k),
+   fell(n,c,t){const s=t?600:Math.min(300,20+c/40|0);gain(s);if(t||c>2500)msg((t?`${n}: wieża runęła`:`${n}: zawalenie`)+(combat.S.mode=='chase'?`  +${s}`:''),1.8)},
+   collapse(b,v){const n=v<900?40:v<6000?120:250;gain(n);msg(combat.S.mode=='chase'?`Budynek zburzony  +${n}`:'Budynek zburzony',1.4);combat.rumble(V((b.x0+b.x1)/2,b.gd,(b.z0+b.z1)/2),clamp(v/6000,.4,1.8))},
+   boom:(p,k)=>combat.boom(p,k),wreck(k){const n={car:20,b:60,t:80,p:100}[k]||20;gain(n);if(combat.S.mode=='chase')msg(`Staranowany ${{car:'samochód',b:'autobus',t:'tramwaj',p:'pociąg'}[k]}  +${n}`,1.3)},
+   gate(d){if(d<50)combat.snd.noise(700,2,.16,.09,'bandpass',380)}}});({city:poznanCity,cars,garages}=map);map.setTime(TIMES[tod]);
+  const l=RP.map(([x,z,y,a])=>{const o=new THREE.Mesh(new THREE.TorusGeometry(7,.42,10,44),new THREE.MeshBasicMaterial({color:0xffb52e}));o.base=[x,y,z];o.position.set(x*SK,60,z*SK);o.rotation.y=a;o.wait=true;o.visible=false;scene.add(o);return o});worlds.poznan={objs:[...map.groups,...l],rings:l}}
   const[x,z]=HOME.poznan,t0=performance.now();for(;;){poznanCity.update(x,z,0,0,true);const k=poznanCity.progress(x,z,coarse?500:1100);prog(k);if(k>=1)break;if(performance.now()-t0>45000&&!poznanCity.stats().tileCount)throw new Error(poznanCity.err||'brak danych mapy');await new Promise(r=>setTimeout(r,16))}}
  for(const o of old?.objs||[])o.visible=false;for(const o of worlds[name].objs)o.visible=!o.wait;rings.length=0;rings.push(...worlds[name].rings);world=name;city=name=='poznan'?poznanCity:null;clouds.lift=city?70:0;
  scene.fog.far=name=='poznan'?(coarse?1900:3300):3600;$('osm').hidden=name!='poznan';got=0;home();for(let i=0;i<120;i++)step(1/120);basis();try{storage.setItem('auto-mapa',name)}catch{}loading=false}
@@ -625,7 +589,7 @@ const home=()=>{place(...HOME[world]);yawO=pitO=0};
 async function choose(name){for(const b of document.querySelectorAll('#maps button'))b.setAttribute('aria-pressed',b.dataset.m==name);const B=[...document.querySelectorAll('#start button')];B.forEach(b=>b.disabled=true);
  try{await setWorld(name,p=>$('go').textContent=`${name=='poznan'?'Wczytuję Poznań':'Buduję wyspę'}… ${Math.round(p*100)}%`);$('go').textContent='Kurier'}catch(e){console.error(e);loading=!world;if(name=='poznan'&&!world){msg('Nie udało się wczytać Poznania');B.forEach(b=>b.disabled=false);return choose('island')}$('go').textContent='Nie udało się wczytać mapy'}
  B.forEach(b=>b.disabled=false)}
-(async()=>{makeWater();clouds=createClouds({sun,low:coarse});
+(async()=>{sea=createWater({scene});clouds=createClouds({sun,low:coarse});
  const G={scene,cam,st,f,u,V,M4,Batch,flat,CYL,ICO,clouds,$,terrainH,groundH,waterY,impact,hitAny:(x,y,z,m)=>blocked(x,y,z,m)||city&&cars.hitAt(x,y,z,m),blocked,inCity,C,rings,dyn,inp,msg,ding,coarse,au:()=>au,muted:()=>muted,home,menu(){started=false;paused=true;$('start').classList.remove('off');$('hud').classList.remove('on');$('touch').classList.remove('on');home()},ringOn(o){if(!o.got)return;o.got=0;o.back=0;got--;o.material.color.set(0xffb52e);o.material.transparent=false;o.material.opacity=1;o.material.needsUpdate=true},onMode(m){keyList(m=='courier'?HELPC:HELP);for(const o of rings)o.visible=m!='courier'&&!o.wait;$('scl').textContent=m=='courier'?'Premia':'Wynik'},r,car,mouse,basis,SK:()=>SK,city:()=>city,cars:()=>cars,garages:()=>garages,hitB,thump,
   breakB(b,v){if(b.ci!=null)city.breakCar(b,6+v*.4);else city.breakFence(b,3+v*.3)},place(x,z,yaw,y){place(x,z,yaw);st.p.y=groundH(x,z,y*1+1.5)+.6}};
  combat=createCombat(G);courier=G.co=createCourier({...G,combat});

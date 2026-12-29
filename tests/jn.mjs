@@ -1,4 +1,4 @@
-// Faults at junctions and on bridges, counted straight from the tiles. usage: node jn.mjs ../game/poznan
+// Faults at junctions and on bridges, counted straight from the tiles. usage: node jn.mjs ../game/city/data
 import fs from 'fs';const dir=process.argv[2],T=500,R=9000,G=new Map(),S=[],L=[],Q=[];const cell=(x,z)=>Math.floor(x/20)*4096+Math.floor(z/20);
 const D=fs.readdirSync(dir).filter(f=>/^r\d.*json$/.test(f)).flatMap(f=>JSON.parse(fs.readFileSync(dir+'/'+f)));
 for(const t of D){const ox=t.i*T-R,oz=t.j*T-R,dk=new Map;for(const k of t.k){const o={c:k[0],w:k[1]/10,ax:k[2]/10+ox,az:k[3]/10+oz,ay:k[4]/100,by:k[7]/100,on:k[9],e:k[10]},dx=k[5]/10+ox-o.ax,dz=k[6]/10+oz-o.az;o.L=Math.hypot(dx,dz)||1e-3;o.ux=dx/o.L;o.uz=dz/o.L;S.push(o);if(o.c<5||o.c>7)for(let s=0;s<=o.L;s+=4)for(let v=-o.w-4;v<=o.w+4;v+=4){const q=cell(o.ax+o.ux*s-o.uz*v,o.az+o.uz*s+o.ux*v);(G.get(q)||G.set(q,new Set).get(q)).add(o)}}

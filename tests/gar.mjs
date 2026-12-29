@@ -1,4 +1,4 @@
-import {pre} from './pre.mjs';import {tools} from './lib2.mjs';import {botInit} from './bot.mjs';import {GARAGES,toMap,zoneAt,zoneY,rampY} from '../game/garages.js';
+import {pre} from './pre.mjs';import {tools} from './lib2.mjs';import {botInit} from './bot.mjs';import {GARAGES,toMap,zoneAt,zoneY,rampY} from '../game/city/garages.js';
 /* Underground garages. PART=view|drive|over|job runs one part, T=0|1|2 = time of day, W=name,... = some of the views.
    Views are in the axes of the plan: [u, v, height, target u, v, height] in metres, heights from the floor of the main hall */
 const VIEWS={gate:[-17,.6,4.6,6,-.6,1.2],inside:[2.5,.6,1.6,40,0,1.2],aisle:[22,.8,1.6,60,-1.5,1.1],cross:[38,.3,1.6,60,-.5,1.1],up:[46,-2,1.7,46,20,1.6],down:[46,2,1.7,46,-20,.4],northwest:[46,-13,1.2,46,-30,.2],far:[42,-19.8,.9,0,-19.6,.2],rows:[46,-17.5,1,46,-38,.2],second:[33,-31.2,1,60,-30.5,.2],back:[46,18,2.6,46,38,1.8],southeast:[46,17,2.5,10,21,1.6],station:[50,-1.5,2.2,62,1.5,.8],street:[-34,-3,8.5,-6,.5,1],above:[-30,30,45,20,0,0]};

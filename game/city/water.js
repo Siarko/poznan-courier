@@ -1,0 +1,9 @@
+import * as THREE from 'three';
+
+/* The level of the rivers is 0. Lakes that lie higher use the same material, see `water` in city.js. */
+export function createWater({ scene }) {
+  const w=256,canvas=document.createElement('canvas'),c=canvas.getContext('2d');canvas.width=canvas.height=w;{const im=c.createImageData(w,w),H=(x,y)=>{let s=0;for(const[a,b,p]of[[1,2,0],[3,-1,1],[-2,4,2],[5,3,4],[-6,2,.5],[7,-6,3],[2,9,1.7]])s+=Math.sin((a*x+b*y)/w*6.283+p)/Math.hypot(a,b)**.8;return s};for(let y=0;y<w;y++)for(let x=0;x<w;x++){const h=H(x,y),v=new THREE.Vector3((h-H(x+1,y))*9,(h-H(x,y+1))*9,1).normalize();im.data.set([v.x*127+128,v.y*127+128,v.z*127+128,255],(y*w+x)*4)}c.putImageData(im,0,0)}const nt=new THREE.CanvasTexture(canvas);nt.wrapS=nt.wrapT=THREE.RepeatWrapping;nt.anisotropy=8;nt.repeat.set(330,330);
+  const water=new THREE.Mesh(new THREE.PlaneGeometry(14000,14000).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x1d5c70,roughness:.16,metalness:.25,normalMap:nt,normalScale:new THREE.Vector2(.35,.35),transparent:true,opacity:.92}));{const o=new THREE.Mesh(new THREE.PlaneGeometry(14000,14000).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({color:0x2a5560,roughness:1}));o.position.y=-17;scene.add(o)}water.receiveShadow=true;water.material.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+vec3 n2=texture2D(normalMap,vNormalMapUv.yx*.23).xyz*2.-1.;normal=normalize(normal*.6+tbn*vec3(n2.xy*.3,n2.z)*.6);normal=normalize(mix(normal,nonPerturbedNormal,smoothstep(30.,650.,length(vViewPosition))*.96));`)};scene.add(water)
+  return { mesh: water, follow(eye, time) { water.position.set(Math.round(eye.x / 42.42) * 42.42, 0, Math.round(eye.z / 42.42) * 42.42); water.material.normalMap.offset.set(time * .02, time * .013); } };
+}

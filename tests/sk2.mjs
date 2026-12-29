@@ -1,4 +1,4 @@
-import fs from 'fs';import {SITES,keep} from '../game/landmarks.js';
+import fs from 'fs';import {SITES,keep} from '../game/city/landmarks.js';
 const dir=process.argv[2],T=500,R=9000,L=[];
 for(const f of fs.readdirSync(dir).filter(f=>/^r\d.*json$/.test(f)))for(const D of JSON.parse(fs.readFileSync(dir+f)))for(const b of D.b){const r=b[9],P=[];for(let i=0;i<r.length;i+=2)P.push([r[i]/10+D.i*T-R,r[i+1]/10+D.j*T-R]);const xs=P.map(p=>p[0]),zs=P.map(p=>p[1]);L.push({P,x0:Math.min(...xs),x1:Math.max(...xs),z0:Math.min(...zs),z1:Math.max(...zs),h:b[0]/10,mn:b[5],k:keep(b,D.i*T-R,D.j*T-R)})}
 const ins=(P,x,z)=>{let c=0;for(let i=0,j=P.length-1;i<P.length;j=i++){const[a,b]=P[i],[e,f]=P[j];if((b>z)!=(f>z)&&x<(e-a)*(z-b)/(f-b)+a)c=!c}return c};
