@@ -1,0 +1,7 @@
+osmium
+numpy
+scipy
+shapely
+mapbox_earcut
+pypardiso
+pillow

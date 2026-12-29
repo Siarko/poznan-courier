@@ -1,0 +1,11 @@
+node_modules/
+testy/wynik/
+mapa/*.pbf
+mapa/*.npy
+mapa/*.pkl
+mapa/*.so
+mapa/out/
+mapa/md.json
+mapa/log.txt
+__pycache__/
+mapa/sl.pkl

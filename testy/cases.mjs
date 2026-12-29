@@ -1,0 +1,2 @@
+export const CAR=[['Rocha jezdnia','rocha',-125,3.6,120,3.6,18,13],['Rocha tory','rocha',-60,-1.5,60,-1.5,15,7],['Berd Warta','berd1',-104,0,90,0,13,14],['Berd Cybina','berd0',-76,0,60,0,12,10],['Chrobrego','chrobry',-80,-13,60,-13,16,8],['Mieszka','mieszko',-60,0,45,0,16,7],['Lecha N','lech0',-130,0,110,0,20,12],['Przemysla','przemysl',-120,0,100,0,20,11],['Jadwigi','jadwiga',-135,0,120,0,20,12],['Dworcowy','dworcowy1',-110,5.3,100,5.3,18,11],['Teatralny','teatralny',-34,-1.6,20,-1.6,12,5]];
+export const LAND=[];export const FELL=[];

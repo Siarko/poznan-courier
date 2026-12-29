@@ -1,0 +1,4 @@
+export const tools=async({ev,shot,p})=>{
+const fill=async(x,z,r=2200)=>{for(let k=0;k<900;k++){const q=await p.evaluate(`(()=>{for(let i=0;i<8;i++)game.city.update(${x},${z},0,0,true);game.ringsFit();const s=game.city.stats();return [game.city.progress(${x},${z},${r}),s.wLocie+s.czeka,s.szczegolowe,s.bledy,game.city.err]})()`);if(q[3]>3){console.log('BLAD',q[4]);break}if(q[0]>=1&&q[1]==0&&q[2]>1&&k>30)break;await p.waitForTimeout(20)}};
+const V=async(n,x,y,z,a,b,c,o={})=>{x*=1.3;z*=1.3;a*=1.3;c*=1.3;await fill(a,c);await shot(n,`(()=>{game.clouds.on=${!!o.cl};game.st.p.set(${a},-300,${c});game.st.v.set(0,0,0);game.cars.fresh=true;for(let i=0;i<${o.t||240};i++)game.cars.update(1/30);${o.do||''};const g=game.terrainH(${x},${z}),h=game.terrainH(${a},${c});game.cam.up.set(0,1,0);game.cam.fov=${o.fov||60};game.cam.updateProjectionMatrix();game.cam.position.set(${x},g+${y},${z});game.cam.lookAt(${a},h+${b},${c});game.cam.updateMatrixWorld()})()`)};
+return{fill,V}};

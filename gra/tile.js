@@ -1,0 +1,229 @@
+// Budowanie jednego kwadratu miasta z danych OSM. Czyste funkcje: działają w workerze, a awaryjnie w głównym wątku.
+// Dane i siatki są w metrach; skalę miasta nakłada dopiero city.js.
+import { keep, build, NOFENCE, NODECK } from './zabytki.js';
+import { NOTREE } from './zabytki2.js';
+export const T = 500, R = 9000, NT = 36, REG = 4;   // bok kwadratu, promień danych, poziom gruntu, liczba kwadratów, kwadratów na plik
+const hex = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), pal = a => a.map(hex);
+const WALL = [pal(['#ead9bd', '#e2c9a0', '#d9b98c', '#e8dccb', '#d3c8b4', '#dcb7a0', '#cdd1bd', '#e6cf9a', '#d8c3b0', '#f2e9da']), pal(['#ebe7dd', '#dcd6ca', '#e9dfc8', '#d6dbd8', '#efe3cf', '#ddc9b0']), pal(['#ffffff', '#e8d6cc', '#ffe6d6', '#dccac4']), pal(['#ffffff', '#dfe9f2', '#f2e6d8']), pal(['#d3d6d6', '#bcc5c9', '#dcd7cb', '#aab6b0']), pal(['#cfc8ba', '#b9b1a3', '#d8cfbd', '#a99f90'])];
+const ROOF = [pal(['#8a8782', '#77746f', '#98938b', '#a29c92']), pal(['#a5533a', '#93462f', '#b0614a']), pal(['#5b5855', '#504f51']), pal(['#7a5645', '#6b4c3e'])];
+const RYN = pal(['#b98650', '#a2574a', '#7b9279', '#c9ae66', '#c2a184', '#a5767a', '#8797a5', '#cdbd92', '#9a5a4b', '#959a6c', '#c8a578', '#b7b1a2']), ryn = (r, ox, oz) => { const x = r[0] / 10 + ox, z = r[1] / 10 + oz; return x > -112 && x < 98 && z > -100 && z < 112; };
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const GN = 100;   // komórek terenu na bok kwadratu (co 5 m)
+/* teren: drugie różnice w cm, deflate, base64 → metry */
+export async function terrain(D) {
+  const o = new Float32Array((GN + 1) ** 2); if (!D || !D.h) return o; const b = Uint8Array.from(atob(D.h), c => c.charCodeAt(0)), d = new Int16Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()), n = GN + 1, a = new Int32Array(n * n);
+  for (let j = 0, k = 0; j < n; j++) for (let i = 0, s = 0; i < n; i++, k++) { s += d[k]; a[k] = s + (j ? a[k - n] : 0); }
+  /* a: suma po wierszach i kolumnach = wysokość */ for (let k = 0; k < a.length; k++) o[k] = a[k] / 100; return o;
+}
+export const sampler = h => (x, z) => { const u = Math.min(GN - 1e-4, Math.max(0, x / T * GN)), v = Math.min(GN - 1e-4, Math.max(0, z / T * GN)), i = u | 0, j = v | 0, f = u - i, g = v - j, k = j * (GN + 1) + i, a = h[k], b = h[k + 1], c = h[k + GN + 1], d = h[k + GN + 2]; return f + g <= 1 ? a + (b - a) * f + (c - a) * g : d + (c - d) * (1 - f) + (b - d) * (1 - g); };
+
+/* rodzaj elewacji → warstwa tekstury; kilka wariantów na rodzaj */
+const LV = (m, sd, lev) => m == 0 ? (lev <= 2 ? 12 : [0, 8, 9][sd % 3]) : m == 1 ? [1, 10, 1, 11][sd % 4] : m == 3 ? [3, 13][sd % 2] : m;
+
+/* hi: wersja z bliska, z gzymsami, balkonami, kominami i schodkowymi dachami */
+export function buildTile(D, HM, hi = false) {
+  D.k = D.k.filter(q => !NODECK.some(([x, z, r]) => Math.hypot((q[2] + q[5]) / 20 + D.i * T - R - x, (q[3] + q[6]) / 20 + D.j * T - R - z) < r));
+  const DB = D.b.filter(b => keep(b, D.i * T - R, D.j * T - R)), hAt = sampler(HM); let ymin = 1e9; for (let k = 0; k < HM.length; k++) if (HM[k] < ymin) ymin = HM[k];
+  let cap = 4096, nv = 0, ni = 0, pos = new Float32Array(cap * 3), nor = new Int8Array(cap * 4), uv = new Float32Array(cap * 2), cl = new Uint8Array(cap * 4), idx = new Uint32Array(cap * 3), top = ymin + 4;
+  const grow = () => { cap *= 2; const f = (T_, a, n) => { const b = new T_(cap * n); b.set(a); return b; }; pos = f(Float32Array, pos, 3); nor = f(Int8Array, nor, 4); uv = f(Float32Array, uv, 2); cl = f(Uint8Array, cl, 4); idx = f(Uint32Array, idx, 3); };
+  const v = (x, y, z, nx, ny, nz, u, w, c, l) => { if (nv + 1 > cap) grow(); pos[nv * 3] = x; pos[nv * 3 + 1] = y; pos[nv * 3 + 2] = z; nor[nv * 4] = nx * 127; nor[nv * 4 + 1] = ny * 127; nor[nv * 4 + 2] = nz * 127; uv[nv * 2] = u; uv[nv * 2 + 1] = w; cl[nv * 4] = c[0]; cl[nv * 4 + 1] = c[1]; cl[nv * 4 + 2] = c[2]; cl[nv * 4 + 3] = l; if (y > top) top = y; return nv++; };
+  const tri = (a, b, c) => { if (ni + 3 > cap * 3) grow(); idx[ni++] = a; idx[ni++] = b; idx[ni++] = c; };
+  const nrm = p => { const [a, b, d] = p, ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = d[0] - a[0], wy = d[1] - a[1], wz = d[2] - a[2]; let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx; const L = Math.hypot(nx, ny, nz) || 1; return [nx / L, ny / L, nz / L]; };
+  // prostopadłościan obrócony o (ux,uz); a: połowa wzdłuż, b: połowa w poprzek; skala tekstury 1/26 → ta sama wielkość kostek co na elewacji
+  const box = (cx, cz, ux, uz, a, b, y0, y1, c, l = 5, c2 = c, l2 = l, bot = false) => {
+    const P = (s, t, y) => [cx + ux * s - uz * t, y, cz + uz * s + ux * t], k = 1 / 26, H = (y1 - y0) * k, side = (p, q, n, L) => { const s = nv; v(...P(...q, y0), ...n, 0, 0, c, l); v(...P(...p, y0), ...n, L * k, 0, c, l); v(...P(...p, y1), ...n, L * k, H, c, l); v(...P(...q, y1), ...n, 0, H, c, l); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); };
+    side([a, b], [-a, b], [-uz, 0, ux], 2 * a); side([-a, -b], [a, -b], [uz, 0, -ux], 2 * a); side([a, -b], [a, b], [ux, 0, uz], 2 * b); side([-a, b], [-a, -b], [-ux, 0, -uz], 2 * b);
+    let s = nv; for (const [e, f] of [[-a, b], [a, b], [a, -b], [-a, -b]]) v(...P(e, f, y1), 0, 1, 0, e * k, f * k, c2, l2); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3);
+    if (bot) { s = nv; for (const [e, f] of [[-a, -b], [a, -b], [a, b], [-a, b]]) v(...P(e, f, y0), 0, -1, 0, e * k, f * k, c, l); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); }
+  };
+  /* belka między dwoma punktami, także pochyła; a: pół szerokości, y0/y1 względem końców */
+  const beam = (ax, ay, az, bx, by, bz, a, y0, y1, c, l = 5, c2 = c, l2 = l, bot = false, uvw = 0) => {
+    const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1e-3, ux = dx / L, uz = dz / L, k = 1 / 26, H = (y1 - y0) * k, P = (e, t, y) => e ? [bx - uz * t, by + y, bz + ux * t] : [ax - uz * t, ay + y, az + ux * t];
+    for (const t of [a, -a]) { const n = [-uz * Math.sign(t), 0, ux * Math.sign(t)], s = nv, [p, q] = t > 0 ? [0, 1] : [1, 0]; v(...P(p, t, y0), ...n, 0, 0, c, l); v(...P(q, t, y0), ...n, L * k, 0, c, l); v(...P(q, t, y1), ...n, L * k, H, c, l); v(...P(p, t, y1), ...n, 0, H, c, l); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); }
+    let s = nv; const W = uvw || 2 * a * k, V0 = uvw ? L * 5 / 128 : L * k; for (const [e, t, g, h] of [[0, a, 0, 0], [1, a, 0, V0], [1, -a, W, V0], [0, -a, W, 0]]) v(...P(e, t, y1), 0, 1, 0, g, h, c2, l2); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3);
+    if (bot) { s = nv; for (const [e, t] of [[0, -a], [1, -a], [1, a], [0, a]]) v(...P(e, t, y0), 0, -1, 0, 0, 0, c, l); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); }
+  };
+  const rng = new Int32Array(DB.length * 2); let bi = -1;
+  const ox = D.i * T - R, oz = D.j * T - R, sol = [], BRICK = hex('#8d5a48'), UNIT = hex('#b4b2ac'), LEDGE = hex('#e9e0cf'), RAIL = [hex('#c98f52'), hex('#8fa7a0'), hex('#d3cbbb'), hex('#a9b7c4')], DARK = hex('#3c4046');
+  for (const b of DB) {
+    const [H, m0, sd, rt, rh, mn, rf, geo, bs] = b, ry = ryn(b[9], D.i * T - R, D.j * T - R) && (rf >> 2) > 2, m = ry ? 0 : m0, gd = bs[0] / 10, gm = bs[1] / 10, rc = rf & 3, h = gd + H / 10, plint = !mn && gd - gm > .3, y0 = gd + (mn ? mn / 10 : plint ? 0 : -.4), wc = ry ? RYN[Math.abs(b[9][0] * 3 + b[9][1] * 7) % RYN.length] : WALL[m][sd % WALL[m].length], floors = rf >> 2, lay = LV(m, sd, floors), fh = (h - gd - mn / 10) / floors, uo = (sd % 8) / 8, rings = [], old = (m == 0 || m == 2) && floors >= 3; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; rng[++bi * 2] = ni;
+    const par = hi && !rt && m != 5 && !mn ? (old ? .5 : .8) : 0, ht = h + par;
+    for (let k = 9; k < b.length; k++) {
+      const r = b[k], n = r.length / 2, w = new Float32Array(n * 2); let u = uo;
+      for (let i = 0; i < n; i++) {
+        const ax = r[i * 2] / 10, az = r[i * 2 + 1] / 10, q = (i + 1) % n, bx = r[q * 2] / 10, bz = r[q * 2 + 1] / 10, dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, nx = dz / L, nz = -dx / L, win = L > 2.3 ? Math.max(1, Math.round(L / 3.25)) : 0, l = win ? lay : 5, u1 = u + (win ? win / 8 : L / 26), v1 = floors / 8;
+        w[i * 2] = ax + ox; w[i * 2 + 1] = az + oz; if (ax < x0) x0 = ax; if (ax > x1) x1 = ax; if (az < z0) z0 = az; if (az > z1) z1 = az;
+        const a = v(bx, y0, bz, nx, 0, nz, u1, 0, wc, l); v(ax, y0, az, nx, 0, nz, u, 0, wc, l); v(ax, h, az, nx, 0, nz, u, v1, wc, l); v(bx, h, bz, nx, 0, nz, u1, v1, wc, l); tri(a, a + 1, a + 2); tri(a, a + 2, a + 3);
+        if (plint) { const s = nv; v(bx, gm - .5, bz, nx, 0, nz, L / 26, 0, wc, 5); v(ax, gm - .5, az, nx, 0, nz, 0, 0, wc, 5); v(ax, gd, az, nx, 0, nz, 0, .1, wc, 5); v(bx, gd, bz, nx, 0, nz, L / 26, .1, wc, 5); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); }
+        if (hi) {
+          const ux = dx / L, uz = dz / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
+          if (par) box(mx - nx * .2, mz - nz * .2, ux, uz, L / 2, .2, h - .02, ht, wc, 5);
+          if (old && win && !mn) { box(mx + nx * .2, mz + nz * .2, ux, uz, L / 2 + .2, .25, h - .55, h - .05, LEDGE, 5, LEDGE, 5, true); box(mx + nx * .08, mz + nz * .08, ux, uz, L / 2, .1, gd + fh - .2, gd + fh + .12, LEDGE, 5, LEDGE, 5, true); }
+          if (win && !mn && k == 9 && (lay == 1 || lay == 10 || lay == 11 || old && sd % 4 == 1)) for (let c = 0; c < win; c++) { // balkony w tych samych kolumnach co na teksturze
+            const g = (Math.round(u * 8) + c) % 8; if (old ? g % 4 != 2 || win < 4 : g % 4 != 2) continue; const t = (c + .5) / win * L, px = ax + ux * t, pz = az + uz * t, bw = L / win * .46, ra = RAIL[(sd + (g >> 2)) % 4];
+            for (let f = 1; f < (old ? Math.min(floors, 4) : floors); f++) { const y = gd + f * fh; box(px + nx * .55, pz + nz * .55, ux, uz, bw, .55, y - .12, y + .08, UNIT, 5, UNIT, 5, true); box(px + nx * 1.05, pz + nz * 1.05, ux, uz, bw, .07, y + .08, y + 1, old ? DARK : ra, 5); }
+          }
+        }
+        if (win) u = u1;
+      }
+      rings.push(w);
+    }
+    const c = ROOF[rc][sd % ROOF[rc].length]; let y1 = h;
+    if (!rt) { // dach płaski: gotowa triangulacja z danych
+      const s = nv; for (let k = 9; k < b.length; k++) for (let i = 0; i < b[k].length; i += 2) v(b[k][i] / 10, h, b[k][i + 1] / 10, 0, 1, 0, b[k][i] / 260, b[k][i + 1] / 260, c, 6);
+      const spots = []; for (let i = 0; i < geo.length; i += 3) { const a = geo[i] + s, d = geo[i + 1] + s, e = geo[i + 2] + s, cr = (pos[d * 3 + 2] - pos[a * 3 + 2]) * (pos[e * 3] - pos[a * 3]) - (pos[d * 3] - pos[a * 3]) * (pos[e * 3 + 2] - pos[a * 3 + 2]); cr > 0 ? tri(a, d, e) : tri(a, e, d); if (hi && Math.abs(cr) > 50) spots.push([(pos[a * 3] + pos[d * 3] + pos[e * 3]) / 3, (pos[a * 3 + 2] + pos[d * 3 + 2] + pos[e * 3 + 2]) / 3, Math.abs(cr)]); }
+      if (hi && m != 5 && !mn && spots.length) { // wyposażenie dachu
+        spots.sort((a, d) => d[2] - a[2]); const r = b[9], dx = r[2] - r[0], dz = r[3] - r[1], L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
+        spots.slice(0, old ? 3 : 4).forEach(([x, z, A], i) => { const q = (sd * 7 + i * 13) % 10 / 10; if (old) { box(x, z, ux, uz, .75, .4, h, h + 1.7 + q, BRICK, 5, DARK); if (q > .4 && A > 90) box(x + ux * 2.2, z + uz * 2.2, ux, uz, .4, .4, h, h + 1.5, BRICK, 5, DARK); } else if (floors > 4 && i == 0) { box(x, z, ux, uz, 2.6, 1.8, h, h + 2.8, wc, 5, UNIT); box(x + ux * .8, z + uz * .8, ux, uz, .08, .08, h + 2.8, h + 6.5, DARK, 5); } else { box(x, z, ux, uz, 1.1 + q, .9, h, h + 1.2 + q * .7, UNIT, 5, DARK); if (A > 200) box(x + uz * 3.4, z - ux * 3.4, ux, uz, .8, .8, h, h + 1, UNIT, 5); } });
+      } y1 = ht;
+    } else { // dach na prostokącie: z bliska schodkowy z kostek, z daleka gładki
+      const cx = geo[0] / 10, cz = geo[1] / 10, hx = geo[2] / 10, hz = geo[3] / 10, an = geo[4] / 1000, ca = Math.cos(an), sa = Math.sin(an), rH = rh / 10; y1 = h + rh / 25;
+      if (hi) {
+        const N = Math.max(2, Math.min(14, Math.round(rH / .5))), st = rH / N; for (let i = 0; i < N; i++) { const k = 1 - i / N, w = (hz + .35) * k + .12, l = rt == 2 ? Math.max(.2, hx + .35 - (hz + .35) * (1 - k) * .95) : hx + .25; box(cx, cz, ca, sa, l, w, h - .1 + i * st, h - .1 + (i + 1) * st, c, 7, c, 7, i == 0); }
+        const chim = old ? 3 : 1; for (let i = 0; i < chim; i++) { const q = (sd * 3 + i * 5) % 10 / 10, s = (i - (chim - 1) / 2) * hx * .62 + (q - .5) * 1.4, t = hz * (.12 + q * .3) * (i % 2 ? 1 : -1); box(cx + ca * s - sa * t, cz + sa * s + ca * t, ca, sa, old ? .7 : .4, .4, h + rH * .3, h + rH + .9, BRICK, 5, DARK); }
+        if (rH > 2.4 && (old || sd % 3 == 0)) { const n = Math.floor(hx / 2.6); for (let i = 0; i < n; i++) for (const sg of [-1, 1]) { const s = (i - (n - 1) / 2) * 5.2, t = sg * hz * .62; if (Math.abs(s) < hx - 1.2) { const px = cx + ca * s - sa * t, pz = cz + sa * s + ca * t; box(px, pz, ca, sa, .75, hz * .22 + .3, h + rH * .16, h + rH * .16 + 1.5, wc, 5, c, 7); box(px - sa * sg * (hz * .22 + .31), pz + ca * sg * (hz * .22 + .31), ca, sa, .5, .05, h + rH * .16 + .35, h + rH * .16 + 1.25, DARK, 5); } } }
+      } else {
+        const P = (a, y, d) => [cx + a * ca - d * sa, y, cz + a * sa + d * ca], e = .35, g = h - .15, t = h + rH, rx = rt == 2 ? Math.max(0, hx - hz * .95) : hx + e, face = (p, col, l, sl) => { const q = nrm(p); let s = nv; const flip = l == 7 ? q[1] < 0 : (q[0] * (p[0][0] - cx) + q[2] * (p[0][2] - cz)) < 0, k = flip ? -1 : 1; p.forEach((a, i) => v(a[0], a[1], a[2], q[0] * k, q[1] * k, q[2] * k, sl[i][0], sl[i][1], col, l)); for (let i = 1; i < p.length - 1; i++) flip ? tri(s, s + i + 1, s + i) : tri(s, s + i, s + i + 1); };
+        const U = hx / 13, S = Math.hypot(hz, rH) / 26, X = hx + e, Zz = hz + e; for (const s of [-1, 1]) face([P(-X, g, s * Zz), P(X, g, s * Zz), P(rx, t, 0), P(-rx, t, 0)], c, 7, [[-U, 0], [U, 0], [rx / 13, S], [-rx / 13, S]]);
+        for (const s of [-1, 1]) if (rt == 2) face([P(s * X, g, -Zz), P(s * X, g, Zz), P(s * rx, t, 0)], c, 7, [[0, 0], [hz / 13, 0], [hz / 26, S]]); else face([P(s * hx, h - .05, -hz), P(s * hx, h - .05, hz), P(s * hx, t - .1, 0)], wc, 5, [[0, 0], [hz / 13, 0], [hz / 26, S]]);
+      }
+    }
+    rng[bi * 2 + 1] = ni - rng[bi * 2]; if (!hi) sol.push({ x0: x0 + ox, z0: z0 + oz, x1: x1 + ox, z1: z1 + oz, y0: mn ? y0 : gm - 2, y1, rings, bi, col: wc, rc: c, gd, fh, mat: m });
+  }
+  /* ---------- przęsła, tory, krawężniki, ogrodzenia ---------- */
+  const grey = hex('#5b585e'), side = hex('#a9a297'), PAVE = hex('#b3aca0'), KERB = hex('#d9d3c6'), STEEL = hex('#8b8f94'), BALL = hex('#ffffff'), LINE = hex('#e8e2d4'), GREEN = hex('#5d7f3a'), POST = hex('#6b6f73');
+  const segs = []; for (const r of D.r) if (!(r[3] & 2)) for (let i = 6; i < r.length; i += 2) segs.push([r[i - 2] / 10, r[i - 1] / 10, r[i] / 10, r[i + 1] / 10, r[1] / 20, r[0], r]);
+  const sd2 = (q, x, z) => { const dx = q[2] - q[0], dz = q[3] - q[1], t = Math.min(1, Math.max(0, ((x - q[0]) * dx + (z - q[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - q[0] - dx * t, z - q[1] - dz * t); };
+  const rails = (ax, ay, az, bx, by, bz, y, tr) => { const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, nx = -dz / L, nz = dx / L; for (const g of [-.75, .75]) beam(ax + nx * g, ay, az + nz * g, bx + nx * g, by, bz + nz * g, tr ? .06 : .05, y, y + (tr ? .05 : .15), STEEL, 5); };
+  /* most jako jedna płyta z obrysu; jezdnie, tory i chodniki leżą na niej jako cienkie paski */
+  const quad = (a, b, c, d, n, col, l = 5) => { const s = nv, k = 1 / 26, W = Math.hypot(b[0] - a[0], b[2] - a[2]) * k, H = Math.hypot(d[0] - a[0], d[1] - a[1], d[2] - a[2]) * k; v(...a, ...n, 0, 0, col, l); v(...b, ...n, W, 0, col, l); v(...c, ...n, W, H, col, l); v(...d, ...n, 0, H, col, l); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); };
+  const TRUSS = hex('#6d7c78'), GIRD = hex('#8d877c'), CAB = hex('#d9dcd8');
+  for (const q of D.m || []) {
+    const st = q[0] & 7, own = q[0] > 7, fl = q[1], rail = fl & 4, foot = fl & 8, ax = q[2] / 10, az = q[3] / 10, ay = q[4] / 100 - .05, bx = q[5] / 10, bz = q[6] / 10, by = q[7] / 100 - .05, na = [q[12] / 1000, q[13] / 1000], nb = [q[14] / 1000, q[15] / 1000], s0 = q[16] / 10, LL = q[17] / 10, th = own ? .5 : foot ? .5 : rail ? 1.3 : 1.1;
+    const A = o => [ax + na[0] * o, ay, az + na[1] * o], B = o => [bx + nb[0] * o, by, bz + nb[1] * o], up = ([x, y, z], h) => [x, y + h, z], [la, ra, lb, rb] = [q[8], q[9], q[10], q[11]].map(o => o / 10), L = Math.hypot(bx - ax, bz - az) || 1, ux = (bx - ax) / L, uz = (bz - az) / L, al = A(la), ar = A(ra), bl = B(lb), br = B(rb), wide = (ra - la + rb - lb) / 2;
+    quad(ar, br, bl, al, [0, 1, 0], PAVE, 6); quad(up(al, -th), up(bl, -th), up(br, -th), up(ar, -th), [0, -1, 0], side); quad(up(br, -th), up(ar, -th), ar, br, [-uz, 0, ux], side); quad(up(al, -th), up(bl, -th), bl, al, [uz, 0, -ux], side); if (fl & 1) quad(up(ar, -th), up(al, -th), al, ar, [-ux, 0, -uz], side); if (fl & 2) quad(up(bl, -th), up(br, -th), br, bl, [ux, 0, uz], side);
+    sol.push({ x: (al[0] + ar[0] + bl[0] + br[0]) / 4 + ox, z: (al[2] + ar[2] + bl[2] + br[2]) / 4 + oz, y0: Math.min(ay, by) - th, y1: Math.max(ay, by), ya: ay, yb: by, hx: wide / 2, hz: L / 2 + .2, s: ux, c: uz }); if (hi) sol.pop();
+    if (foot) for (const e of [1, 2]) if (fl & e) { // łagodny najazd z ziemi na kładkę
+      const [px, pz, py, n, l0, r0, d] = e == 1 ? [ax, az, ay, na, la, ra, -1] : [bx, bz, by, nb, lb, rb, 1], g0 = hAt(px + ux * d * 3, pz + uz * d * 3), gap = py - g0; if (gap < .08 || gap > 3) continue; let W = Math.max(3, gap * 7); const qx = px + ux * d * W, qz = pz + uz * d * W, qy = Math.min(py, hAt(qx, qz) + .02), P = (o, f) => f ? [qx + n[0] * o, qy, qz + n[1] * o] : [px + n[0] * o, py, pz + n[1] * o], [a, b, c, f] = d > 0 ? [P(l0, 0), P(r0, 0), P(r0, 1), P(l0, 1)] : [P(l0, 1), P(r0, 1), P(r0, 0), P(l0, 0)];
+      quad(b, c, f, a, [0, 1, 0], PAVE, 6); quad(up(c, -2), up(b, -2), b, c, [-uz, 0, ux], side); quad(up(a, -2), up(f, -2), f, a, [uz, 0, -ux], side); if (!hi) { const m = (l0 + r0) / 2, y0_ = d > 0 ? py : qy, y1_ = d > 0 ? qy : py; sol.push({ x: (px + qx) / 2 + n[0] * m + ox, z: (pz + qz) / 2 + n[1] * m + oz, y0: Math.min(y0_, y1_) - 1, y1: Math.max(y0_, y1_), ya: y0_, yb: y1_, hx: (r0 - l0) / 2, hz: W / 2 + .1, s: ux, c: uz }); } }
+    const line = (f, oa, ob, a, y0, y1, c) => { const p = A(oa), r = B(ob); beam(p[0], p[1], p[2], r[0], r[1], r[2], a, y0, y1, c, 5, c, 5, f); };
+    if (!own) for (const k of [0, 1]) {
+      const oa = k ? ra - .2 : la + .2, ob = k ? rb - .2 : lb + .2; line(true, oa, ob, .24, -th * .55, foot ? .16 : .3, foot ? PAVE : side); if (st != 2) { line(false, oa, ob, .05, .98, 1.1, POST); if (hi) { line(false, oa, ob, .03, .6, .66, POST); const n = Math.max(1, Math.round(L / 2)); for (let i = 0; i < n; i++) { const t = (i + .5) / n, p = A(oa), r = B(ob); box(p[0] + (r[0] - p[0]) * t, p[2] + (r[2] - p[2]) * t, ux, uz, .06, .06, ay + (by - ay) * t + .1, ay + (by - ay) * t + 1, POST, 5); } } }
+      else { // kratownica
+        const H = foot ? 2.6 : 6.2, n = Math.max(1, Math.round(L / (foot ? 3 : 6))), w = foot ? .1 : .24, P = (t, h) => { const p = A(oa), r = B(ob); return [p[0] + (r[0] - p[0]) * t, ay + (by - ay) * t + h, p[2] + (r[2] - p[2]) * t]; }, first = fl & 1, last = fl & 2, bar = (p, r, a = w) => beam(...p, ...r, a, -a, a, TRUSS, 5, TRUSS, 5, true); bar(P(0, .5), P(1, .5)); bar(P(first ? 1 / n : 0, H), P(last ? 1 - 1 / n : 1, H)); for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n; if (i || !first) { const p = P(a, 0); box(p[0], p[2], ux, uz, w * .8, w * .8, p[1] + .4, p[1] + H, TRUSS, 5); } if (first && !i) bar(P(a, .5), P(b, H)); else if (last && i == n - 1) bar(P(a, H), P(b, .5)); else i % 2 ? bar(P(a, H), P(b, .5), w * .8) : bar(P(a, .5), P(b, H), w * .8); if (k && !foot && (i || !first)) { const p = A(la + .2), r = P(a, 0), f = B(lb + .2); beam(p[0] + (f[0] - p[0]) * a, r[1] + H, p[2] + (f[2] - p[2]) * a, r[0], r[1] + H, r[2], w * .7, -w, w * .4, TRUSS, 5, TRUSS, 5, true); } }
+      }
+    }
+    if (hi && !own && !foot && st != 2) { const n = Math.max(2, Math.round(wide / 3.4)); for (let i = 0; i < n; i++) { const t = (i + .5) / n; line(true, la + (ra - la) * t, lb + (rb - lb) * t, .34, -th - .85, -th + .05, GIRD); } }
+    if (st == 4 && q.length > 18) { // pylon i wanty
+      const px = q[18] / 10, pz = q[19] / 10, py = q[20] / 100, H = foot ? Math.min(20, LL * .22 + 5) : Math.min(44, LL * .2 + 9), n = Math.max(1, Math.round(L / (foot ? 5 : 8))); for (const k of [0, 1]) { const oa = k ? ra - .2 : la + .2, ob = k ? rb - .2 : lb + .2, w = foot ? .05 : .1; for (let i = 0; i < n; i++) { const t = (i + .5) / n, p = A(oa), r = B(ob), d = Math.abs(s0 + L * t - LL / 2) / (LL / 2); if (d < .12) continue; const x = p[0] + (r[0] - p[0]) * t, z = p[2] + (r[2] - p[2]) * t; beam(x, ay + (by - ay) * t + .3, z, px + na[0] * oa * .5, py + H * (.62 + .34 * d), pz + na[1] * oa * .5, w, -w, w, CAB, 5, CAB, 5, true); } }
+      if (s0 <= LL / 2 && s0 + L > LL / 2) { const w = foot ? .4 : 1.1; for (const o of [la, ra]) for (let i = 0; i < 4; i++) { const f = 1 - i * .125, g = 1 - (i + 1) * .125; beam(px + na[0] * o * f * 1.04, py + H * i / 4 - (i ? 0 : 4), pz + na[1] * o * f * 1.04, px + na[0] * o * g * 1.04, py + H * (i + 1) / 4, pz + na[1] * o * g * 1.04, w, -w, w, CAB, 5, CAB, 5, true); box(px + na[0] * o * (f + g) * .52, pz + na[1] * o * (f + g) * .52, ux, uz, w, w, py + H * i / 4 - (i ? .2 : 6), py + H * (i + 1) / 4, CAB, 5); } box(px, pz, na[0], na[1], (ra - la) * .28, w * .8, py + H * .9, py + H, CAB, 5, CAB, 5, true); }
+    }
+  }
+  for (const [k, X, Z, Y, nx_, nz_, hw, ...cs] of D.q || []) { const x = X / 10, z = Z / 10, y = Y / 100, nx = nx_ / 1000, nz = nz_ / 1000, w = hw / 10, f = k == 1, cap = f ? .35 : .9, r = f ? .24 : k == 2 ? .7 : .52; if (cs.length > 3 || f) box(x, z, nx, nz, w * (f ? .8 : .9), f ? .3 : .6, y - cap, y + .06, side, 5, side, 5, true); for (let i = 0; i < cs.length; i += 3) { const a = cs[i] / 10, b = cs[i + 1] / 10, g = cs[i + 2] / 100; box(a, b, nx, nz, cs.length > 3 || f ? r : Math.min(2.6, w * .7), r, g - 1, y - (cs.length > 3 || f ? cap : 0) + .06, side, 5); if (hi && cs.length > 3) box(a, b, (nx - nz) * .7071, (nz + nx) * .7071, r, r, g - 1, y - cap, side, 5); if (!hi) sol.push({ x: a + ox, z: b + oz, y0: g - 1, y1: y, hx: r, hz: r, s: 0, c: 1 }); } }
+  D.k.forEach(([c, hw, ax, az, ay, bx, bz, by, hm, inn], n) => {
+    ax /= 10; az /= 10; bx /= 10; bz /= 10; ay /= 100; by /= 100; const w = hw / 10, dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, e = .25 + w * .06, foot = c > 4 && c < 8, th = foot ? .5 : c == 8 ? 1.3 : 1, sl = (by - ay) / L; const A = [ax - ux * e, ay - sl * e, az - uz * e], B = [bx + ux * e, by + sl * e, bz + uz * e];
+    beam(...A, ...B, w, inn ? -.05 : -th, foot ? .06 : .03, side, 5, c == 8 ? PAVE : foot ? PAVE : grey, 6, !inn);
+    if (!inn) for (const s of [-1, 1]) { const o = s * (w - .14); beam(A[0] - uz * o, A[1], A[2] + ux * o, B[0] - uz * o, B[1], B[2] + ux * o, .14, 0, foot || c == 8 ? .35 : .55, side, 5); if (hi || L > 6) beam(A[0] - uz * o, A[1], A[2] + ux * o, B[0] - uz * o, B[1], B[2] + ux * o, .05, .95, 1.07, POST, 5); if (hi) for (let t = 1; t < L; t += 2.2) box(ax + ux * t - uz * o, az + uz * t + ux * o, ux, uz, .06, .06, ay + sl * t + .3, ay + sl * t + 1, POST, 5); }
+    if (c == 8) { beam(...A, ...B, 1.5, .02, .1, BALL, 6, BALL, 14, false, .125); rails(...A, ...B, .1, false); } else if (c == 9) rails(...A, ...B, .03, true); else if (hi && c < 3) for (let t = 1.5; t < L - 2; t += 7) beam(ax + ux * t, ay + sl * t, az + uz * t, ax + ux * (t + 3.4), ay + sl * (t + 3.4), az + uz * (t + 3.4), .08, .03, .05, LINE, 5);
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2, my = (ay + by) / 2, g0 = hAt(mx, mz); if (!inn && my - g0 > 3 && (n % 3 == 1 || foot && n % 2)) { // filar, o ile nie stoi na jezdni ani torze
+      let ok = true; for (const q of segs) if ((q[5] < 7 || q[5] > 7) && sd2(q, mx, mz) < q[4] + 1.1) { ok = false; break; } if (ok) { const pw = foot ? .3 : Math.min(w * .62, 3.2); box(mx, mz, -uz, ux, pw, foot ? .3 : .55, g0 - 1, my - th + .05, side, 5); if (!foot) box(mx, mz, -uz, ux, Math.min(w * .92, 5.5), .7, my - th - .8, my - th + .02, side, 5, side, 5, true); } }
+    if (!hi) sol.push({ x: mx + ox, z: mz + oz, y0: Math.min(ay, by) - th, y1: Math.max(ay, by) + .03, ya: A[1] + .03, yb: B[1] + .03, hx: w, hz: L / 2 + e, s: ux, c: uz });
+  });
+  for (const [ax, az, ay, bx, bz, by] of D.e || []) { // linie energetyczne: trzy przewody ze zwisem
+    const x0 = ax / 10, z0 = az / 10, x1 = bx / 10, z1 = bz / 10, dx = x1 - x0, dz = z1 - z0, L = Math.hypot(dx, dz) || 1, y = t => ay / 10 + 25 + (by - ay) / 10 * t - 4 * t * (1 - t) * Math.min(9, L * .03);
+    for (const [o, u] of [[-5.5, 0], [5.5, 0], [0, 6]]) for (let i = 0; i < 5; i++) { const t = i / 5, q = t + .2, a = -dz / L * o, b = dx / L * o; beam(x0 + dx * t + a, y(t) + u, z0 + dz * t + b, x0 + dx * q + a, y(q) + u, z0 + dz * q + b, .06, -.06, .06, DARK, 5); }
+  }
+  for (const [k, X, Z, ya, hg] of D.p || []) if (k > 3 && k < 7) { // słupy energetyczne, kominy, maszty: widoczne z daleka
+    const x = X / 10, z = Z / 10, y = hAt(x, z), u = Math.sin(ya / 100), w = Math.cos(ya / 100), H = hg > 20 ? hg / 10 : k == 4 ? 32 : k == 5 ? 45 : 28;
+    if (k == 4) { for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) for (let i = 0; i < 4; i++) { const f = 2.4 - i * .55, g = 2.4 - (i + 1) * .55, y0 = i * 7.5, y1 = y0 + 7.5; box(x + (f + g) / 2 * a * .7, z + (f + g) / 2 * b * .7, 1, 0, .16, .16, y + y0, y + y1, STEEL, 5); } for (let i = 1; i < 5; i++) box(x, z, w, -u, 2.6 - i * .5, .1, y + i * 7.3 - .1, y + i * 7.3 + .1, STEEL, 5); box(x, z, w, -u, 6, .22, y + 25.2, y + 25.6, STEEL, 5); box(x, z, w, -u, .3, .3, y + 29, y + 32.4, STEEL, 5); }
+    else if (k == 5) { const n = Math.ceil(H / 6); for (let i = 0; i < n; i++) box(x, z, 1, 0, 1.9 - i / n * .7, 1.9 - i / n * .7, y + i * H / n - .3, y + (i + 1) * H / n, i > n - 4 && (n - i) % 2 ? hex('#b8452e') : i > n - 4 ? hex('#efe9dc') : BRICK, 5); }
+    else { box(x, z, 1, 0, .5, .5, y - .3, y + H * .6, STEEL, 5); box(x, z, 1, 0, .28, .28, y + H * .6, y + H, hex('#b8452e'), 5); }
+    if (!hi) sol.push({ x: x + ox, z: z + oz, y0: y - 1, y1: y + H, hx: k == 5 ? 1.8 : k == 4 ? 1.3 : .5, hz: k == 5 ? 1.8 : k == 4 ? 1.3 : .5, s: 0, c: 1 });
+  }
+  const fr = [];
+  if (hi) {
+    const inT = (x, z) => x >= 0 && z >= 0 && x < T && z < T;
+    for (const r of D.r) { // tory z podkładami i krawężniki
+      const c = r[0], br = r[3] & 2; if (br || c > 3 && c < 8) continue; const w = r[1] / 20;
+      for (let i = 6; i < r.length; i += 2) {
+        const ax = r[i - 2] / 10, az = r[i - 1] / 10, bx = r[i] / 10, bz = r[i + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < .3) continue; const n = Math.ceil(L / (c > 7 ? 9 : 5)), dx = (bx - ax) / n, dz = (bz - az) / n, l = L / n, nx = -dz / l, nz = dx / l;
+        for (let q = 0; q < n; q++) {
+          const x0 = ax + dx * q, z0 = az + dz * q, x1 = x0 + dx, z1 = z0 + dz, mx = x0 + dx / 2, mz = z0 + dz / 2; if (!inT(mx, mz)) continue;
+          if (c > 7) { const y0 = hAt(x0, z0), y1 = hAt(x1, z1), up = Math.max(0, hAt(mx, mz) - (y0 + y1) / 2); if (c == 8) beam(x0, y0 + up, z0, x1, y1 + up, z1, 1.5, -.2, .14, BALL, 6, BALL, 14, false, .125); rails(x0, y0 + up, z0, x1, y1 + up, z1, c == 8 ? .14 : .03, c == 9); continue; }
+          for (const s of [-1, 1]) { const o = s * (w + .14), X = mx + nx * o, Z = mz + nz * o; let ok = true; for (const g of segs) if (g[5] < 5 && g[6] != r && sd2(g, X, Z) < g[4] + (g[5] == 4 ? .3 : .02)) { ok = false; break; } if (!ok) continue; const a = x0 + nx * o, b = z0 + nz * o, e = x1 + nx * o, f = z1 + nz * o; beam(a, hAt(a, b), b, e, hAt(e, f), f, .15, -.1, .15, KERB, 5); }
+        }
+      }
+    }
+    /* płoty, mury, żywopłoty, bariery; każdy kawałek można rozbić osobno */
+    const FC = [hex('#8f9a94'), hex('#c9c0b0'), hex('#b3aca0'), GREEN, hex('#c3c8cb'), hex('#a5674e'), hex('#b9b5ad')], FH = [1.5, 1.8, 1.4, 1.4, .8, 4.5, .9], FW = [.05, .14, .2, .4, .08, .5, .22];
+    for (const f of D.f || []) { if (f.some((q, i) => i > 3 && i % 2 && NOFENCE.some(([x, z, r]) => Math.hypot(f[i - 1] / 10 + ox - x, q / 10 + oz - z) < r))) continue; const t = f[0], H = f[1] > 3 ? Math.min(6, f[1] / 10) : FH[t], w = FW[t], dark = t == 0 && (f[2] + f[3]) % 3;
+      for (let i = 4; i < f.length; i += 2) { const ax = f[i - 2] / 10, az = f[i - 1] / 10, bx = f[i] / 10, bz = f[i + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < .4) continue; const n = Math.ceil(L / 6), ux = (bx - ax) / L, uz = (bz - az) / L;
+        for (let q = 0; q < n; q++) { const x0 = ax + (bx - ax) * q / n, z0 = az + (bz - az) * q / n, x1 = ax + (bx - ax) * (q + 1) / n, z1 = az + (bz - az) * (q + 1) / n, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, st = ni; let y0 = hAt(x0, z0), y1 = hAt(x1, z1), bot = -.4, tp = H;
+          if (t == 2) { const a = hAt(mx - uz * 3.4, mz + ux * 3.4), b = hAt(mx + uz * 3.4, mz - ux * 3.4), hi_ = Math.max(a, b), lo_ = Math.min(a, b); y0 = y1 = hi_; bot = lo_ - hi_ - .5; tp = Math.max(.25, H - (hi_ - lo_) > 1 ? .5 : .25); }
+          if (t == 0) { if (dark) { beam(x0, y0, z0, x1, y1, z1, .03, .15, .24, POST, 5); beam(x0, y0, z0, x1, y1, z1, .03, H - .2, H - .1, POST, 5); for (let k = .3; k < L / n; k += .55) box(x0 + ux * k, z0 + uz * k, ux, uz, .035, .035, hAt(x0 + ux * k, z0 + uz * k), y0 + (y1 - y0) * k / (L / n) + H, POST, 5); } else { beam(x0, y0, z0, x1, y1, z1, w, .1, H, [hex('#7d6a52'), hex('#9aa39a')][(f[2] + f[3]) & 1], 7); box(x0, z0, ux, uz, .1, .1, y0 - .3, y0 + H + .15, POST, 5); } }
+          else if (t == 4) { beam(x0, y0, z0, x1, y1, z1, w, .42, .76, FC[4], 5, FC[4], 5, true); box(x0, z0, ux, uz, .07, .07, y0 - .2, y0 + .7, POST, 5); }
+          else { beam(x0, y0, z0, x1, y1, z1, w, bot, tp, FC[t], t == 3 ? 6 : 5); if (t == 1 || t == 5) beam(x0, y0, z0, x1, y1, z1, w + .07, tp, tp + .12, side, 5); }
+          const lo_ = Math.min(y0, y1) + bot, hi_ = Math.max(y0, y1) + tp; sol.push({ x: mx + ox, z: mz + oz, y0: lo_, y1: hi_, hx: Math.max(.12, w), hz: L / n / 2, s: ux, c: uz, fi: fr.length / 2, brk: [5, 13, 18, 3, 12, 30, 20][t], col: t == 0 ? POST : FC[t] }); fr.push(st, ni - st); } } }
+  }
+  const out = { pos: pos.slice(0, nv * 3), nor: nor.slice(0, nv * 4), uv: uv.slice(0, nv * 2), cl: cl.slice(0, nv * 4), idx: idx.slice(0, ni), top, low: ymin, sol, rng };
+  const F = (a, n, d) => { const o = new Float32Array((a || []).length * n); (a || []).forEach((r, i) => { for (let k = 0; k < n; k++) o[i * n + k] = r[k] / d[k]; }); return o; };
+  const DK = new Map(); /* rzeczy stojące na mostach */ for (let i = 0; i < (D.d || []).length; i += 3) DK.set(D.d[i] + ',' + D.d[i + 1], D.d[i + 2] / 100);
+  const Y = (a, n) => { const m = a.length / n, o = new Float32Array(m * 4); for (let i = 0; i < m; i++) { const x = a[i * n], z = a[i * n + 1]; o.set([x, z, a[i * n + 2], DK.size ? DK.get(Math.round(x * 10) + ',' + Math.round(z * 10)) ?? hAt(x, z) : hAt(x, z)], i * 4); } return o; }; // x, z, kąt, wysokość
+  if (hi) {
+    out.fr = Int32Array.from(fr); out.o = Y(F(D.o, 3, [10, 10, 100]), 3); out.s = Y(F(D.s, 3, [10, 10, 100]), 3); out.u = Y(F((D.u || []).map(q => [q[0], q[1], q[2] + 157]), 3, [10, 10, 100]), 3); /* wiata frontem do jezdni */ out.c = Y(F(D.c, 3, [10, 10, 100]), 3); out.p = [0, 1, 2, 3].map(k => Y(F((D.p || []).filter(q => q[0] == k).map(q => q.slice(1, 4)), 3, [10, 10, 100]), 3));
+    { const zb = []; for (const q of D.z || []) (zb[q[0]] ||= []).push(q.slice(1, 4)); out.z = []; zb.forEach((a, k) => { out.z.push([k, Y(F(a, 3, [10, 10, 100]), 3)]); }); }
+    for (let i = 0; i < out.c.length; i += 4) { const [x, z, a, y] = out.c.subarray(i, i + 4); sol.push({ x: x + ox, z: z + oz, y0: y, y1: y + 1.45, hx: .92, hz: 2.15, s: Math.sin(a), c: Math.cos(a), ci: i / 4, brk: 7 }); } return out;
+  }
+  /* woda stojąca: komórki 5 m w obrębie zbiornika; brzeg terenu zasłania ząbki */
+  const wm = new Uint8Array(GN * GN), wl = [], wp = []; for (const w of D.w) { const lv = w[0] / 100; if (lv < .05) continue; let id = wl.indexOf(lv); if (id < 0) id = wl.push(lv) - 1; const C = T / GN, inn = new Uint8Array((GN + 1) ** 2);
+    for (let j = 0; j <= GN; j++) { const z = j * C, X = []; for (let q = 1; q < w.length; q++) { const r = w[q]; for (let i = 0, k = r.length - 2; i < r.length; k = i, i += 2) { const z0 = r[k + 1] / 10, z1 = r[i + 1] / 10; if (z0 > z != z1 > z) X.push((r[k] + (r[i] - r[k]) * (z - z0) / (z1 - z0)) / 10); } } X.sort((a, b) => a - b); for (let q = 0; q + 1 < X.length; q += 2) for (let i = Math.max(0, Math.ceil(X[q] / C)); i <= Math.min(GN, X[q + 1] / C); i++) inn[j * (GN + 1) + i] = 1; }
+    for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const k = j * (GN + 1) + i; if (inn[k] | inn[k + 1] | inn[k + GN + 1] | inn[k + GN + 2]) wm[j * GN + i] = id + 1; } }
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN;) { const a = wm[j * GN + i]; let e = i + 1; while (e < GN && wm[j * GN + e] == a) e++; if (a) wp.push(i * 5, j * 5, e * 5, j * 5 + 5, wl[a - 1]); i = e; }
+  if (wl.length) { out.wm = wm; out.wl = wl; out.wp = Float32Array.from(wp); }
+  /* siatka terenu z kołnierzem zasłaniającym szczeliny między poziomami szczegółów */
+  { const n = GN + 1, V = n * n + 4 * n, gp = new Float32Array(V * 3), gn = new Int8Array(V * 4), h = (i, j) => HM[Math.min(GN, Math.max(0, j)) * n + Math.min(GN, Math.max(0, i))]; let k = 0; const put = (i, j, d) => { const q = 1 / Math.hypot((h(i - 1, j) - h(i + 1, j)) / 10, 1, (h(i, j - 1) - h(i, j + 1)) / 10) * 127; gp[k * 3] = i * 5; gp[k * 3 + 1] = h(i, j) - d; gp[k * 3 + 2] = j * 5; gn[k * 4] = (h(i - 1, j) - h(i + 1, j)) / 10 * q; gn[k * 4 + 1] = q; gn[k * 4 + 2] = (h(i, j - 1) - h(i, j + 1)) / 10 * q; k++; };
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) put(i, j, 0); for (let i = 0; i < n; i++) put(i, 0, 7); for (let i = 0; i < n; i++) put(i, GN, 7); for (let i = 0; i < n; i++) put(0, i, 7); for (let i = 0; i < n; i++) put(GN, i, 7); out.gp = gp; out.gn = gn; }
+  D.t = D.t.filter((v, i) => { i &= ~1; const x = D.t[i] + D.i * T - R, z = D.t[i + 1] + D.j * T - R; return !NOTREE.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2]); });
+  out.trees = new Float32Array(D.t.length / 2 * 3); for (let i = 0; i < D.t.length / 2; i++) out.trees.set([D.t[i * 2], D.t[i * 2 + 1], hAt(D.t[i * 2], D.t[i * 2 + 1])], i * 3); out.h = HM; out.names = D.n; out.rs = [];
+  for (const r of D.r) if (r[0] < 5) { const c = new Float32Array(r.length - 4); for (let i = 4; i < r.length; i += 2) { c[i - 4] = r[i] / 10 + ox; c[i - 3] = r[i + 1] / 10 + oz; } out.rs.push([r[0], r[2], c]); }
+  return out;
+}
+
+/* ---------- tekstura gruntu: zieleń, place, ulice, tory ---------- */
+const LAND = ['#7d9a48', '#58763a', '#b8a55a', '#a09a7e', '#a29a8f', '#5c9455', '#85934f', '#cdb68a', '#a9a298', '#73874e', '#8a7f74'], ROAD = ['#514e56', '#55525a', '#5a575e', '#625f65', '#78736f', '#b3a28e', '#9d8862', '#bab09e'];
+export function drawGround(g, S, D) {
+  const k = S / (T * 10); g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = '#94966a'; g.fillRect(0, 0, T * 10, T * 10); g.lineJoin = g.lineCap = 'round'; if (!D) return;
+  const path = (r, close) => { g.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i], r[i + 1]); if (close) g.closePath(); };
+  for (const l of D.l) { g.beginPath(); for (let i = 1; i < l.length; i++) path(l[i], 1); g.fillStyle = LAND[l[0]]; g.fill('evenodd'); if (l[0] == 5) { g.strokeStyle = '#e9e6da'; g.lineWidth = 3; g.stroke(); } }
+  const R_ = D.r.filter(r => S < 300 || !(r[3] & 2)).map(r => ({ c: r[0], w: r[1], one: r[3] & 1, p: r.slice(4) })), line = (r, w, c) => { g.beginPath(); path(r.p); g.lineWidth = w; g.strokeStyle = c; g.stroke(); };
+  if (S > 300) for (const b of D.b) { g.beginPath(); for (let i = 9; i < b.length; i++) path(b[i], 1); g.fillStyle = '#4a454059'; g.strokeStyle = '#3a353026'; g.lineWidth = 34; g.stroke(); g.fill(); }
+  for (const c of [7, 6]) for (const r of R_) if (r.c == c) line(r, Math.max(r.w, 14), ROAD[c]);
+  for (const r of R_) if (r.c < 4 || r.c == 5) line(r, r.w + 46, '#b3aca0');
+  for (const r of R_) if (r.c < 4) line(r, r.w + 7, '#d6d0c3');   // krawężnik: jasna obwódka wokół sumy wszystkich jezdni
+  for (const r of R_) if (r.c == 8) line(r, 44, '#80756a');
+  for (const c of [5, 4, 3, 2, 1, 0]) for (const r of R_) if (r.c == c) line(r, r.w, ROAD[c]);
+  if (S > 300) {
+    for (const r of R_) if (r.c < 3) { if (!r.one) { g.setLineDash([40, 50]); g.lineCap = 'butt'; line(r, 2.6, '#e8e2d4'); } else if (r.w > 60) { g.setLineDash([30, 60]); g.lineCap = 'butt'; line(r, 2.2, '#dcd6c8'); } g.setLineDash([]); }
+    for (const r of R_) if (r.c > 7) { line(r, r.c == 8 ? 18 : 17, '#4a4542'); line(r, r.c == 8 ? 12 : 12.5, r.c == 8 ? '#80756a' : '#625f65'); }
+  }
+  if (S > 300) { // przejścia dla pieszych: pasy wzdłuż osi jezdni
+    g.fillStyle = '#ece8dc'; for (const [x, z, a, w] of D.x || []) { g.save(); g.translate(x, z); g.rotate(-a / 100); for (let t = -w / 2 + 6; t < w / 2 - 3; t += 10.5) g.fillRect(t - 2.6, -19, 5.2, 38); g.restore(); }
+  }
+  g.lineCap = 'round'; for (const w of D.w) { g.beginPath(); for (let i = 1; i < w.length; i++) path(w[i], 1); g.strokeStyle = '#8d8a5c'; g.lineWidth = 40; g.stroke(); g.fillStyle = '#4c5f50'; g.fill('evenodd'); }
+}
+
+/* ---------- pliki z danymi ---------- */
+const cache = new Map();
+export async function tileData(base, i, j) {
+  if (i < 0 || j < 0 || i >= NT || j >= NT) return null; const a = i / REG | 0, b = j / REG | 0, k = a + '_' + b; let p = cache.get(k);
+  if (!p) { p = fetch(`${base}poznan/r${k}.json`).then(r => { if (!r.ok) throw new Error('brak pliku ' + k); return r.json(); }).then(l => new Map(l.map(t => [t.i + ',' + t.j, t]))); p.catch(() => cache.delete(k)); } else cache.delete(k);
+  cache.set(k, p); while (cache.size > 34) cache.delete(cache.keys().next().value); return (await p).get(i + ',' + j) || null;
+}
+const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
+export async function job(m) {
+  if (m.op == 'lm') return { id: m.id, op: 'lm', i: -1, j: -1, lm: build(m.k) };
+  const D = await tileData(m.base, m.i, m.j), out = { id: m.id, op: m.op, i: m.i, j: m.j, S: m.S }; if (m.op == 'hi') { out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D), true); return out; }
+  const cv = typeof OffscreenCanvas == 'function' ? new OffscreenCanvas(m.S, m.S) : Object.assign(document.createElement('canvas'), { width: m.S, height: m.S });
+  if (m.op == 'tile') out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D));
+  drawGround(cv.getContext('2d'), m.S, D); out.bmp = cv.transferToImageBitmap ? cv.transferToImageBitmap() : await createImageBitmap(cv); return out;
+}

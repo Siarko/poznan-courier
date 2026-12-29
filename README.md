@@ -1,0 +1,17 @@
+# Latające auto
+
+Przeglądarkowa gra 3D: latające auto nad Poznaniem z kostek. three.js 0.170, zwykłe moduły ES, bez kroku budowania.
+
+- `gra/`: cała gra. `index.html` jest punktem startu, `poznan/` to gotowe dane miasta.
+- `mapa/`: skrypty, które robią `gra/poznan/` z pliku OpenStreetMap.
+- `testy/`: testy i zrzuty ekranu w Chrome bez okna.
+
+## Uruchomienie
+
+    cd gra && python3 -m http.server 8000
+
+Potem otwórz http://localhost:8000. Otwarcie samego pliku z dysku nie zadziała, bo moduły i worker potrzebują serwera.
+
+Opis budowy i zasady pracy są w `CLAUDE.md`, a plan w `ZADANIA.md`.
+
+Dane mapy: © autorzy OpenStreetMap (ODbL), stan na 26.12.2026.
