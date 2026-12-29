@@ -56,6 +56,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `index.html` | demo: pory dnia, warstwy, siatka, wybuch pod X |
 | `editor.html`, `editor.js` | edytor: modele z Blockbench, otwory, cofanie, wersja robocza w IndexedDB, plik `edits.json` |
 | `viewer.js` | wspólna podstawa dema i edytora: scena, wolna kamera, szukanie punktu pod kursorem |
+| `highlight.js` | podświetlenie w edytorze: barwi wszystko w zasięgu narzędzia (bufor szablonu), różowe = zniknie, niebieskie = wróci |
 | `bbmodel.js` | `.bbmodel` → kostki (`parse`, `loadTextures`, `voxelize`) |
 | `edits.js` | zmiany z edytora: modele dopisywane do `SITES`, maski otworów, format pliku; działa na stronie i w workerze |
 | `cut-view.js` | wygląd i kolizje otworów: wycinanie w shaderze, doły, ściany przeciętych budynków |

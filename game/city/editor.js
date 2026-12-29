@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createViewer } from './viewer.js';
+import { createHighlight } from './highlight.js';
 import { hits, polyIn } from './solids.js';
 import { parse, loadTextures, voxelize } from './bbmodel.js';
 import { CELL, WALLS, THINGS, DEEPEST, SIDE, models, masks, tileKey, siteOf, packMask, unpackMask, encodeEdits } from './edits.js';
@@ -14,7 +15,7 @@ const draft = (() => {
   return { read: () => run('readonly', s => s.get('now')).catch(() => null), write: v => run('readwrite', s => s.put(v, 'now')), clear: () => run('readwrite', s => s.delete('now')) };
 })();
 const saved = await draft.read(), sources = new Map(saved?.sources || []);
-const view = createViewer({ canvas, traffic: false, edits: saved?.file || null }), { map, cam, free, scene } = view, { city } = map; view.setTime(1); if (saved) note('Wczytano Twoje niedokończone zmiany.');
+const view = createViewer({ canvas, traffic: false, stencil: true, edits: saved?.file || null }), { map, cam, free, scene } = view, { city } = map; view.setTime(1); if (saved) note('Wczytano Twoje niedokończone zmiany.');
 
 let tool = 'move', picked = null, stroke = null, looking = null, carried = null; const undo = [];
 
@@ -43,8 +44,9 @@ class Edit { // one step of the history
 }
 function dab(x, z) { const r = +$('size').value / 2, a = [x - r, z - r, x + r, z + r], f = brushValue(); return stroke.edit.paint(a, (old, u, v) => hypot(u - x, v - z) <= r ? f(old) : old) ? a : null; }
 function brushTo(p) { const { at } = stroke, d = hypot(p.x - at.x, p.z - at.z), n = max(1, ceil(d / max(.5, $('size').value / 4))), all = [1e9, 1e9, -1e9, -1e9]; let any = false; for (let i = 1; i <= n; i++) { const a = dab(at.x + (p.x - at.x) * i / n, at.z + (p.z - at.z) * i / n); if (a) { any = true; for (let k = 0; k < 4; k++) all[k] = k < 2 ? min(all[k], a[k]) : max(all[k], a[k]); } } stroke.at = p; if (any) stroke.show = stroke.show ? stroke.show.map((v, k) => k < 2 ? min(v, all[k]) : max(v, all[k])) : all; }
+const houseAt = p => { const K = city.scale; return city.near(p.x * K, p.z * K).find(q => q.rings && polyIn(q, p.x * K, p.z * K)); };
 function cutHouse(p) {
-  const K = city.scale, b = city.near(p.x * K, p.z * K).find(q => q.rings && polyIn(q, p.x * K, p.z * K)); if (!b) return note('Kliknij w budynek. Zabytków i mostów z własnym modelem nie da się jeszcze usunąć w edytorze.');
+  const K = city.scale, b = houseAt(p); if (!b) return note('Kliknij w budynek. Zabytków i mostów z własnym modelem nie da się jeszcze usunąć w edytorze.');
   /* half a metre more takes the window sills and cornices too */
   const e = new Edit(), near = (x, z) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (polyIn(b, (x + i * CELL) * K, (z + j * CELL) * K)) return true; return false; }; e.paint([b.x0 / K - 1, b.z0 / K - 1, b.x1 / K + 1, b.z1 / K + 1], (old, x, z) => near(x, z) ? old | WALLS : old); e.done();
 }
@@ -113,11 +115,16 @@ addEventListener('keydown', e => {
 });
 
 /* ---- marks in the scene ---- */
-let hover = null; const line = new THREE.LineBasicMaterial({ color: 0xffc36b, depthTest: false, transparent: true, fog: false }), ring = new THREE.LineLoop(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(64 * 3), 3)), line), frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), line);
-for (const o of [ring, frame]) { o.renderOrder = 9; o.frustumCulled = false; o.visible = false; scene.add(o); }
+const CUT = '#ff1f8f', MEND = '#19d3ff', ABOVE = 120; // metres the highlight reaches above the pointer
+let hover = null; const glow = createHighlight(scene), frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: 0xffc36b, depthTest: false, transparent: true, fog: false })); frame.renderOrder = 9; frame.frustumCulled = false; frame.visible = false; scene.add(frame); canvas.onpointerleave = () => { hover = null; };
+function aimed() {
+  if (tool == 'move' || !hover || looking) return false; const K = city.scale, hit = stroke ? null : view.trace(wayOf(hover)), p = stroke ? onPlane(hover, stroke.y) : hit && metres(hit); if (!p) return false;
+  if (tool == 'house') { const b = houseAt(p); if (!b) return false; glow.building(b, b.y0 - K, b.y1 + ABOVE * K, CUT, cam, K); return true; }
+  const r = $('size').value / 2 * K, loop = [], flat = stroke || p.y - city.H(p.x * K, p.z * K) > K; let low = p.y; for (let i = 0; i < 64; i++) { const x = p.x * K + cos(i * PI / 32) * r, z = p.z * K + sin(i * PI / 32) * r, y = city.H(x, z); low = min(low, y); loop.push(x, (flat ? p.y : y) + .15, z); }
+  glow.disc(p.x * K, p.z * K, r, low - 2 * K, p.y + ABOVE * K, loop, tool == 'mend' ? MEND : CUT, cam); return true;
+}
 function marks() {
-  const K = city.scale; if (stroke?.show) { city.showCuts(stroke.show); stroke.show = null; }
-  const paints = tool == 'cut' || tool == 'mend', p = paints && hover && !looking && (stroke ? onPlane(hover, stroke.y) : (q => q && metres(q))(view.trace(wayOf(hover)))); ring.visible = !!p; if (p) { const a = ring.geometry.attributes.position, r = $('size').value / 2; for (let i = 0; i < 64; i++) { const x = (p.x + cos(i * PI / 32) * r) * K, z = (p.z + sin(i * PI / 32) * r) * K; a.setXYZ(i, x, (stroke ? p.y : max(city.H(x, z), p.y - 2)) + .15, z); } a.needsUpdate = true; }
+  const K = city.scale; if (stroke?.show) { city.showCuts(stroke.show); stroke.show = null; } if (!aimed()) glow.hide();
   const m = models.get(picked), l = m && city.lm.L[siteOf(picked)]; frame.visible = !!l?.ready; if (frame.visible) { const mid = m.N.map((n, i) => (m.lo[i] + n / 2) * m.S), a = m.rot * PI / 180; frame.position.set((m.x + mid[0] * cos(a) - mid[2] * sin(a)) * K, (l.gy + mid[1]) * K, (m.z + mid[0] * sin(a) + mid[2] * cos(a)) * K); frame.rotation.y = -a; frame.scale.set(...m.N.map(n => (n - 1) * m.S * K)); }
 }
 const draw = () => { marks(); view.draw(); };
