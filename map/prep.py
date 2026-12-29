@@ -30,6 +30,7 @@ class H(osmium.SimpleHandler):
     def way(s,w):
         t=w.tags;h=t.get('highway');rl=t.get('railway')
         if (h in W and t.get('area')!='yes') or rl in('rail','tram','light_rail'):
+            if w.id in terrain.ways and terrain.ways[w.id].tu: return
             if t.get('tunnel') in('yes','building_passage') and not(rl and not h and terrain.ways.get(w.id) and not terrain.ways[w.id].tu): return
             try: g=conv(wkblib.loads(wf.create_linestring(w),hex=True))
             except Exception: return

@@ -15,7 +15,7 @@ def build(use,mesh,surface,behind,put_section,put_wall):
         if w.br or not(w.c<4 or w.c>=8): continue
         for i in range(len(w.xy)-1): seg.append(LineString([w.xy[i],w.xy[i+1]]));own.append((w,i))
     tr=STRtree(seg)
-    def corridor(x,z,y,skip=None,pad=-.05,opened=False):
+    def corridor(x,z,y,skip=None,pad=-.05,opened=False,level=3):
         """floor height of another way passing through here, or None"""
         p=Point(x,z);b=None
         for k in tr.query(p.buffer(14),predicate='intersects'):
@@ -24,7 +24,7 @@ def build(use,mesh,surface,behind,put_section,put_wall):
             l=seg[k];d=l.distance(p)
             if d>=w.w/2+KERB+pad: continue
             t=l.project(p)/(l.length or 1);q=w.z[i]+(w.z[i+1]-w.z[i])*t
-            if abs(q-y)<3 and(b is None or q>b): b=q
+            if abs(q-y)<level and(b is None or q>b): b=q
         return b
     out={}   # direction in which a tube leaves its end node
     for w in T:
@@ -68,7 +68,7 @@ def build(use,mesh,surface,behind,put_section,put_wall):
             o_=off(i,i+1);ta,tb=tops(i,o_),tops(i+1,o_);put_section(w,S[i],P[i],P[i+1],N[i],N[i+1],a,walls,o_,ta,tb);ns+=1
             for k in(0,-1):
                 if abs(o_[k])>=W-.01: continue
-                p,q=[(P[m][0]+N[m][0]*o_[k],P[m][1]+N[m][1]*o_[k]) for m in(i,i+1)];L=math.dist(p,q) or 1;put_wall((p[0]+q[0])/2,(p[1]+q[1])/2,(q[0]-p[0])/L,(q[1]-p[1])/L,L/2+.1,min(P[i][2],P[i+1][2])-1,round((max(ta[k],tb[k])+.6)*2)/2);nw+=1
+                p,q=[(P[m][0]+N[m][0]*o_[k],P[m][1]+N[m][1]*o_[k]) for m in(i,i+1)];L=math.dist(p,q) or 1;y_=(P[i][2]+P[i+1][2])/2;shut=all(corridor(p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t,y_,w,.35) is None for t in(0,.25,.5,.75,1));put_wall((p[0]+q[0])/2,(p[1]+q[1])/2,(q[0]-p[0])/L,(q[1]-p[1])/L,L/2+.1,y_-1.5 if shut else y_+CLEAR,round(max(ta[k],tb[k])+(.6 if shut and all(corridor(*x,max(ta[k],tb[k]),None,.5,False,1.5) is None for x in(p,q)) else .1),1));nw+=1
         for portal,i,j in((pa,0,1),(pb,-1,-2)):
             if not portal: continue
             x,z,y=P[i];d=math.dist(P[i][:2],P[j][:2]) or 1;ux,uz=(x-P[j][0])/d,(z-P[j][1])/d;nx,nz=-uz,ux;cols=[];st=.8
@@ -79,7 +79,7 @@ def build(use,mesh,surface,behind,put_section,put_wall):
                 c=y if abs(o)<a else max((q for q in(corridor(px+ux*.4+nx*e,pz+uz*.4+nz*e,y,w) for e in(-.3,.3)) if q is not None),default=None);fr=float(min(mesh([px+ux*1,px+ux*4],[pz+uz*1,pz+uz*4])))
                 lo=c+CLEAR if c is not None else fr-1
                 if top-(lo if c is not None else fr)<(.05 if c is not None else .5): lo=None
-                cols.append((o,None if lo is None else round(lo*2)/2 if c is None else round(lo,2),round((top+.8)*2)/2))
+                cols.append((o,None if lo is None else round(lo*2)/2 if c is None else round(lo,2),round((top+.8)*2)/2 if corridor(px,pz,top,None,.5,False,1.5) is None else round(top-.05,1)))   # no parapet across a road or a track above
             mid=len(cols)//2
             for part in(range(mid,len(cols)),range(mid,-1,-1)):   # a wall stays in one piece with its portal
                 gone=False

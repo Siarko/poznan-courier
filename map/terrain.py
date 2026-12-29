@@ -59,9 +59,15 @@ class H(osmium.SimpleHandler):
         t=r.tags
         if t.get('type')=='route' and t.get('route') in('tram','bus','train','light_rail'): rel.append((t['route'],t.get('ref',''),t.get('name',''),t.get('network',''),[m.ref for m in r.members if m.type=='w' and m.role in('','forward','backward')]))
 H().apply_file('poznan.osm.pbf',locations=True,idx='flex_mem')
-under={n for w in ways.values() if w.tu for n in(w.n[0],w.n[-1])}
+# pieces up to 10 m long between tunnels, and tunnels without a layer that continue others, belong to the same tunnel
+mouth=lambda:{n for w in ways.values() if w.tu for n in(w.n[0],w.n[-1])}
+under=mouth();short=[w for w in ways.values() if w.c<4 and not w.br and not w.tu and not w.cov and LineString(w.xy).length<10]
+near=under|{w.n[-1-e] for w in short for e in(0,-1) if w.n[e] in under}
 for w in ways.values():
-    if w.cov and w.c<4 and w.n[0] in under and w.n[-1] in under: w.cov=False;w.tu=True;w.ly=-1
+    if w.cov and w.c<4 and w.n[0] in near and w.n[-1] in near: w.cov=False;w.tu=True;w.ly=-1
+under=mouth()
+for w in short:
+    if w.n[0] in under and w.n[-1] in under: w.tu=True;w.ly=-1;log('joins two tunnels',w.id)
 log('roads',len(ways),'barriers',len(bar),'watercourses',len(wwy),'embankments',len(emb),'routes',len(rel),{k:len(v) for k,v in nodes.items()})
 
 g26=np.linspace(-R,R,26);gx=np.linspace(-R,R,GN)
