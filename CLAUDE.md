@@ -30,7 +30,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 ## Układ współrzędnych
 - Metry od Starego Rynku (52.4083, 16.9340): x na wschód, z na południe. Wysokość względem 52 m n.p.m., woda Warty ma 0.
 - Świat gry = metry × K (SK, domyślnie 1,3).
-- Kwadraty 500 m, promień danych 9000 m, 81 plików `poznan/rI_J.json` po 4×4 kwadraty, `traffic.json` z siecią ulic i `flow.json` z natężeniem ruchu na nich (dziesiątki aut na dobę, dwie liczby na odcinek: zgodnie z jego kierunkiem i przeciwnie).
+- Kwadraty 500 m, promień danych 9000 m, 81 plików `poznan/rI_J.json` po 4×4 kwadraty, `traffic.json` z siecią ulic, `signals.json` z liniami zatrzymania, sygnalizatorami i przejazdami przez tory oraz `flow.json` z natężeniem ruchu na nich (dziesiątki aut na dobę, dwie liczby na odcinek: zgodnie z jego kierunkiem i przeciwnie).
 
 ## Pliki gry
 | Plik | Rola |
@@ -41,7 +41,9 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `terrain-mesh.js` | siatka terenu: rzadka na płaskim, gęsta przy nierównościach i lejach; cztery poziomy (`TOLERANCE`), progi odległości w `TERRAIN_LOD` w `city.js` |
 | `lod.js` | poziomy szczegółów: `IndexLevel` wybiera części jednej siatki (budynki, zabytki), `Pool` rysuje jednym wywołaniem ten sam model z całego miasta (drzewa, detale, auta), `buildKit` łączy kilka modeli w jeden. Progi w `FADE` w `city.js` (jednostki świata gry) |
 | `traffic.js` | ruch uliczny, tramwaje, pociągi |
-| `flow.js` | ile aut ma być na której ulicy o danej godzinie (`HOURS`), wybór skrętów, światła, pierwszeństwo, omijanie ślepych ulic |
+| `flow.js` | ile aut ma być na której ulicy o danej godzinie (`HOURS`), wybór skrętów, omijanie ślepych ulic |
+| `junctions.js` | skrzyżowania: które węzły sieci tworzą jedno, tory przejazdu i ich kolizje, fazy świateł, pierwszeństwo, pasy ruchu |
+| `signals.js` | lampy sygnalizatorów: jedno wywołanie rysowania, kolor liczy karta graficzna |
 | `fleet.js` | rodzaje pojazdów w ruchu: tabela `FLEET` (udziały według klasy ulicy, wymiary, odporność) i ich modele |
 | `combat.js` | wrogowie, pociski, tryby |
 | `rack.js` | szuflady z rakietami po bokach auta i model rakiety gracza |
@@ -58,7 +60,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `storage.js` | zapisy gry, osobne dla podglądu release |
 
 ### Klucze w danych kwadratu
-`b` budynki, `r` drogi, `l` zieleń i place, `w` woda, `t` drzewa, `k` pasy na przęsłach (10. pole = leży na płycie), `m` płyty mostów, `q` filary, `h` teren, `f` płoty, `p` ławki, kosze i słupy, `z` detale `[rodzaj, x, z, kąt]`, `d` wysokości rzeczy stojących na mostach, `o` latarnie, `s` sygnalizacja, `u` przystanki, `c` auta, `x` przejścia, `e` linie energetyczne, `n` nazwy.
+`b` budynki, `r` drogi, `l` zieleń i place, `w` woda, `t` drzewa, `k` pasy na przęsłach (10. pole = leży na płycie), `m` płyty mostów, `q` filary, `h` teren, `f` płoty, `p` ławki, kosze i słupy, `z` detale `[rodzaj, x, z, kąt]`, `d` wysokości rzeczy stojących na mostach, `o` latarnie, `s` sygnalizacja (gra bierze sygnalizatory z `signals.json`, stąd tylko odległość linii zatrzymania), `u` przystanki, `c` auta, `x` przejścia, `e` linie energetyczne, `n` nazwy.
 
 Te trzy dopisuje `map/junctions.mjs`:
 - `y`: linie na jezdni `[rodzaj, x, z, …]`; 0 środek drogi, 1 między pasami, 2 podwójna ciągła. Urywają się na skrzyżowaniach i przy zebrach.
@@ -81,6 +83,12 @@ three.js przelicza ustawienia materiału przy każdej zmianie rodzaju obiektu lu
 - Auto nie jedzie wprost po linii ulicy (ma ona załamania i uskoki): przednia oś goni punkt przed sobą, tylna jest ciągnięta (`steer`). Bliżej niż `look` metrów przed zakrętem auto już skręca, a przy dużym skręcie (`bend`) zwalnia.
 - `SHOWN` to liczba aut w grze na jedno prawdziwe. Limit aut (`NC`) jest osiągany tylko w szczycie w centrum.
 
+### Skrzyżowania i światła
+- Skrzyżowanie to grupa bliskich węzłów (`LINK_LIT`, `LINK`, `SPAN` w `junctions.js`), np. obie jezdnie razem. Wjeżdża się w nie z linii zatrzymania dopiero wtedy, gdy jest zielone, tor nie przecina się z torem kogoś, kto już jedzie, a za skrzyżowaniem jest miejsce (`mayEnter` w `traffic.js`). Dotyczy to też autobusów i tramwajów.
+- Bez świateł kolejno: rondo, klasa ulicy, dużo większy ruch, prawa ręka; skręcający w lewo ustępuje jadącym z naprzeciwka. Kto utknął przed linią, traci kolejkę (`revoke`).
+- Każde skrzyżowanie ma ten sam cykl 60 s i własne przesunięcie. Fazy (1 do 3) wynikają z tego, które wloty na wprost się nie przecinają, a długość zielonego z natężenia ruchu. Regułę `light` powtarza shader w `signals.js`: zmieniaj obie naraz.
+- `signals.json` pasuje tylko do `traffic.json`, z którego powstał; po każdej zmianie mapy uruchom `map/signals.mjs`.
+
 ### Nowy pojazd
 Wpis w `FLEET` i funkcja modelu w `buildVehicle`. Nie przybywa od tego wywołań rysowania, ale każde auto przelicza wierzchołki całego swojego zestawu, więc z daleka podobne rodzaje pożyczają model (`far`). Udziały może podmienić drugi argument `pickKind`.
 
@@ -95,7 +103,8 @@ Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, 
 5. `node flow.mjs out --streets` (ok. 45 s) tworzy `out/flow.json` i porównuje go z pomiarami. `flow.json` musi pochodzić z tego samego przebiegu co `traffic.json`.
 6. W `tests/`: `node clean.mjs ../map/out` usuwa drobiazgi stojące w modelach.
 7. W `map/`: `node junctions.mjs out` porządkuje skrzyżowania i mosty: linie, barierki, płoty, sygnalizację i słupy na jezdni, wjazdy. Uruchamiaj raz, na świeżych danych.
-8. Skopiuj `map/out` do `game/poznan`.
+8. W `map/`: `node signals.mjs out` (ok. 10 s) tworzy `out/signals.json`.
+9. Skopiuj `map/out` do `game/poznan`.
 
 Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań drzewa mogą stanąć w modelu. Sprawdza to `pr.mjs`, a wyjątki są w `NOTREE`.
 
@@ -109,11 +118,12 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `slow`: wolny lot, hamowanie i lądowanie na S; linie `untouched` (lot bez S) mają być identyczne przed zmianą i po niej
 - `wire`: zrzuty podglądu siatki i zgodność krawędzi z trójkątami (`W=park` = jeden widok)
 - `traf`: ruch przy Kaponierze o trzech porach dnia, zrzuty `output/traf_*.jpg`
+- `lights-view`: zrzuty po podanym czasie ruchu (`F=widoki.json` jak w `spot`, `S=60,80` sekundy, `T=2` = noc)
 - `free`: wolna kamera: sterowanie, zatrzymana gra, doczytywanie wokół kamery, link do miejsca i powrót, zrzuty `output/free_*.jpg` (`PART=play|link` = jedna część)
 - `prof`: profiler znajduje podłożone przycięcia i sprząta po sobie (`FLY=20` = dodatkowo 20 s lotu)
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
 - `spot`: zrzuty dowolnych miejsc z pliku `F=widoki.json`, `{nazwa: [x, y, z, cel x, y, z]}`
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
-- bez przeglądarki: `node jn.mjs ../game/poznan` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
+- bez przeglądarki: `node jn.mjs ../game/poznan` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node lights.mjs [minuty] [miejsce]` skrzyżowania: pojazdy wjeżdżające w siebie, przejazdy na czerwonym, przepustowość, czekanie i czas procesora (`WHERE=5` = najgorsze miejsca, `PAIRS=1` = opis par), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 
 Po większej zmianie: `fin`, `reg` i zrzuty miejsc, których dotyczyła.
