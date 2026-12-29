@@ -105,7 +105,7 @@ export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
   const drop = o => { o.own.claims.splice(o.own.claims.indexOf(o), 1); o.J.active.splice(o.J.active.indexOf(o), 1); };
   /* takes the right of way back from a vehicle that got stuck before its stop line */
   function revoke(o) { drop(o); const c = o.own; if (c.r) c.next = min(c.next, o.n); else { c.passed = min(c.passed, o.end - .02); c.g = null; seekGate(c); } }
-  const stuck = o => o.own.idle > 2.5 && time - o.t > 2.5 && front(o) < o.line + .5, STUCK = [];
+  const stuck = o => o.own.idle > 2.5 && time - o.t > 2.5 && front(o) < o.line + (o.own.r ? 3 : .5), STUCK = [];
   function release(own, all) { for (let i = own.claims.length - 1; i >= 0; i--) { const o = own.claims[i]; if (all || rear(o) > o.m.out + (own.r ? 0 : 8)) drop(o); } }
   /* may this vehicle enter the junction, with its front `d` metres before the stop line */
   function mayEnter(own, g, group, d, len) {
@@ -113,7 +113,7 @@ export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
     const at = front({ own, end }); let need = len + 7; STUCK.length = 0;
     for (const o of J.active) {
       if (o.own == own) continue; if (!own.r && !o.own.r) { if (o.m.exit == m.exit && o.m.exitDir == m.exitDir && rear(o) < m.out && laneOf(m.exit, m.exitDir, o.own.ln) == laneOf(m.exit, m.exitDir, own.ln)) need += half(o.own) * 2 + 2.5; }
-      let z = net.zone(m, o.m); if (z && m.a && m.a == o.m.a && m.lane == o.m.lane) z = z.again; if (!z || own.r && o.own.r && z.along) continue; const rest = z[3] + .5 - rear(o); if (rest < 0 || o.own.v < .3 && (rest < 1 || own.wait > 15 && o.own.idle > 8) || o.own.v > 3 && rest / min(o.own.v, 4.5) + .8 < reach(z[0] - at, v)) continue; if (d < 2 && stuck(o)) { STUCK.push(o); continue; } return false;
+      let z = net.zone(m, o.m); if (z && m.a && m.a == o.m.a && m.lane == o.m.lane) z = z.again; if (!z || own.r && o.own.r && z.along && min(z[0], z[2]) < 1) continue; const rest = z[3] + .5 - rear(o); if (rest < 0 || o.own.v < .3 && (rest < 1 || own.wait > 15 && o.own.idle > 8) || o.own.v > 3 && rest / min(o.own.v, 4.5) + .8 < reach(z[0] - at, v)) continue; if (d < 2 && stuck(o)) { STUCK.push(o); continue; } return false;
     }
     if (own.r) { STUCK.forEach(revoke); return true; } let t = tail(own, m.exit, m.exitDir), past = m.exit.L; if (t == Infinity && past < need) { const p = own.path, i = p.findIndex(o => o[0] == m.exit), n = p[i + 1]; if (i >= 0 && n) t = past + tail(own, ...n); } if (t < need && t + TAIL.c.v * 1.5 < need) return false;
     if (own.wait < 20) for (const a of J.approaches) {
@@ -160,16 +160,37 @@ export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
     const m = MOD[c.m], h = m.L * .32; steer(c, h, dt); const A = c.ax; pose(c, A[0], A[1], A[2], A[3], A[4], A[5]); drawCar(m, c, px, py, pz); if (abs(c.x - px) < 34 && abs(c.z - pz) < 34) box(c, m, c, 0);
   }
   /* the speed at which a bus or a tram may go on, given the junctions on its route; `clear` = free way ahead of its front */
+  const CHAIN = 3;
   function crossings(c, clear, dt) {
-    const q = c.r, X = q.cross; while (c.next * 4 < X.length && X[c.next * 4 + 3] / 10 < c.s) c.next++; const n = c.next * 4; if (n >= X.length) return Infinity;
-    const end = X[n + 2] / 10, d = end - c.s; if (d > c.v * c.v / 5 + 6) return Infinity; const J = net.list[X[n]], m = (q.moves ||= [])[c.next] ||= net.passage(s => { at(q, s, 1, 0, seek()); return [PT.x, PT.y, PT.z]; }, end, X[n + 3] / 10), g = { J, m, end, line: end }; if (J.lit) net.groups(J);
-    if (d < -1 || clear > d && (c.ask -= dt) <= 0 && ((c.ask = .12), mayEnter(c, g, X[n + 1], d, c.len))) { claim(c, g); c.next++; return Infinity; } return d < .3 ? 0 : Math.sqrt(4 * d);
+    const q = c.r, X = q.cross; while (c.next * 4 < X.length && X[c.next * 4 + 3] / 10 < c.s) c.next++; if (c.next * 4 >= X.length) return Infinity;
+    const d = X[c.next * 4 + 2] / 10 - c.s; if (d > c.v * c.v / 5 + 6) return Infinity;
+    if (d < -3) { claim(c, crossingAt(q, c.next)); c.next++; return Infinity; }
+    if (clear > d && (c.ask -= dt) <= 0) { c.ask = .12; if (enterAll(c)) return Infinity; } return d < .3 ? 0 : Math.sqrt(4 * d);
+  }
+  function crossingAt(q, i) {
+    const X = q.cross, J = net.list[X[i * 4]], end = X[i * 4 + 2] / 10; if (J.lit) net.groups(J);
+    return { J, m: (q.moves ||= [])[i] ||= net.passage(s => { at(q, s, 1, 0, seek()); return [PT.x, PT.y, PT.z]; }, end, X[i * 4 + 3] / 10), end, line: end };
+  }
+  /* takes the next junction together with those that follow so closely that the vehicle would block one while waiting for another */
+  function enterAll(c) {
+    const X = c.r.cross, from = c.next, waited = c.wait, had = c.claims.length;
+    for (let i = from; i * 4 < X.length && i < from + CHAIN; i++) {
+      if (i > from && (c.idle > 70 || X[i * 4 + 2] - X[i * 4 - 1] > c.len * 10)) break; const g = crossingAt(c.r, i);
+      if (!mayEnter(c, g, X[i * 4 + 1], g.end - c.s, c.len)) { while (c.claims.length > had) drop(c.claims[c.claims.length - 1]); c.next = from; c.wait = waited; return false; }
+      claim(c, g); c.next++;
+    } return true;
+  }
+  /* a jammed bus or tram goes on elsewhere on its route, out of sight */
+  function leave(c, px, pz) {
+    release(c, true); c.idle = c.v = c.next = 0;
+    for (let i = 0; i < 20; i++) { c.s = random() * c.r.L; at(c.r, c.s, 1, 0, seek()); if (hypot(PT.x - px, PT.z - pz) > 1150) return; }
   }
   function driveTransit(c, dt, px, py, pz) {
     const q = c.r, tr = c.ty.length, m0 = MOD[c.ty[0]]; c.len ||= c.ty.reduce((n, k) => n + MOD[k].L + .35, 0); if (c.dead && time - c.dead > 25) { if (!c.near) { c.dead = 0; c.gone = null; c.hp = []; c.hold = 0; c.s = random() * q.L; c.next = 0; } }
     if ((c.hold -= dt) > 0) c.v = max(0, c.v - 4 * dt); else { c.idle = c.v < .2 ? (c.idle || 0) + dt : 0; let go = c.vm, clear = 99; if (c.claims.length) c.stop = max(c.stop, 40); if ((c.stop -= c.v * dt) < 40 && c.k != 'p') go = max(1.5, c.stop * .3); if (c.stop < 1) { c.hold = c.k == 'p' ? 12 : rr(5, 9); c.stop = c.k == 'p' ? rr(2500, 5000) : rr(330, 620); }
-      if (c.near) { const f = c.O[0], fx = Math.sin(f.a), fz = Math.cos(f.a), look = c.k == 'p' ? 70 : 26, stop = h => { go = min(go, max(0, (h - m0.L / 2 - 5) * .7)); }; stop(ahead(f, fx, fz, look, player.x, player.y, player.z, 2.2)); if ((frame + c.id) % 12 == 0 || !c.beside) { near(c.beside ||= [], c.k == 'p' ? trains : transit, f, look + 14); near(c.cars ||= [], c.k == 'p' ? [] : cars, f, look + 14); } for (const e of c.beside) { const o = e.of; if (o == c) continue; const ex = e.x - f.x, ez = e.z - f.z; if (abs(ex) > look || abs(ez) > look) continue; if (ex * ex + ez * ez < 9) { const h = ex * fx + ez * fz; if (Math.cos(e.a - f.a) > .3 && abs(h) > .5 ? h > 0 : o.id < c.id) go = 0; } if (Math.cos(e.a - f.a) > .3) stop(ahead(f, fx, fz, look, e.x, e.y, e.z, 2)); } for (const o of c.cars) if (abs(o.x - f.x) < look && abs(o.z - f.z) < look && (c.k == 't' || Math.cos(o.a - f.a) > .5)) { const h = ahead(f, fx, fz, look, o.x, o.y, o.z, c.k == 't' && c.idle > 8 && c.claims.length && Math.cos(o.a - f.a) < .7 ? 1.2 : 1.9) - MOD[o.m].extra; stop(h); clear = min(clear, h - 2.3 - m0.L / 2); } if (c.k != 'p') go = min(go, crossings(c, clear, dt)); if (q.tracks) { let i = 0; while (i < q.tracks.length && q.tracks[i + 1] / 10 < c.s) i += 4; const d = railGap(q.tracks.slice(i, i + 8), c.s, clear, c.v, c.len); if (d < Infinity) go = min(go, d < .3 ? 0 : Math.sqrt(4 * d)); } }
+      if (c.near) { const f = c.O[0], fx = Math.sin(f.a), fz = Math.cos(f.a), look = c.k == 'p' ? 70 : 26, stop = h => { go = min(go, max(0, (h - m0.L / 2 - 5) * .7)); }; stop(ahead(f, fx, fz, look, player.x, player.y, player.z, 2.2)); if ((frame + c.id) % 12 == 0 || !c.beside) { near(c.beside ||= [], c.k == 'p' ? trains : transit, f, look + 14); near(c.cars ||= [], c.k == 'p' ? [] : cars, f, look + 14); } for (const e of c.beside) { const o = e.of; if (o == c) continue; const ex = e.x - f.x, ez = e.z - f.z; if (abs(ex) > look || abs(ez) > look) continue; if (ex * ex + ez * ez < 9) { const cos = Math.cos(e.a - f.a), h = ex * fx + ez * fz, lead = h + ex * Math.sin(e.a) + ez * Math.cos(e.a); if (cos < -.5) continue; if (e != o.O?.[0] ? h > 0 : cos > .3 && abs(lead) > 1 ? lead > 0 : o.id < c.id) go = 0; else continue; } if (Math.cos(e.a - f.a) > .3) stop(ahead(f, fx, fz, look, e.x, e.y, e.z, 2)); } for (const o of c.cars) if (abs(o.x - f.x) < look && abs(o.z - f.z) < look && (c.k == 't' || Math.cos(o.a - f.a) > .5)) { const h = ahead(f, fx, fz, look, o.x, o.y, o.z, c.k == 't' && c.idle > 8 && c.claims.length && Math.cos(o.a - f.a) < .7 ? 1.2 : 1.9) - MOD[o.m].extra; stop(h); clear = min(clear, h - 2.3 - m0.L / 2); } if (c.k != 'p') go = min(go, crossings(c, clear, dt)); if (q.tracks) { let i = 0; while (i < q.tracks.length && q.tracks[i + 1] / 10 < c.s) i += 4; const d = railGap(q.tracks.slice(i, i + 8), c.s, clear, c.v, c.len); if (d < Infinity) go = min(go, d < .3 ? 0 : Math.sqrt(4 * d)); } }
       c.v += clamp(go - c.v, -5 * dt, (c.k == 'p' ? .8 : 1.5) * dt); }
+    if (c.idle > 80 && c.near && c.O && c.k != 'p' && hypot(c.O[0].x - px, c.O[0].z - pz) > 130) leave(c, px, pz);
     c.s += c.v * dt; if (c.claims.length) release(c, c.dead); if (c.s > q.L) { c.s = 0; c.v = 0; c.next = 0; release(c, true); } at(q, c.s, 1, 0, c); { const was = c.near; c.near = hypot(PT.x - px, PT.z - pz) < 1100; if (c.near && !was) for (const o of close) if (o.near && o.O && o != c && (o.k == 'p') == (c.k == 'p') && abs(o.O[0].y - PT.y) < 4 && hypot(o.O[0].x - PT.x, o.O[0].z - PT.z) < 75) { c.near = false; if (!close.includes(c)) c.s += 80; break; } if (c.near && !was) close.push(c); } if (!c.near) { c.O = c.M = null; if (c.claims.length) release(c, true); return; }
     c.O ||= c.ty.map(() => ({})); c.M ||= c.ty.map(() => new THREE.Matrix4()); let s = c.s; for (let i = 0; i < tr; i++) { const m = MOD[c.ty[i]], h = m.L * .34; c.us ||= []; const u = c.us[i] ||= {}; at(q, s - m.L / 2 + h, 1, 0, u); F.x = PT.x; F.y = PT.y; F.z = PT.z; at(q, s - m.L / 2 - h, 1, 0, u); const y = c.k == 'p' ? .28 : .05; c.M[i].copy(pose(c.O[i], F.x, F.y + y, F.z, PT.x, PT.y + y, PT.z)); s -= m.L + (c.k == 'p' ? .7 : .35); if (s < 0 || c.gone?.[i]) { c.O[i].x = c.O[i].x + (c.gone?.[i] ? 0 : 0); if (c.gone?.[i]) continue; } draw(m, c.O[i], px, py, pz); if (abs(c.O[i].x - px) < 44 && abs(c.O[i].z - pz) < 44) box(c.O[i], m, c, i); }
   }

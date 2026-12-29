@@ -29,14 +29,14 @@ for (const J of net.list) {
   J.approaches.forEach((a, i) => {
     let clash = -2; for (const m of all[i]) all.forEach((l, j) => { if (j != i) for (const o of l) { const z = net.zone(m, o); if (z) clash = max(clash, -z[0]); } });
     let s = clash + 1.5; if (J.lit) { const z = farthest(zebras, a, 30, 1), p = farthest(posts, a, 27, 2.5); if (z && z < s + 12) s = max(s, z + 3); if (p && p < s + 12) s = max(s, p); }
-    a.stop = min(max(s, 1), max(1, a.q.L - 5), 29); stop[a.k] = round(a.stop * 10);
+    a.stop = min(max(s, 1), max(1, a.room - 5), 29); stop[a.k] = round(a.stop * 10);
   });
 }
 /* a car waiting at a stop line must not stand in the way of a tram or of a turning bus */
 const at = new Grid(); for (const J of moves.keys()) { J.r = max(...J.nodes.map(n => hypot(n.x - J.x, n.z - J.z))) + 26; at.add(J.x, J.z, J); }
 for (const r of lines) if (r.k != 'p') for (let s = 0; s < r.L; s += 1.5) {
   const [x, y, z, dx, dz] = on(r, 1, s, 0); for (const J of at.near(x, z, 90)) if (hypot(x - J.x, z - J.z) < J.r) for (const a of J.approaches) if (abs(a.x * dx + a.z * dz) < .92) for (const m of moves.get(J)[J.approaches.indexOf(a)]) {
-    const B = m.box; if (x < B[0] - 2.4 || x > B[2] + 2.4 || z < B[1] - 2.4 || z > B[3] + 2.4) continue; for (let i = max(0, Math.ceil(-24 - m.from)); m.from + i < -a.stop + 2.5; i++) if ((m.p[i * 3] - x) ** 2 + (m.p[i * 3 + 2] - z) ** 2 < 5.8 && abs(m.p[i * 3 + 1] - y) < 3.5) { a.stop = min(max(a.stop, 2.5 - m.from - i), max(1, a.q.L - 5)); stop[a.k] = round(a.stop * 10); break; }
+    const B = m.box; if (x < B[0] - 2.4 || x > B[2] + 2.4 || z < B[1] - 2.4 || z > B[3] + 2.4) continue; for (let i = max(0, Math.ceil(-24 - m.from)); m.from + i < -a.stop + 2.5; i++) if ((m.p[i * 3] - x) ** 2 + (m.p[i * 3 + 2] - z) ** 2 < 5.8 && abs(m.p[i * 3 + 1] - y) < 3.5) { a.stop = min(max(a.stop, 2.5 - m.from - i), max(1, a.room - 5)); stop[a.k] = round(a.stop * 10); break; }
   }
 }
 /* signal posts: right of the carriageway at the stop line, and left of it on wide one-way streets */
