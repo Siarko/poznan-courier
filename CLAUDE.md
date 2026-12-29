@@ -134,7 +134,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 ## Testy
 `cd tests && npm install`, potem `bash t.sh NAZWA`:
 - `fin`: trzy zlecenia do garażu; `reg`: trasy, pościg, wyspa; `ga`: garaże
-- `gar`: garaże podziemne (`PART=view|drive|over|job` = zrzuty `output/gar_*.jpg`, przejazd przez hale, upadki na dach i lot pod sufitem, zlecenie do garażu i z garażu; `T=2` = noc, `W=gate,aisle` = wybrane widoki)
+- `gar`: garaże podziemne (`PART=view|flat|drive|over|job` = zrzuty `output/gar_*.jpg`, migoczące ściany w jednej płaszczyźnie, przejazd przez hale, upadki na dach i lot pod sufitem, zlecenie do garażu i z garażu; `T=2` = noc, `W=gate,aisle` = wybrane widoki)
 - `m2`: zrzuty z `views.mjs` do `output/n_*.jpg` (`T=2` = noc); `z3`: jazda, lądowanie i walenie z `cases.mjs`; `dbg`: przejazd po mostach
 - `pf`: trójkąty i wywołania rysowania; `brk`: rozbijanie detali
 - `foe`: czas zniszczenia ścigających działkiem, szkody od muru, wyjazd spod ściany przy 0–3 ścigających (`PART=gun|wall|pin`)

@@ -40,10 +40,18 @@ function plan() {
     },
     extinguisher(u, v, y, du = 0, dv = 0) { deco(u - .09, u + .09, v - .09, v + .09, y + .7, y + 1.15, RED); deco(u - .04, u + .04, v - .04, v + .04, y + 1.15, y + 1.25, DARK); deco(u - .15 + du, u + .15 + du, v - .15 + dv, v + .15 + dv, y + 1.6, y + 1.9, RED); },
     /* round mirror with a red rim, looking along v (side = 1 or -1) or u */
-    mirror(u, v, y, along, side) { for (const [r, h, d, c] of [[.42, .24, .04, RED], [.24, .42, .04, RED], [.34, .34, .05, RED], [.3, .2, .08, '#cfe0e6'], [.2, .3, .08, '#cfe0e6']]) along == 'v' ? deco(u - r, u + r, v, v + side * d, y - h, y + h, c) : deco(u, u + side * d, v - r, v + r, y - h, y + h, c); },
+    mirror(u, v, y, along, side) { for (const [r, h, d, c] of [[.42, .24, .04, RED], [.24, .42, .04, RED], [.34, .34, .05, RED], [.3, .2, .08, '#cfe0e6'], [.2, .3, .08, '#cfe0e6']]) along == 'v' ? deco(u - r, u + r, v + side * (d > .05 ? .02 : 0), v + side * d, y - h, y + h, c) : deco(u, u + side * d, v - r, v + r, y - h, y + h, c); },
     tubes(a, b, step, v, top) { for (let u = a; u <= b; u += step) { p.lamps.push([u, v, top - .15]); deco(u - .8, u + .8, v - .1, v + .1, top - .1, top, WHITE); deco(u - .75, u + .75, v - .05, v + .05, top - .16, top - .1, TUBE); } },
     tubesAcross(u, a, b, step, top) { for (let v = a; v <= b; v += step) { p.lamps.push([u, v, top - .15]); deco(u - .1, u + .1, v - .8, v + .8, top - .1, top, WHITE); deco(u - .05, u + .05, v - .75, v + .75, top - .16, top - .1, TUBE); } },
-    grate(a, b, v, y) { paint(a, b, v - .16, v + .16, y, '#3b3f42'); for (let u = a + .2; u < b; u += .4) paint(u, u + .2, v - .1, v + .1, y + .004, '#17191b'); },
+    grate(a, b, v, y) { paint(a, b, v - .16, v + .16, y, '#3b3f42'); for (let u = a + .2; u < b; u += .4) paint(u, u + .2, v - .1, v + .1, y + .012, '#17191b'); },
+    grateAcross(u, a, b, y) { paint(u - .16, u + .16, a, b, y, '#3b3f42'); for (let v = a + .2; v < b; v += .4) paint(u - .1, u + .1, v, v + .2, y + .012, '#17191b'); },
+    /* two rows with an aisle between them, entered through a passage from the first aisle; e = side of the hall */
+    rows(e, near, y, top, first, far, taken) {
+      const at = v => e * (near + v), a = 29.8, b = 59.8; k2(a, 42.5, 0, first, 'near'); k2(49.5, b, 0, first + 6, 'near'); k2(a, b, 11, far, 'far');
+      function k2(u0, u1, v, n, row) { kit.bays(u0, u1, at(v + .1), at(v + 5), y, n, q => taken(q, row)); }
+      for (const v of [0, 5.2]) { for (const u of [34.88, 54.65]) kit.pillar(u, at(v), y, top); for (const u of [42.7, 49.3]) kit.pillar(u, at(v), y, top, true); } for (const u of [34.8, 39.8, 49.8, 54.8]) kit.pillar(u, at(10.9), y, top);
+      kit.grateAcross(46, min(at(-3), at(8)), max(at(-3), at(8)), y); kit.tubes(32, 58, 6.5, at(8), top); kit.tubes(37, 58, 13, at(2.6), top); kit.tubes(33, 58, 12, at(13.6), top); deco(29.8, 59.8, at(5.6), at(5.72), top - .35, top - .23, STEEL);
+    },
   };
   return kit;
 }
@@ -53,6 +61,8 @@ function plan() {
 function inflancka() {
   const k = plan(), { p, box, deco, paint } = k, A = 43.2, B = 48.8, LOW = -.8, HIGH = .7, top = 3, topN = 2.5, topS = 3.5, L = 64;
   k.zone(A, B, -16.5, -9.2, LOW, 0, top, .1); k.zone(A, B, 9.2, 16.8, 0, HIGH, topS, .3); k.zone(0, L, -9, 11.4, 0, 0, top, .5); k.zone(-8, 60, -28, -9.4, LOW, LOW, topN, .6); k.zone(-20, 60, 11.8, 27.8, HIGH, HIGH, topS, .3);
+  /* behind the first row of spaces along the aisle there is a second aisle and a second row */
+  const P = 29.6, DEEP = 11; k.zone(P, 60, -28 - DEEP, -28, LOW, LOW, topN, .6); k.zone(P, 60, 27.8, 27.8 + DEEP, HIGH, HIGH, topS, .3);
   const t = THICK, taken = m => q => (q * 37 + m) % 11 < 5;
 
   /* main hall */
@@ -62,7 +72,7 @@ function inflancka() {
   k.bays(3.7, 34.2, -3.8, -8.9, 0, 100, taken(0)); k.stairs(34.6, 40.6, -3.8, -9, 0, top, 'D'); k.stairs(51.6, 57.6, -3.8, -9, 0, top, 'E');
   k.bays(3.7, 42.6, 3.8, 9, 0, 74, taken(3)); k.bays(49.4, 56.8, 3.8, 9, 0, 90, q => q == 91); k.lockers(2, A - .4, 9.3, 11.4, 0, top, 50); k.lockers(B + .4, 57, 9.3, 11.4, 0, top, 75);
   k.grate(1, A - .5, 0, 0); k.grate(B + .5, 56, 0, 0); k.tubes(2.5, 62, 4.5, -1.3, top); k.tubes(4.8, 62, 9, 6.2, top); k.tubes(4.8, 32, 9, -6.2, top);
-  deco(1, 62, 1.5, 2.1, 2.62, 2.92, STEEL); for (let u = 3; u < 62; u += 3) deco(u, u + .06, 1.46, 2.14, 2.58, 2.96, '#8d959a'); deco(.5, 63, -2.5, -2.38, 2.8, 2.92, ORANGE); deco(.5, 63, -2.9, -2.78, 2.8, 2.92, STEEL); for (const u of [12, 29, 50]) { deco(u, u + .1, -2.5, 9.2, 2.92, 3, ORANGE); deco(u + .3, u + .6, 2.1, 9.2, 2.62, 2.86, STEEL); }
+  deco(1, 62, 1.5, 2.1, 2.62, 2.92, STEEL); for (let u = 3; u < 62; u += 3) deco(u, u + .06, 1.46, 2.14, 2.58, 2.96, '#8d959a'); deco(.5, 63, -2.5, -2.38, 2.8, 2.92, ORANGE); deco(.5, 63, -2.9, -2.78, 2.8, 2.92, STEEL); for (const u of [12.4, 29.4, 50.4]) { deco(u, u + .1, -2.5, 9.2, 2.92, 3, ORANGE); deco(u + .3, u + .6, 2.1, 9.2, 2.62, 2.86, STEEL); }
   deco(0, .06, -1, 1, 2.62, 2.86, RED); for (const v of [-1.6, 1.6]) { deco(-.45, -.05, v - .7, v + .7, 3.05, 3.15, STEEL); deco(-.4, -.3, v - .6, v + .6, 2.99, 3.05, TUBE); } k.mirror(42.95, -3.72, 2.1, 'v', -1); k.mirror(49.05, 3.72, 2.1, 'v', 1); k.extinguisher(L - .15, -6.5, 0); k.extinguisher(41.5, -8.85, 0); k.extinguisher(.15, 7, 0);
 
   /* repair station at the end of the aisle */
@@ -78,25 +88,25 @@ function inflancka() {
   k.tubesAcross(46, -12.8, -12.8, 4, topN); paint(A, B, -17, -16.75, LOW, '#3b3f42');
 
   /* north-western hall */
-  box(-8.4, -8, -28.4, -9, LOW, topN, WALL); box(60, 60.4, -28.4, -9, LOW, topN, WALL); box(-8.4, 60.4, -28.4, -28, LOW, topN, WALL); box(-8, 0, -9.4, -9, LOW, topN, WALL);
+  box(-8.4, -8, -28.4, -9, LOW, topN, WALL); box(60, 60.4, -28.4 - DEEP, -9, LOW, topN, WALL); box(-8.4, P - t, -28.4, -28, LOW, topN, WALL); box(P - t, P, -28 - DEEP, -28, LOW, topN, WALL); box(P - t, 60, -28.4 - DEEP, -28 - DEEP, LOW, topN, WALL); box(-8, 0, -9.4, -9, LOW, topN, WALL);
   k.stairs(-1.5, 4.7, -23, -28, LOW, topN, 'A'); k.stairs(10.9, 17, -23, -28, LOW, topN, 'B'); k.stairs(23, 29.2, -23, -28, LOW, topN, 'C');
-  k.bays(-7.8, -1.9, -22.9, -27.9, LOW, 40, q => q == 40); k.bays(5.1, 10.5, -22.9, -27.9, LOW, 38, taken(4)); k.bays(17.4, 22.6, -22.9, -27.9, LOW, 36, taken(5)); k.bays(29.6, 42, -22.9, -27.9, LOW, 30, taken(2)); k.bays(42.4, 59.8, -22.9, -27.9, LOW, 23, taken(6));
+  k.bays(-7.8, -1.9, -22.9, -27.9, LOW, 40, q => q == 40); k.bays(5.1, 10.5, -22.9, -27.9, LOW, 38, taken(4)); k.bays(17.4, 22.6, -22.9, -27.9, LOW, 25, taken(5)); k.rows(-1, 22.8, LOW, topN, 27, 10, (q, row) => row == 'near' ? q % 2 == 1 : (q * 5 + 3) % 7 < 4);
   k.bays(-7.8, 42.6, -16.4, -11.6, LOW, 45, taken(1)); k.bays(49.4, 59.8, -16.4, -11.6, LOW, 66, taken(7)); k.lockers(-7.8, A - .4, -11.5, -9.4, LOW, topN, 1); k.lockers(B + .4, 59.8, -11.5, -9.4, LOW, topN, 31);
-  for (let u = -5.1; u < 42; u += 5.6) k.pillar(u, -16.7, LOW, topN); k.pillar(42.7, -16.7, LOW, topN, true); k.pillar(49.3, -16.7, LOW, topN, true); k.pillar(54.8, -16.7, LOW, topN); for (const u of [36, 42.2, 48, 54]) k.pillar(u, -22.8, LOW, topN, u > 42 && u < 49);
+  for (let u = -5.1; u < 42; u += 5.6) k.pillar(u, -16.7, LOW, topN); k.pillar(42.7, -16.7, LOW, topN, true); k.pillar(49.3, -16.7, LOW, topN, true); k.pillar(54.8, -16.7, LOW, topN);
   for (let u = -5.1; u < 42; u += 11.2) deco(u - .15, u + .15, -17.25, -16.95, LOW, topN, STEEL);
-  k.grate(-7, 59, -19.7, LOW); k.tubes(-5.5, 58, 4.5, -18.3, topN); k.tubes(-3, 58, 9, -13.8, topN); k.tubes(33, 58, 9, -25.5, topN); k.tubes(-5, -5, 9, -25.5, topN); k.tubes(7.8, 21, 12.2, -25.5, topN);
-  deco(-7, 59, -21.6, -20.9, 2.05, 2.4, STEEL); for (let u = -6; u < 59; u += 3) deco(u, u + .06, -21.64, -20.86, 2.01, 2.44, '#8d959a'); deco(-7.5, 59.5, -17.5, -17.38, 2.3, 2.42, ORANGE); k.mirror(46, -28, 1.4, 'v', 1); k.extinguisher(50.5, -27.85, LOW); k.extinguisher(-7.85, -19.7, LOW);
+  k.grate(-7, 59, -19.7, LOW); k.tubes(-5.5, 58, 4.5, -18.3, topN); k.tubes(-3, 58, 9, -13.8, topN); k.tubes(-5, -5, 9, -25.5, topN); k.tubes(7.8, 21, 12.2, -25.5, topN);
+  deco(-7, 59, -21.6, -20.9, 2.05, 2.4, STEEL); for (let u = -6; u < 59; u += 3) deco(u, u + .06, -21.64, -20.86, 2.01, 2.44, '#8d959a'); deco(-7.5, 59.5, -17.5, -17.38, 2.3, 2.42, ORANGE); k.mirror(46, -28 - DEEP, 1.4, 'v', 1); k.extinguisher(59.85, -30.8, LOW); k.extinguisher(-7.85, -19.7, LOW);
 
   /* link up to the south-eastern hall and the hall itself */
   for (const u of [A - t, B]) { box(u, u + t, 9.3, 16.6, 0, 1.9, WALL); box(u, u + t, 16.1, 16.6, 1.9, topS, WALL); for (let i = 0; i < 6; i++) deco(u - .02, u + t + .02, 16.4, 16.63, HIGH + .1 + i * .2, HIGH + .3 + i * .2, i % 2 ? DARK : YELLOW); }
   k.tubesAcross(46, 14.2, 14.2, 4, topS); paint(A, B, 17, 17.25, HIGH, '#3b3f42');
-  box(-20.4, -20, 11.4, 28.2, HIGH, topS, WALL); box(60, 60.4, 11.4, 28.2, HIGH, topS, WALL); box(-20.4, 60.4, 27.8, 28.2, HIGH, topS, WALL); box(-20, 0, 11.4, 11.8, HIGH, topS, WALL);
+  box(-20.4, -20, 11.4, 28.2, HIGH, topS, WALL); box(60, 60.4, 11.4, 28.2 + DEEP, HIGH, topS, WALL); box(-20.4, P - t, 27.8, 28.2, HIGH, topS, WALL); box(P - t, P, 27.8, 27.8 + DEEP, HIGH, topS, WALL); box(P - t, 60, 27.8 + DEEP, 28.2 + DEEP, HIGH, topS, WALL); box(-20, 0, 11.4, 11.8, HIGH, topS, WALL);
   k.stairs(-11, -5, 16.8, 11.8, HIGH, topS, 'F'); k.stairs(7, 13, 16.8, 11.8, HIGH, topS, 'G');
-  k.bays(-19.8, -11.4, 16.7, 11.9, HIGH, 110, taken(8)); k.bays(-4.6, 6.6, 16.7, 11.9, HIGH, 114, taken(2)); k.bays(13.4, 30, 16.7, 11.9, HIGH, 119, taken(9)); k.bays(-19.8, 42.4, 22.8, 27.7, HIGH, 130, taken(5)); k.bays(49.4, 59.8, 22.8, 27.7, HIGH, 155, taken(1));
+  k.bays(-19.8, -11.4, 16.7, 11.9, HIGH, 110, taken(8)); k.bays(-4.6, 6.6, 16.7, 11.9, HIGH, 114, taken(2)); k.bays(13.4, 30, 16.7, 11.9, HIGH, 119, taken(9)); k.bays(-19.8, 29, 22.8, 27.7, HIGH, 130, taken(5)); k.rows(1, 22.6, HIGH, topS, 150, 160, (q, row) => (q * 5 + (row == 'near' ? 1 : 4)) % 9 < 5);
   k.lockers(30.4, A - .4, 15.8, 11.8, HIGH, topS, 90); k.lockers(B + .4, 59.8, 15.8, 11.8, HIGH, topS, 97);
-  for (let u = -16; u < 60; u += 5.6) if (abs(u - 46) > 3.4) k.pillar(u, 22.6, HIGH, topS, abs(u - 46) < 5); k.pillar(42.7, 17, HIGH, topS, true); k.pillar(49.3, 17, HIGH, topS, true); k.pillar(19, 17, HIGH, topS); k.pillar(24.6, 17, HIGH, topS);
-  k.grate(-19, 59, 19.8, HIGH); k.tubes(-17.5, 58, 4.5, 18.4, topS); k.tubes(-15, 58, 9, 25.4, topS); k.tubes(-15.5, -15.5, 9, 14.2, topS); k.tubes(1, 1, 9, 14.2, topS); k.tubes(17, 27, 9, 14.2, topS);
-  deco(-19, 59, 20.9, 21.5, 3.05, 3.35, STEEL); deco(-19.5, 59.5, 17.4, 17.52, 3.3, 3.42, ORANGE); k.mirror(46, 27.8, 2.6, 'v', -1); k.extinguisher(50.5, 27.65, HIGH); k.extinguisher(-19.85, 19.8, HIGH);
+  for (let u = -16; u < 30; u += 5.6) k.pillar(u, 22.6, HIGH, topS); k.pillar(42.7, 17, HIGH, topS, true); k.pillar(49.3, 17, HIGH, topS, true); k.pillar(19, 17, HIGH, topS); k.pillar(24.6, 17, HIGH, topS);
+  k.grate(-19, 59, 19.8, HIGH); k.tubes(-17.5, 58, 4.5, 18.4, topS); k.tubes(-15, 28, 9, 25.4, topS); k.tubes(-15.5, -15.5, 9, 14.2, topS); k.tubes(1, 1, 9, 14.2, topS); k.tubes(17, 27, 9, 14.2, topS);
+  deco(-19, 59, 20.9, 21.5, 3.05, 3.35, STEEL); deco(-19.5, 59.5, 17.4, 17.52, 3.3, 3.42, ORANGE); k.mirror(46, 27.8 + DEEP, 2.6, 'v', -1); k.extinguisher(59.85, 30.6, HIGH); k.extinguisher(-19.85, 19.8, HIGH);
 
   return { ...p, id: 'inflancka', name: 'Inflancka 20', x: 2368.75, z: 1820.12, s: .6658, c: -.7461, y: 16.9, ramp: { len: 25, half: 3, rise: 4 }, gate: { half: 2.5, h: 2.5 }, lip: 20.5, station: S, seat: [60.4, 0], reach: 76,
     way: [[60.4, 0], [40, 0], [20, 0], [2, 0], [-8, 0], [-16, 0], [-25, 0], [-27.5, 0]] };
