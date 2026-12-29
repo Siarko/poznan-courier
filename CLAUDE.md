@@ -42,6 +42,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `lod.js` | poziomy szczegółów: `IndexLevel` wybiera części jednej siatki (budynki, zabytki), `Pool` rysuje jednym wywołaniem ten sam model z całego miasta (drzewa, detale, auta), `buildKit` łączy kilka modeli w jeden. Progi w `FADE` w `city.js` (jednostki świata gry) |
 | `traffic.js` | ruch uliczny, tramwaje, pociągi |
 | `flow.js` | ile aut ma być na której ulicy o danej godzinie (`HOURS`), wybór skrętów, światła, pierwszeństwo, omijanie ślepych ulic |
+| `fleet.js` | rodzaje pojazdów w ruchu: tabela `FLEET` (udziały według klasy ulicy, wymiary, odporność) i ich modele |
 | `combat.js` | wrogowie, pociski, tryby |
 | `rack.js` | szuflady z rakietami po bokach auta i model rakiety gracza |
 | `courier.js` | zlecenia, garaże, nawigacja (`PL` = garaże, `JOBS` = zlecenia) |
@@ -73,6 +74,9 @@ three.js przelicza ustawienia materiału przy każdej zmianie rodzaju obiektu lu
 - Gra nie ma zegara. Pora dnia w `TIMES` ma godzinę `hr`: złota godzina 16 (szczyt), południe 12, noc 23.
 - `SHOWN` to liczba aut w grze na jedno prawdziwe. Limit aut (`NC`) jest osiągany tylko w szczycie w centrum.
 
+### Nowy pojazd
+Wpis w `FLEET` i funkcja modelu w `buildVehicle`. Nie przybywa od tego wywołań rysowania, ale każde auto przelicza wierzchołki całego swojego zestawu, więc z daleka podobne rodzaje pożyczają model (`far`). Udziały może podmienić drugi argument `pickKind`.
+
 ### Nowy model
 Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, promień `r`, budynki do pominięcia `skip` i wieże do zwalenia `tow`. `gl` to gładka powierzchnia pod koła, bo stopnie kostek zatrzymują auto. Duże obrysy wypełniaj `prism`, nie `Vol.poly`.
 
@@ -92,6 +96,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `fin`: trzy zlecenia do garażu; `reg`: trasy, pościg, wyspa; `ga`: garaże
 - `m2`: zrzuty z `views.mjs` do `output/n_*.jpg` (`T=2` = noc); `z3`: jazda, lądowanie i walenie z `cases.mjs`; `dbg`: przejazd po mostach
 - `pf`: trójkąty i wywołania rysowania; `brk`: rozbijanie detali
+- `fleet`: zrzuty wszystkich pojazdów do `output/fleet_*.jpg`, strzały i siła zderzenia potrzebne do rozbicia każdego rodzaju
 - `rk`: celność rakiet względem celownika i zrzuty szuflad do `output/rk_*.jpg` (`PART=aim|foes|fly|road` = jedna część)
 - `slow`: wolny lot, hamowanie i lądowanie na S; linie `untouched` (lot bez S) mają być identyczne przed zmianą i po niej
 - `wire`: zrzuty podglądu siatki i zgodność krawędzi z trójkątami (`W=park` = jeden widok)
