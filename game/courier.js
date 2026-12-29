@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { voxGeo, voxMaterial } from './voxel.js';
+import { storage } from './storage.js';
 const { hypot, atan2, sin, cos, min, max, abs, floor, random, PI, sqrt, sign } = Math;
 const rr = (a, b) => a + random() * (b - a), clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => { a = (a + PI) % (2 * PI); return a < 0 ? a + PI : a - PI; };
 
@@ -27,7 +28,7 @@ const fmtT = s => `${floor(max(0, s) / 60)}:${String(floor(max(0, s) % 60)).padS
 export function createCourier(g) {
   const { scene, cam, st, f, V, Batch, M4, CYL, $, combat } = g, { S, CFG } = combat, a1 = V(), a2 = V(), a3 = V(), Q = new THREE.Quaternion(), EU = new THREE.Euler(0, 0, 0, 'YXZ'), M = new THREE.Matrix4(), ONE = V(1, 1, 1), Z = V(0, 0, 1);
   const J = { job: null, n: 0, path: null, prog: 0, left: 0, time: 0, par: 0, state: 'off', heat: 0, hot: false, gt: 0, shots: [], tgt: null, calm: 8, spawnT: 0, unseen: 0, alone: 0 };
-  let save = { n: 0, cash: 0, gat: false, turbo: false }; try { save = { ...save, ...JSON.parse(localStorage.getItem('auto-kurier') || '{}') }; if (save.n > 1) save.turbo = true; } catch { } const store = () => { try { localStorage.setItem('auto-kurier', JSON.stringify(save)); } catch { } };
+  let save = { n: 0, cash: 0, gat: false, turbo: false }; try { save = { ...save, ...JSON.parse(storage.getItem('auto-kurier') || '{}') }; if (save.n > 1) save.turbo = true; } catch { } const store = () => { try { storage.setItem('auto-kurier', JSON.stringify(save)); } catch { } };
 
   let net = null; const SP = [21, 15, 12.5, 8];
   function graph() { // driving against one-way traffic is allowed, just costlier
