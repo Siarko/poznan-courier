@@ -56,6 +56,12 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 ### Klucze w danych kwadratu
 `b` budynki, `r` drogi, `l` zieleń i place, `w` woda, `t` drzewa, `k` pasy na przęsłach (10. pole = leży na płycie), `m` płyty mostów, `q` filary, `h` teren, `f` płoty, `p` ławki, kosze i słupy, `z` detale `[rodzaj, x, z, kąt]`, `d` wysokości rzeczy stojących na mostach, `o` latarnie, `s` sygnalizacja, `u` przystanki, `c` auta, `x` przejścia, `e` linie energetyczne, `n` nazwy.
 
+### Materiały a wydajność
+three.js przelicza ustawienia materiału przy każdej zmianie rodzaju obiektu lub zestawu świateł, więc:
+- osobny materiał dla siatek zwykłych, `InstancedMesh` i `InstancedMesh` z kolorami (w `city.js`: `vMat`, `propMat`, `tintMat`), a dla `InstancedMesh` rzucających cień `shadowInstanced`;
+- nowe światło ma być na warstwach 0 i 1 (`layers.enable(1)`);
+- przezroczysty materiał dwustronny z mieszaniem addytywnym ma `forceSinglePass`.
+
 ### Nowy model
 Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, promień `r`, budynki do pominięcia `skip` i wieże do zwalenia `tow`. `gl` to gładka powierzchnia pod koła, bo stopnie kostek zatrzymują auto. Duże obrysy wypełniaj `prism`, nie `Vol.poly`.
 

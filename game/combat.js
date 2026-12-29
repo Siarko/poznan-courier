@@ -47,7 +47,7 @@ export function createCombat(g) {
     for (let i = 0; i < glows.length; i += 8) put(glows[i], glows[i + 1], glows[i + 2], glows[i + 3], glows[i + 4], glows[i + 5], glows[i + 6], glows[i + 7], 1, 0); glows.length = 0;
     pg.instanceCount = n; for (const a of [A1, A2, A3]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
   }
-  const flash = new THREE.PointLight(0xffa860, 0, 160, 1.6); scene.add(flash); let flashT = 0;
+  const flash = new THREE.PointLight(0xffa860, 0, 160, 1.6); flash.layers.enable(1); scene.add(flash); let flashT = 0;
   const veil = p => clouds.through(cam.position, p, 14);
 
   const OL = '#5b6147', DK = '#23262a', GR = '#7d858c', RD = '#d8402a', B3 = (b, x, y, z, sx, sy, sz, c, yaw) => b.box(x, y, z, sx, sy, sz, c, yaw || 0);
