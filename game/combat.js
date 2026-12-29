@@ -15,7 +15,7 @@ export const CFG = {
   },
   caps: [null, { heli: 1, jet: 0, tank: 0, ship: 0 }, { heli: 2, jet: 0, tank: 1, ship: 1 }, { heli: 2, jet: 1, tank: 2, ship: 1 }, { heli: 2, jet: 2, tank: 2, ship: 2 }, { heli: 3, jet: 3, tank: 3, ship: 2 }],
   foe: { heli: { hp: 60, r: 4.6, pts: 100, n: 'śmigłowiec' }, jet: { hp: 55, r: 6, pts: 150, n: 'odrzutowiec' }, tank: { hp: 120, r: 4, pts: 120, n: 'czołg' }, ship: { hp: 300, r: 14, pts: 400, n: 'okręt' }, van: { hp: 95, r: 2.8, pts: 40, n: 'furgonetka', f: 1 }, sedan: { hp: 60, r: 2.5, pts: 30, n: 'auto pościgowe', o: 1 } },
-  lostAfter: 20, turbo: 8, turboRefill: 10, flareChance: .2,
+  lostAfter: 20, wreck: .5, turbo: 8, turboRefill: 10, flareChance: .2,
 };
 const { hypot, atan2, sin, cos, min, max, abs, sqrt, random, PI } = Math;
 const rr = (a, b) => a + random() * (b - a), clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
@@ -80,7 +80,7 @@ export function createCombat(g) {
   const lp = V(), wp = V(), wn = V();
   function chew(e, p, r, push = 12, keep = 0, cap = 420) {
     e.o.updateMatrixWorld(true); for (const o of [e.o, e.o.tur, e.o.bar]) {
-      if (!o || !VX[o.vk]) continue; if (!o.vox) o.vox = cloneVox(VX[o.vk]); if (p) o.worldToLocal(lp.copy(p)); const S = o.vox.S, list = []; if (!carve(o.vox, p ? lp : null, r, (x, y, z, c, id) => list.push([x, y, z, c, id]), keep)) continue;
+      if (!o || !VX[o.vk]) continue; if (!o.vox) { o.vox = cloneVox(VX[o.vk]); o.vox.full = o.vox.left = o.vox.cells.reduce((n, c) => n + (c ? 1 : 0), 0); } if (p) o.worldToLocal(lp.copy(p)); const S = o.vox.S, list = [], cut = carve(o.vox, p ? lp : null, r, (x, y, z, c, id) => list.push([x, y, z, c, id]), keep); if (!cut) continue; o.vox.left -= cut;
       const q = min(1, cap / list.length), sz = S * min(1.9, Math.cbrt(1 / q)); for (const [x, y, z, c, id] of list) { if (random() > q) continue; wp.set(x, y, z).applyMatrix4(o.matrixWorld); wn.copy(wp).sub(p || e.p).normalize(); const v = push * rr(.35, 1.3); debris.add(wp.x, wp.y, wp.z, e.v.x * .75 + wn.x * v + rr(-2, 2), e.v.y * .75 + wn.y * v + rr(1, 7), e.v.z * .75 + wn.z * v + rr(-2, 2), sz * rr(.8, 1.05), c, id == 1 || random() < .3 ? rr(.5, 1.1) : 0, rr(3, 6.5)); }
       if (o.own) o.geometry.dispose(); o.geometry = meshVox(o.vox); o.own = true;
     }
@@ -113,7 +113,7 @@ export function createCombat(g) {
     return s;
   }
   function hitFoe(e, dmg, why, at = null) {
-    if (e.dead) return; e.hp -= dmg; e.flash = .12; const big = e.k == 'ship'; if (e.hp > 0) { chew(e, at || e.p, (big ? 4.6 : 1.1) + dmg * (big ? .02 : .012), 9); return; }
+    if (e.dead) return; e.hp -= dmg; e.flash = .12; const big = e.k == 'ship'; if (e.hp > 0) { chew(e, at || e.p, (big ? 4.6 : e.ctl ? .75 : 1.1) + dmg * (big ? .02 : .012), 9); if (!e.ctl || e.o.vox.left > e.o.vox.full * CFG.wreck) return; e.hp = 0; }
     chew(e, at || e.p, big ? 11 : CFG.foe[e.k].r * .62, 17, .12); e.dead = true; e.dt = 0; const c = CFG.foe[e.k]; S.kills++; S.heat += .28; S.score += c.pts * (why == 'ram' ? 2 : 1); boom(e.p, e.k == 'ship' ? 2.2 : e.ctl ? .85 : 1.35);
     e.spin = rr(-3, 3); e.o.traverse(m => { if (m.isMesh && e.k != 'ship') m.material = burnt; }); if (e.o.rot) { e.o.rot[0].visible = false; for (let i = 0; i < 46; i++) debris.add(e.p.x + rr(-5, 5), e.p.y + 2, e.p.z + rr(-5, 5), e.v.x + rr(-22, 22), rr(2, 14), e.v.z + rr(-22, 22), .3, [.02, .024, .028], 0, rr(3, 6)); } if (e.dyn) { const i = g.dyn.indexOf(e.dyn); if (i >= 0) g.dyn.splice(i, 1); }
     const q = c.f ? 'a' : c.o ? 'e' : 'y', zl = S.mode == 'courier' ? ' zł' : ''; say(why == 'ram' ? `Staranowan${q} ${c.n}  +${c.pts * 2}${zl}` : why == 'crash' ? `Rozbił${c.f ? 'a' : c.o ? 'o' : ''} się ${c.n}  +${c.pts}${zl}` : `Zniszczon${q} ${c.n}  +${c.pts}${zl}`, 1.7); g.ding(520, .3);

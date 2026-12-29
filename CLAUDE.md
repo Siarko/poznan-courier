@@ -90,9 +90,15 @@ three.js przelicza ustawienia materiału przy każdej zmianie rodzaju obiektu lu
 - Auto nie jedzie wprost po linii ulicy (ma ona załamania i uskoki): przednia oś goni punkt przed sobą, tylna jest ciągnięta (`steer`). Bliżej niż `look` metrów przed zakrętem auto już skręca, a przy dużym skręcie (`bend`) zwalnia.
 - `SHOWN` to liczba aut w grze na jedno prawdziwe. Limit aut (`NC`) jest osiągany tylko w szczycie w centrum.
 
+### Trudność kuriera
+- Liczby są w `CC` w `courier.js`, liczba ścigających i blokady w `JOBS` (`caps`, `blocks`). Zlecenie ma być napięte, ale do przejścia, także dla kogoś, kto strzela przez połowę czasu.
+- Ścigający ginie, gdy skończy mu się wytrzymałość albo zostanie mu mniej niż połowa kostek (`CFG.wreck`). Ranny jest wolniejszy, lżejszy i słabiej taranuje (`vigour`).
+- Gdy auto stoi dociśnięte do przeszkody, pościg po `pin.after` sekundach cofa się na `pin.room` sekund i daje się odepchnąć (`pinTick`).
+
 ### Skrzyżowania i światła
 - Skrzyżowanie to grupa bliskich węzłów (`LINK_LIT`, `LINK`, `SPAN` w `junctions.js`), np. obie jezdnie razem. Wjeżdża się w nie z linii zatrzymania dopiero wtedy, gdy jest zielone, tor nie przecina się z torem kogoś, kto już jedzie, a za skrzyżowaniem jest miejsce (`mayEnter` w `traffic.js`). Dotyczy to też autobusów i tramwajów.
 - Bez świateł kolejno: rondo, klasa ulicy, dużo większy ruch, prawa ręka; skręcający w lewo ustępuje jadącym z naprzeciwka. Kto utknął przed linią, traci kolejkę (`revoke`).
+- Autobus i tramwaj zajmują naraz kilka skrzyżowań, jeśli nie mieszczą się między nimi (`enterAll`). Linia zatrzymania może leżeć na wcześniejszym odcinku (`way`, `room` w `junctions.js`), bo mapa dzieli ulice na krótkie kawałki. Autobus lub tramwaj, który utknął na ponad 80 s z dala od gracza, przenosi się w inne miejsce trasy (`leave`).
 - Każde skrzyżowanie ma ten sam cykl 60 s i własne przesunięcie. Fazy (1 do 3) wynikają z tego, które wloty na wprost się nie przecinają, a długość zielonego z natężenia ruchu. Regułę `light` powtarza shader w `signals.js`: zmieniaj obie naraz.
 - `signals.json` pasuje tylko do `traffic.json`, z którego powstał; po każdej zmianie mapy uruchom `map/signals.mjs`.
 
@@ -120,6 +126,8 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `fin`: trzy zlecenia do garażu; `reg`: trasy, pościg, wyspa; `ga`: garaże
 - `m2`: zrzuty z `views.mjs` do `output/n_*.jpg` (`T=2` = noc); `z3`: jazda, lądowanie i walenie z `cases.mjs`; `dbg`: przejazd po mostach
 - `pf`: trójkąty i wywołania rysowania; `brk`: rozbijanie detali
+- `foe`: czas zniszczenia ścigających działkiem, szkody od muru, wyjazd spod ściany przy 0–3 ścigających (`PART=gun|wall|pin`)
+- `bot`: całe zlecenia przejechane przez automat, z przyczynami strat (`JOBS=0,1,2`, `V=` prędkość w m/s, `DUTY=.5` = strzela przez połowę czasu, `LIM=` limit w sekundach; stadion trwa ok. 9 min, więc uruchamiaj `node test.mjs bot`, bo `t.sh` przerywa po 290 s)
 - `fleet`: zrzuty wszystkich pojazdów do `output/fleet_*.jpg`, strzały i siła zderzenia potrzebne do rozbicia każdego rodzaju
 - `rk`: celność rakiet względem celownika i zrzuty szuflad do `output/rk_*.jpg` (`PART=aim|foes|fly|road` = jedna część)
 - `slow`: wolny lot, hamowanie i lądowanie na S; linie `untouched` (lot bez S) mają być identyczne przed zmianą i po niej
@@ -132,6 +140,6 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
 - `spot`: zrzuty dowolnych miejsc z pliku `F=widoki.json`, `{nazwa: [x, y, z, cel x, y, z]}`
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
-- bez przeglądarki: `node jn.mjs ../game/poznan` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node lights.mjs [minuty] [miejsce]` skrzyżowania: pojazdy wjeżdżające w siebie, przejazdy na czerwonym, przepustowość, czekanie i czas procesora (`WHERE=5` = najgorsze miejsca, `PAIRS=1` = opis par), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node smooth.mjs ../game/poznan [-v]` równość dróg i torów: odstępstwo nawierzchni od profilu, zmiana nachylenia na 8 m, spadki (`-v` = 30 najgorszych miejsc; przy tunelach bywają fałszywe trafienia), `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
+- bez przeglądarki: `node jn.mjs ../game/poznan` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node lights.mjs [minuty] [miejsce]` skrzyżowania: pojazdy wjeżdżające w siebie, przejazdy na czerwonym, przepustowość, czekanie i czas procesora (`WHERE=5` = najgorsze miejsca, `PAIRS=1` = opis par, `SEED=1` = powtarzalny przebieg; zatory widać dopiero po ok. 10 minutach ruchu na Kaponierze), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node smooth.mjs ../game/poznan [-v]` równość dróg i torów: odstępstwo nawierzchni od profilu, zmiana nachylenia na 8 m, spadki (`-v` = 30 najgorszych miejsc; przy tunelach bywają fałszywe trafienia), `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 
 Po większej zmianie: `fin`, `reg` i zrzuty miejsc, których dotyczyła.

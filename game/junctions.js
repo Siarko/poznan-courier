@@ -76,10 +76,16 @@ export function createJunctions(E, { id, day, out, heading }, baked) {
   const list = [], gate = new Array(E.length * 2), of = new Map();
   for (const n of nodes.values()) if (!n.up && site(n)) { const J = { i: list.length, lit: n.lit, nodes: members.get(n) || [n], approaches: [], active: [], shift: 0, groups: null, x: n.x, z: n.z }; list.push(J); for (const m of J.nodes) of.set(m.k, J); }
   for (const q of E) { const J = of.get(q.a); if (J && q.L < SPAN && q.a != q.b && J == of.get(q.b)) inner[q.i] = 1; }
+  /* the approach and, when it is short, the streets that lead to it with no junction in between; a stop line may lie on any of them */
+  function lead(q, d) {
+    const way = [[q, d]]; let L = q.L;
+    while (L < PRE) { const [e, s] = way[way.length - 1], k = endNode(e, -s), before = of.has(k) ? [] : nodes.get(k).in.filter(([o]) => !way.some(w => w[0] == o)); if (before.length != 1) break; way.push(before[0]); L += before[0][0].L; }
+    return way;
+  }
   for (const J of list) {
-    for (const n of J.nodes) for (const [q, d] of n.in) if (!inner[q.i]) { const k = id(q, d), [x, z] = heading(q, d, true); J.approaches.push({ J, q, d, k, x, z, ring: ring[q.i], group: 0, stop: 0 }); }
+    for (const n of J.nodes) for (const [q, d] of n.in) if (!inner[q.i]) { const k = id(q, d), [x, z] = heading(q, d, true); const way = lead(q, d); J.approaches.push({ J, q, d, k, x, z, way, room: way.reduce((s, [e]) => s + e.L, 0), ring: ring[q.i], group: 0, stop: 0 }); }
     for (const a of J.approaches) gate[a.k] = a; J.shift = abs(floor(J.x * 7.3 + J.z * 3.1)) % CYCLE;
-    for (const a of J.approaches) { const w = max(3, ...J.nodes.flatMap(n => n.in).filter(([q]) => q != a.q).map(([q]) => q.w)); a.stop = min(baked?.stop[a.k] / 10 || w / 2 + 2, max(1, a.q.L - 5)); }
+    for (const a of J.approaches) { const w = max(3, ...J.nodes.flatMap(n => n.in).filter(([q]) => q != a.q).map(([q]) => q.w)); a.stop = min(baked?.stop[a.k] / 10 || w / 2 + 2, max(1, a.room - 5)); }
   }
 
   const P = [0, 0, 0];
@@ -91,8 +97,8 @@ export function createJunctions(E, { id, day, out, heading }, baked) {
   /* path: the streets after the approach, up to and including the first one outside the junction */
   function movement(a, path, ln) {
     let key = a.k + ':' + laneOf(a.q, a.d, ln); for (const [q, d] of path) key += ',' + id(q, d) + ':' + laneOf(q, d, ln); let m = movements.get(key); if (m) return m;
-    let len = 0; for (let i = 0; i < path.length - 1; i++) len += path[i][0].L; const [exit, exitDir] = path[path.length - 1], back = min(PRE, a.q.L), [x, z] = heading(exit, exitDir, false), dot = x * a.x + z * a.z, left = x * a.z - z * a.x;
-    m = sample(-back, len + min(POST, exit.L), s => { if (s <= 0) return on(a.q, a.q.L + s, a.d, laneOffset(a.q, a.d, ln)); for (const [q, d] of path) { if (s <= q.L || q == exit) return on(q, s, d, laneOffset(q, d, ln)); s -= q.L; } });
+    let len = 0; for (let i = 0; i < path.length - 1; i++) len += path[i][0].L; const [exit, exitDir] = path[path.length - 1], back = min(PRE, a.room), [x, z] = heading(exit, exitDir, false), dot = x * a.x + z * a.z, left = x * a.z - z * a.x;
+    m = sample(-back, len + min(POST, exit.L), s => { if (s <= 0) { let i = 0; while (i < a.way.length - 1 && a.way[i][0].L + s < 0) s += a.way[i++][0].L; const [q, d] = a.way[i]; return on(q, q.L + s, d, laneOffset(q, d, ln)); } for (const [q, d] of path) { if (s <= q.L || q == exit) return on(q, s, d, laneOffset(q, d, ln)); s -= q.L; } });
     Object.assign(m, { i: count++, a, lane: laneOf(a.q, a.d, ln), exit, exitDir, out: len, turn: left > .5 && dot < .85 ? -1 : left < -.5 && dot < .85 ? 1 : 0, dot }); movements.set(key, m); return m;
   }
   /* a stretch of a bus or tram route, as a movement; s0 is where the front has to stop */
