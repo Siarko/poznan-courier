@@ -105,6 +105,8 @@ function liftOntoSlabs() {
   const up = new Map(), ends = o => [nodeKey(o.ax, o.az), nodeKey(o.bx, o.bz)], level = (k, y) => k + ':' + round(y / 3), raise = (k, d) => up.set(k, max(up.get(k) || 0, d));
   for (const o of spans) if (isCarriageway(o.c)) { const [a, b] = ends(o); for (const e of [0, .25, .5, .75, 1]) for (const v of [-1, 0, 1]) { const s = o.L * e, w = o.road * .95 * v, x = o.ax + o.ux * s - o.uz * w, z = o.az + o.uz * s + o.ux * w, y = spanY(o, s); for (const m of G.slabs.at(x, z)) { const h = slabY(m, x, z), d = h + .05 - y; if (h == null || d < .02 || d > .55) continue; if (e < 1) raise(level(a, o.ay), d); if (e > 0) raise(level(b, o.by), d); } } }
   for (const o of spans) { const [a, b] = ends(o), p = up.get(level(a, o.ay)) || 0, q = up.get(level(b, o.by)) || 0; if (p || q) { o.q[4] += round(p * 100); o.q[7] += round(q * 100); tally('spans lifted onto the slab'); } }
+  for (const t of tiles.values()) for (const q of t.rt || []) for (const e of [1, 4]) { const d = up.get(level(nodeKey(q[e] / 10 + t.i * T - R, q[e + 1] / 10 + t.j * T - R), q[e + 2] / 100)); if (d) q[e + 2] += round(d * 100); }
+  if (process.env.V) { const l = [...up.values()].sort((a, b) => a - b); console.log('lifts', l.length, 'median', l[l.length >> 1], '90%', l[floor(l.length * .9)], 'max', l.at(-1)); }
 }
 
 function deckEdges() {

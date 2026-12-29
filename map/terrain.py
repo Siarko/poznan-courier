@@ -160,7 +160,20 @@ def run(WT,lev,riverU):
             if c>-.6 or i in done or j in done or (dr[i][3].c>=8)!=(dr[j][3].c>=8): continue
             done|={i,j};a_,c_=dr[i][2],dr[j][2];cv=CV(dr[i][3]);eq((dr[i][0],v,dr[j][0]),(10/a_,-10/a_-10/c_,10/c_),0,cv)
     # parallel tracks and carriageways share one level
-    for cls,rad in((lambda c:c>=8,7.5),(lambda c:c<3,13)):
+    R_=[(w,i) for w in use if w.c>=8 and not w.tu for i in range(len(w.v)-1)];RG=[LineString([X[w.v[i]],X[w.v[i+1]]]) for w,i in R_];RT_=STRtree(RG);tied=0
+    lev_=lambda w,i:w.ly if w.br and 0<i<len(w.v)-1 else 0
+    for w in use:
+        if w.c<8 or w.tu: continue
+        for k,v in enumerate(w.v):
+            p=Point(X[v]);d_=X[w.v[min(k+1,len(w.v)-1)]]-X[w.v[max(k-1,0)]];d_=d_/(np.hypot(*d_) or 1)
+            for m in RT_.query(p.buffer(6.5),predicate='intersects'):
+                o,i=R_[m];a_,c_=o.v[i],o.v[i+1]
+                if v in(a_,c_) or lev_(w,k)!=lev_(o,i): continue
+                q=X[c_]-X[a_];L_=np.hypot(*q) or 1;t=float((X[v]-X[a_])@q)/L_**2
+                if not 0<=t<=1 or abs(q@d_)/L_<.9 or abs(b[v]-b[a_])>2: continue
+                eq((v,a_,c_),(1,t-1,-t),0,2.);tied+=1
+    log('track nodes tied to the next track',tied)
+    for cls,rad in((lambda c:c<3,13),):
         ix=np.unique(np.concatenate([w.v for w in use if cls(w.c) and not w.tu]));ly=np.zeros(NV,int)
         for w in use:
             if w.br: ly[w.v[1:-1]]=w.ly
@@ -269,7 +282,7 @@ def run(WT,lev,riverU):
     S=[];SR=[]
     for w in use:
         if w.br or w.tu: continue
-        hw=w.w/2+(3.2 if w.c<4 else 2.6)
+        hw=w.w/2+3.6   # half the diagonal of a grid cell: every cell under the way is level with it
         for i in range(len(w.v)-1): S.append((*w.xy[i],w.z[i],*w.xy[i+1],w.z[i+1],hw,26));SR.append(w.ramp)
     np_=0
     for w in use: # embankment under the end of a footbridge, so there is no step
@@ -286,7 +299,7 @@ def run(WT,lev,riverU):
         U2=np.full((GN,GN),1e9,np.float32);S2=S.copy();S2[:,6]+=3.3;S2[:,7]=8;L2=np.zeros_like(U2)-1e9;N2=np.zeros_like(U2);D2=np.full((GN,GN),1e9,np.float32);lib.burn(len(S2),S2,GN,-R,Q,L2,U2,N2,D2,1.3);h=np.minimum(h,U2+1.2)
         s=gaussian_filter(h,.8);return np.where(road,h,s).astype(np.float32),road
     S=np.array(S,np.float64);h,road=lay(S);behind=lay(S[~np.array(SR)])[0]
-    surface,h,behind=cut(h,behind,use)
+    surface,h,behind=(carve(a,WT,lev) for a in cut(h,behind,use))   # before the decks: a way needs one where water was cut out under it
     log('terrain',h.min().round(1),h.max().round(1))
     decks=[];cand=[];mesh=h
     for w in use:
