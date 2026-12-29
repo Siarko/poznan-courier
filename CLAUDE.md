@@ -48,6 +48,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `courier.js` | zlecenia, garaże, nawigacja (`PL` = garaże, `JOBS` = zlecenia) |
 | `clouds.js`, `voxel.js` | chmury; kostkowanie siatek i odłamki |
 | `wireframe.js` | podgląd siatki trójkątów (klawisz G) |
+| `freecam.js` | wolna kamera (klawisz K): auto i pościg stoją, a miasto, ruch i cienie idą za kamerą. Położenie to `x,wysokość,z,kierunek,pochylenie` w metrach mapy i stopniach (kierunek 0 = północ, 90 = wschód); link `…/#poznan=położenie` otwiera grę w tym miejscu |
 | `profiler.js` | profiler (klawisz B): czas procesora i karty, przycięcia z przyczyną. Doczytywany przy włączeniu, podmienia mierzone funkcje i oddaje je po wyłączeniu |
 | `landmarks.js` | silnik modeli (`Vol`), paleta, pierwsze zabytki |
 | `landmarks2.js`, `landmarks3.js` | dalsze modele, w `landmarks3.js` chlebak, Posnania, Bałtyk, Altum, Arena |
@@ -102,6 +103,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `slow`: wolny lot, hamowanie i lądowanie na S; linie `untouched` (lot bez S) mają być identyczne przed zmianą i po niej
 - `wire`: zrzuty podglądu siatki i zgodność krawędzi z trójkątami (`W=park` = jeden widok)
 - `traf`: ruch przy Kaponierze o trzech porach dnia, zrzuty `output/traf_*.jpg`
+- `free`: wolna kamera: sterowanie, zatrzymana gra, doczytywanie wokół kamery, link do miejsca i powrót, zrzuty `output/free_*.jpg` (`PART=play|link` = jedna część)
 - `prof`: profiler znajduje podłożone przycięcia i sprząta po sobie (`FLY=20` = dodatkowo 20 s lotu)
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
