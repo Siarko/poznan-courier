@@ -48,6 +48,8 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `combat.js` | wrogowie, pociski, tryby |
 | `rack.js` | szuflady z rakietami po bokach auta i model rakiety gracza |
 | `courier.js` | zlecenia, garaże, nawigacja (`PL` = garaże, `JOBS` = zlecenia) |
+| `garages.js` | garaże podziemne: plan (`plan()` i funkcja na każdy garaż w `GARAGES`), wysokość podłogi, wycięcie rampy z danych mapy; bez three.js, bo używa go też `city-worker.js` |
+| `garage-view.js` | bryły i kolizje garażu, światło jarzeniówek, brama, zarys na radarze |
 | `clouds.js`, `voxel.js` | chmury; kostkowanie siatek i odłamki |
 | `wireframe.js` | podgląd siatki trójkątów (klawisz G) |
 | `freecam.js` | wolna kamera (klawisz K): auto i pościg stoją, a miasto, ruch i cienie idą za kamerą. Położenie to `x,wysokość,z,kierunek,pochylenie` w metrach mapy i stopniach (kierunek 0 = północ, 90 = wschód); link `…/#poznan=położenie` otwiera grę w tym miejscu |
@@ -95,6 +97,14 @@ three.js przelicza ustawienia materiału przy każdej zmianie rodzaju obiektu lu
 - Ścigający ginie, gdy skończy mu się wytrzymałość albo zostanie mu mniej niż połowa kostek (`CFG.wreck`). Ranny jest wolniejszy, lżejszy i słabiej taranuje (`vigour`).
 - Gdy auto stoi dociśnięte do przeszkody, pościg po `pin.after` sekundach cofa się na `pin.room` sekund i daje się odepchnąć (`pinTick`).
 
+### Garaże podziemne
+- Powstają tylko ze zdjęć i danych od M. Repozytorium jest publiczne: zdjęć do niego nie dodajemy, prawdziwych tablic rejestracyjnych i osób nie odtwarzamy.
+- Nowy garaż to funkcja w `garages.js` złożona z gotowych elementów (`pillar`, `bays`, `lockers`, `stairs`, `tubes`, `grate`…) i wpis w `GARAGES`. Kurier dostaje go sam (`PL`), osobno dopisuje się tylko zlecenie. Plan ma własne osie: u od bramy w głąb, v w prawo, wysokości od podłogi głównej hali.
+- Prześwit jest większy niż w rzeczywistości (3 m zamiast ok. 2,2 m), żeby zmieściła się kamera za autem.
+- `city.H(x, z, y)` bez `y` daje ulicę, z `y` podłogę garażu pod nią. Kto pyta o teren dla czegoś, co może być pod ziemią, podaje `y`.
+- Wnętrze nie używa świateł: jasność liczy raz `bake`, dlatego jest niezależna od pory dnia. Auta w środku oświetla tylko światło nieba, które `index.html` podnosi, gdy gracz jest pod ziemią.
+- Ściany, słupy i komórki są niezniszczalne, zaparkowane auta nie. Wybuch na powierzchni nie robi leja nad garażem.
+
 ### Skrzyżowania i światła
 - Skrzyżowanie to grupa bliskich węzłów (`LINK_LIT`, `LINK`, `SPAN` w `junctions.js`), np. obie jezdnie razem. Wjeżdża się w nie z linii zatrzymania dopiero wtedy, gdy jest zielone, tor nie przecina się z torem kogoś, kto już jedzie, a za skrzyżowaniem jest miejsce (`mayEnter` w `traffic.js`). Dotyczy to też autobusów i tramwajów.
 - Bez świateł kolejno: rondo, klasa ulicy, dużo większy ruch, prawa ręka; skręcający w lewo ustępuje jadącym z naprzeciwka. Kto utknął przed linią, traci kolejkę (`revoke`).
@@ -124,6 +134,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 ## Testy
 `cd tests && npm install`, potem `bash t.sh NAZWA`:
 - `fin`: trzy zlecenia do garażu; `reg`: trasy, pościg, wyspa; `ga`: garaże
+- `gar`: garaże podziemne (`PART=view|drive|over|job` = zrzuty `output/gar_*.jpg`, przejazd przez hale, upadki na dach i lot pod sufitem, zlecenie do garażu i z garażu; `T=2` = noc, `W=gate,aisle` = wybrane widoki)
 - `m2`: zrzuty z `views.mjs` do `output/n_*.jpg` (`T=2` = noc); `z3`: jazda, lądowanie i walenie z `cases.mjs`; `dbg`: przejazd po mostach
 - `pf`: trójkąty i wywołania rysowania; `brk`: rozbijanie detali
 - `foe`: czas zniszczenia ścigających działkiem, szkody od muru, wyjazd spod ściany przy 0–3 ścigających (`PART=gun|wall|pin`)

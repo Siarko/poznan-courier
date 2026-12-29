@@ -22,7 +22,7 @@ export function createFreeCam({ cam, floor, scale }) {
     update(dt, { ahead, side, up, fast }) {
       const K = scale(), c = cos(pitch), s = speed * K * (fast ? 4 : 1), n = max(1, hypot(ahead, side, up)) / s;
       want.set((sin(yaw) * c * ahead - cos(yaw) * side) / n, (sin(pitch) * ahead + up) / n, (cos(yaw) * c * ahead + sin(yaw) * side) / n);
-      v.lerp(want, 1 - exp(-dt * 9)); const p = cam.position.addScaledVector(v, dt), E = EDGE * K; p.x = clamp(p.x, -E, E); p.z = clamp(p.z, -E, E); p.y = clamp(p.y, floor(p.x, p.z), 2500); aim();
+      v.lerp(want, 1 - exp(-dt * 9)); const p = cam.position.addScaledVector(v, dt), E = EDGE * K; p.x = clamp(p.x, -E, E); p.z = clamp(p.z, -E, E); p.y = clamp(p.y, floor(p.x, p.z, p.y), 2500); aim();
     },
     goTo(q) { const K = scale(); cam.position.set(q.x * K, q.y * K, q.z * K); yaw = PI - q.heading * DEG; pitch = clamp(q.pitch * DEG, -1.55, 1.55); v.set(0, 0, 0); aim(); },
     place() { const K = scale(), p = cam.position, n = a => +a.toFixed(1); return [n(p.x / K), n(p.y / K), n(p.z / K), round((PI - yaw) / DEG % 360 + 360) % 360, round(pitch / DEG)].join(); },

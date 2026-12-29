@@ -90,7 +90,7 @@ export function createCombat(g) {
   const rack = createRack({ g, imesh, VM, S, CFG, snd: () => snd }), iMiss = imesh(voxGeo(geo(missB), .12), VM, 70), iShell = imesh(new THREE.BoxGeometry(.28, .28, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, .7) }), 160);
 
   const say = (t, d) => g.msg(t, d), ground = (x, z) => max(g.groundH(x, z, 1e4), g.waterY(x, z)), seaD = (x, z) => g.terrainH(x, z) - g.waterY(x, z), dist = (a, b) => hypot(a.x - b.x, a.y - b.y, a.z - b.z);
-  function clear(a, b) { const L = dist(a, b), n = min(70, Math.ceil(L / 9)); for (let i = 1; i < n; i++) { const t = i / n, x = mix(a.x, b.x, t), y = mix(a.y, b.y, t), z = mix(a.z, b.z, t); if (g.terrainH(x, z) > y || g.blocked(x, y, z, 0)) return false; } return true; }
+  function clear(a, b) { const L = dist(a, b), n = min(70, Math.ceil(L / 9)); for (let i = 1; i < n; i++) { const t = i / n, x = mix(a.x, b.x, t), y = mix(a.y, b.y, t), z = mix(a.z, b.z, t); if (g.terrainH(x, z, y) > y || g.blocked(x, y, z, 0)) return false; } return true; }
   const turnTo = (dir, to, m) => { const c = clamp(dir.dot(to), -1, 1), an = Math.acos(c); if (an < 1e-4) return dir; a3.crossVectors(dir, to); if (a3.lengthSq() < 1e-8) a3.set(0, 1, 0); return dir.applyAxisAngle(a3.normalize(), min(an, m)).normalize(); };
   const snd = {
     noise(fr, q, vol, dur, type = 'lowpass', end = fr * .3) { const au = g.au(); if (!au || g.muted()) return; const { a, out, nb } = au, s = a.createBufferSource(), l = a.createBiquadFilter(), e = a.createGain(), t = a.currentTime; s.buffer = nb; s.loop = true; l.type = type; l.Q.value = q; l.frequency.setValueAtTime(fr, t); l.frequency.exponentialRampToValueAtTime(max(30, end), t + dur); e.gain.setValueAtTime(vol, t); e.gain.exponentialRampToValueAtTime(.001, t + dur); s.connect(l).connect(e).connect(out); s.start(t, random()); s.stop(t + dur); },
@@ -125,7 +125,7 @@ export function createCombat(g) {
     else { const d = dist(st.p, s.p); if (d < s.c.blast) { const k = direct == st ? 1 : clamp(1.25 - d / s.c.blast, 0, 1); hurt(s.c.dmg * k, s.p); a1.subVectors(st.p, s.p).normalize(); st.v.addScaledVector(a1, 9 * k * (small ? .15 : 1)); if (!small) st.w.add(a2.randomDirection().multiplyScalar(1.6 * k)); } }
     s.life = -1; if (!small) g.impact(s.p, s.kind, s.mine);
   }
-  const solidAt = p => p.y < max(g.terrainH(p.x, p.z), g.waterY(p.x, p.z)) || g.hitAny(p.x, p.y, p.z, .1);
+  const solidAt = p => p.y < max(g.terrainH(p.x, p.z, p.y), g.waterY(p.x, p.z)) || g.hitAny(p.x, p.y, p.z, .1);
   /* what the reticle covers on screen; a ray from the camera, because the rockets start beside and below it */
   function aimPoint() {
     const o = cam.position, d = V().copy(st.p).addScaledVector(f, CFG.reticle).sub(o).normalize(), p = V(), start = max(4, a1.subVectors(st.p, o).dot(d) + 3), on = t => p.copy(o).addScaledVector(d, t); let far = CFG.aimRange, foe = null;
@@ -177,7 +177,7 @@ export function createCombat(g) {
       if (s.mine) { for (const e of S.foes) if (!e.dead && (e.k == 'ship' ? inShip(e, s.p, 3) : near(e.p, CFG.foe[e.k].r))) { explode(s, e); break; } }
       else { if (!S.dead && near(st.p, c.fuse)) explode(s, st); else { const d = dist(s.p, st.p); a1.subVectors(st.p, s.p); const cl = a1.dot(s.d) / d * s.v - st.v.dot(a1) / d; if (cl > 10 && s.kind != 'flak' && (s.tgt === st || a1.normalize().dot(s.d) > .985)) { s.eta = d / cl; if (s.eta < iT) { iT = s.eta; inc = s; } } else s.eta = null; } for (const q of S.decoys) if (s.life > 0 && s.tgt == q && near(q.p, 6)) { q.life = 0; explode(s, q); } }
       if (s.mine && s.life > 0) { const n = Math.ceil(seg); for (let i = 1; i <= n; i++) { a1.copy(old).addScaledVector(s.d, seg * i / n); if (solidAt(a1)) { s.p.copy(a1); old.copy(a1).addScaledVector(s.d, -seg / n); break; } } }
-      if (s.life > 0 && (s.mine || s.t > .08)) { const h = g.terrainH(s.p.x, s.p.z), wy = g.waterY(s.p.x, s.p.z); if (s.p.y < max(h, wy) || g.hitAny(s.p.x, s.p.y, s.p.z, .1)) { if (h < wy && s.p.y < wy) for (let i = 0; i < 6; i++) part(s.p.x + rr(-1, 1), wy + .5, s.p.z + rr(-1, 1), rr(-3, 3), rr(9, 18), rr(-3, 3), 1, 1, 3.5, .8, .9, .95, .6); s.p.copy(old); explode(s); } }
+      if (s.life > 0 && (s.mine || s.t > .08)) { const h = g.terrainH(s.p.x, s.p.z, s.p.y), wy = g.waterY(s.p.x, s.p.z); if (s.p.y < max(h, wy) || g.hitAny(s.p.x, s.p.y, s.p.z, .1)) { if (h < wy && s.p.y < wy) for (let i = 0; i < 6; i++) part(s.p.x + rr(-1, 1), wy + .5, s.p.z + rr(-1, 1), rr(-3, 3), rr(9, 18), rr(-3, 3), 1, 1, 3.5, .8, .9, .95, .6); s.p.copy(old); explode(s); } }
       if (s.life <= 0 && s.life > -.9 && s.kind != 'flak') explode(s); else if (s.life <= 0 && s.kind == 'flak' && s.life > -.9) explode(s);
     }
     S.shots = S.shots.filter(s => s.life > 0); S.inc = inc; S.eta = iT;
@@ -255,7 +255,7 @@ export function createCombat(g) {
     if (e.ctl) { if (!e.hop) { e.hop = 1; e.vy = rr(5, 9); e.rx = rr(-2, 2); e.rz = rr(-3.4, 3.4); } const gh = g.groundH(e.p.x, e.p.z, e.p.y + 1.5); e.vy -= 20 * dt; e.p.y += e.vy * dt; const up = e.p.y > gh + .1; if (!up) { e.p.y = gh; if (e.vy < -5) { e.vy *= -.25; e.rx *= .4; e.rz *= .4; } else { e.vy = 0; e.rx = e.rz = 0; } } e.v.multiplyScalar(Math.exp(-dt * (up ? .2 : 3))); if (!g.blocked(e.p.x + e.v.x * dt, e.p.y + 1.3, e.p.z + e.v.z * dt, .9)) { e.p.x += e.v.x * dt; e.p.z += e.v.z * dt; } else e.v.multiplyScalar(-.2); e.o.rotation.x += e.rx * dt; e.o.rotation.z += e.rz * dt; e.o.position.copy(e.p); if (random() < dt * 20) part(e.p.x, e.p.y + 1.2, e.p.z, 0, 5, 0, 1.6, .8, 4, .1, .1, .1, .6); if (random() < dt * 16) part(e.p.x, e.p.y + .8, e.p.z, 0, 3.5, 0, .5, .8, 1.8, 4, 1.6, .3, .7, 1); if (e.dt > 11 || hypot(e.p.x - st.p.x, e.p.z - st.p.z) > 350) drop(e); return; }
     if (e.k == 'tank') { if (random() < dt * 22) part(e.p.x, e.p.y + 2, e.p.z, 0, 6, 0, 1.8, 1, 5, .1, .1, .1, .6); if (random() < dt * 14) part(e.p.x, e.p.y + 1.6, e.p.z, 0, 4, 0, .5, 1, 2.2, 4, 1.6, .3, .7, 1); if (e.dt > 14) drop(e); return; }
     e.v.y -= 20 * dt; e.v.multiplyScalar(1 - .25 * dt); e.p.addScaledVector(e.v, dt); e.o.rotation.y += e.spin * dt; e.o.rotation.z += e.spin * .4 * dt; e.o.position.copy(e.p); if (random() < dt * 60) { part(e.p.x, e.p.y, e.p.z, 0, 1, 0, 2, 1.2, 4.5, .1, .1, .1, .6); part(e.p.x, e.p.y, e.p.z, 0, 1, 0, .4, 1.2, 2.4, 4, 1.7, .3, .7, 1); }
-    if (e.p.y < max(g.waterY(e.p.x, e.p.z), g.terrainH(e.p.x, e.p.z)) || g.blocked(e.p.x, e.p.y, e.p.z, 0) || e.dt > 12) { boom(e.p, 1.2); g.impact(e.p, 'wreck'); chew(e, null, 0, 15, 0, 520); drop(e); }
+    if (e.p.y < max(g.waterY(e.p.x, e.p.z), g.terrainH(e.p.x, e.p.z, e.p.y)) || g.blocked(e.p.x, e.p.y, e.p.z, 0) || e.dt > 12) { boom(e.p, 1.2); g.impact(e.p, 'wreck'); chew(e, null, 0, 15, 0, 520); drop(e); }
   }
 
   function target(dt) {

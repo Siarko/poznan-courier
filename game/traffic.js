@@ -1,3 +1,4 @@
+import { onRamp } from './garages.js';
 import * as THREE from 'three';
 import { voxGeo, voxelize, meshVox, voxMaterial, shadowInstanced } from './voxel.js';
 import { FULL, withBand, buildKit, kitDepthMaterial } from './lod.js';
@@ -29,7 +30,7 @@ export function createTraffic({ scene, Batch, M4, CYL, V, st, smashFx, base }) {
 
   const load = Promise.all(['traffic', 'flow', 'signals'].map(f => fetch(base + `poznan/${f}.json`).then(r => r.json()))).then(([D, daily, signals]) => {
     E = readStreets(D); if (signals.streets != E.length) signals = null; // made from another map
-    flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS }); flow.setHour(hour); net = createJunctions(E, flow, signals); posts = signals?.posts || []; for (const k in signals?.tracks) tracks[k] = signals.tracks[k];
+    flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS }); for (const q of E) if (onRamp(q.p)) flow.live[q.i * 2] = flow.live[q.i * 2 + 1] = 0; flow.setHour(hour); net = createJunctions(E, flow, signals); posts = signals?.posts || []; for (const k in signals?.tracks) tracks[k] = signals.tracks[k];
     for (const [at, q] of readRoutes(D).entries()) { q.cross = signals?.routes[at] || []; q.tracks = signals?.routeTracks[at]; q.on = []; if (signals?.flip.includes(at)) turnRound(q); routes.push(q); const gap = q.k == 'p' ? 5200 : q.k == 't' ? 2500 : 2300, n = max(1, Math.round(q.L / gap)); for (let i = 0; i < n; i++) pt.push({ r: q, k: q.k, s: (i + random() * .6) / n * q.L, v: 0, vm: q.k == 'p' ? rr(19, 26) : q.k == 't' ? rr(9.5, 12) : rr(10, 13), stop: rr(100, 500), hold: 0, id: pt.length, ty: q.k == 'p' ? ['pf', 'pm', 'pm', 'pr'] : q.k == 't' ? ['tf', 'tm', 'tm', 'tr'] : ['bus'], dead: 0, hp: [], ix: 0, claims: [], next: 0, ask: 0, wait: 0, len: 0 }); q.on.push(...pt.slice(-n)); }
   }).catch(e => { api.err = String(e); });
 
