@@ -155,10 +155,23 @@ export function meshChunk(V, cx, cy, cz) {
     }
   } if (!idx.length) return null; return { pos: new Float32Array(pos), nor: new Int8Array(nor), col: new Float32Array(col), mt: new Float32Array(mt), idx: new Uint32Array(idx) };
 }
-export function build(k) { const V = SITES[k].f(), n = V.N.map(q => ceil(q / CH)), ch = []; for (let z = 0; z < n[2]; z++) for (let y = 0; y < n[1]; y++) for (let x = 0; x < n[0]; x++) { const m = meshChunk(V, x, y, z); if (m) ch.push([x, y, z, m]); }
-  // one mesh per building; each chunk knows its index range so that it can be swapped after a hit
-  let nv = 0, ni = 0; for (const c of ch) { nv += c[3].mt.length; ni += c[3].idx.length; } const big = { pos: new Float32Array(nv * 3), nor: new Int8Array(nv * 4), col: new Float32Array(nv * 3), mt: new Float32Array(nv), idx: new Uint32Array(ni) }, rg = []; nv = ni = 0; for (const [x, y, z, m] of ch) { big.pos.set(m.pos, nv * 3); big.nor.set(m.nor, nv * 4); big.col.set(m.col, nv * 3); big.mt.set(m.mt, nv); for (let i = 0; i < m.idx.length; i++) big.idx[ni + i] = m.idx[i] + nv; rg.push([x, y, z, ni, m.idx.length]); nv += m.mt.length; ni += m.idx.length; }
-  const C = V.N.map(q => ceil(q / 4)), cnt = new Uint8Array(C[0] * C[1] * C[2]); for (let z = 0, i = 0; z < V.N[2]; z++) for (let y = 0; y < V.N[1]; y++) { const b = ((z >> 2) * C[1] + (y >> 2)) * C[0]; for (let x = 0; x < V.N[0]; x++, i++) if (V.cells[i] > 1) cnt[b + (x >> 2)]++; } return { k, S: V.S, lo: V.lo, N: V.N, cells: V.cells, pal: V.pal, ty: V.ty, big, rg, cnt }; }
+/* one mesh per building; each chunk knows its index range so that it can be swapped after a hit */
+function pack(V) {
+  const n = V.N.map(q => ceil(q / CH)), ch = []; for (let z = 0; z < n[2]; z++) for (let y = 0; y < n[1]; y++) for (let x = 0; x < n[0]; x++) { const m = meshChunk(V, x, y, z); if (m) ch.push([x, y, z, m]); }
+  let nv = 0, ni = 0; for (const c of ch) { nv += c[3].mt.length; ni += c[3].idx.length; } const big = { pos: new Float32Array(nv * 3), nor: new Int8Array(nv * 4), col: new Float32Array(nv * 3), mt: new Float32Array(nv), idx: new Uint32Array(ni) }, rg = []; nv = ni = 0; for (const [x, y, z, m] of ch) { big.pos.set(m.pos, nv * 3); big.nor.set(m.nor, nv * 4); big.col.set(m.col, nv * 3); big.mt.set(m.mt, nv); for (let i = 0; i < m.idx.length; i++) big.idx[ni + i] = m.idx[i] + nv; rg.push([x, y, z, ni, m.idx.length]); nv += m.mt.length; ni += m.idx.length; } return { big, rg };
+}
+/* Voxels twice as large. A block is solid when 3 of its 8 voxels are, and takes the colour most common among those touching air. */
+function half(V) {
+  const { N, cells } = V, lo = V.lo.map(q => floor(q / 2)), M = N.map((q, i) => ceil((V.lo[i] + q) / 2) - lo[i]), o = V.lo.map((q, i) => lo[i] * 2 - q), X = N[0], XY = N[0] * N[1], out = new Uint8Array(M[0] * M[1] * M[2]), votes = new Uint16Array(256), at = new Int32Array(8);
+  for (let z = 0, p = 0; z < M[2]; z++) for (let y = 0; y < M[1]; y++) for (let x = 0; x < M[0]; x++, p++) {
+    let n = 0, mixed = false; for (let q = 0; q < 8; q++) { const a = x * 2 + o[0] + (q & 1), b = y * 2 + o[1] + (q >> 1 & 1), c = z * 2 + o[2] + (q >> 2); if (a < 0 || b < 0 || c < 0 || a >= N[0] || b >= N[1] || c >= N[2]) continue; const i = c * XY + b * X + a; if (!cells[i]) continue; if (n && cells[i] != cells[at[0]]) mixed = true; at[n++] = i; }
+    if (n < 3) continue; if (!mixed) { out[p] = cells[at[0]]; continue; }
+    let best = 0, top = -1; for (let q = 0; q < n; q++) { const i = at[q], id = cells[i], open = !cells[i - 1] || !cells[i + 1] || !cells[i - X] || !cells[i + X] || !cells[i - XY] || !cells[i + XY]; votes[id] += open ? 16 : 1; } for (let q = 0; q < n; q++) { const id = cells[at[q]]; if (votes[id] > top) { top = votes[id]; best = id; } } for (let q = 0; q < n; q++) votes[cells[at[q]]] = 0; out[p] = best;
+  }
+  return { S: V.S * 2, lo, N: M, cells: out, pal: V.pal, ty: V.ty };
+}
+export function build(k) { const V = SITES[k].f(), { big, rg } = pack(V), V2 = half(V), far = [V2, half(V2)].map(v => ({ S: v.S, lo: v.lo, N: v.N, ...pack(v) }));
+  const C = V.N.map(q => ceil(q / 4)), cnt = new Uint8Array(C[0] * C[1] * C[2]); for (let z = 0, i = 0; z < V.N[2]; z++) for (let y = 0; y < V.N[1]; y++) { const b = ((z >> 2) * C[1] + (y >> 2)) * C[0]; for (let x = 0; x < V.N[0]; x++, i++) if (V.cells[i] > 1) cnt[b + (x >> 2)]++; } return { k, S: V.S, lo: V.lo, N: V.N, cells: V.cells, pal: V.pal, ty: V.ty, big, rg, cnt, far }; }
 
 /* map bridge spans replaced by a model: x, z, radius */
 export const NODECK = [...M2.NODECK2, ...M3.NODECK3];

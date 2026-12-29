@@ -46,7 +46,7 @@ export function buildTile(D, HM, hi = false) {
   const ox = D.i * T - R, oz = D.j * T - R, sol = [], BRICK = hex('#8d5a48'), UNIT = hex('#b4b2ac'), LEDGE = hex('#e9e0cf'), RAIL = [hex('#c98f52'), hex('#8fa7a0'), hex('#d3cbbb'), hex('#a9b7c4')], DARK = hex('#3c4046');
   for (const b of DB) {
     const [H, m0, sd, rt, rh, mn, rf, geo, bs] = b, ry = onMarketSquare(b[9], D.i * T - R, D.j * T - R) && (rf >> 2) > 2, m = ry ? 0 : m0, gd = bs[0] / 10, gm = bs[1] / 10, rc = rf & 3, h = gd + H / 10, plint = !mn && gd - gm > .3, y0 = gd + (mn ? mn / 10 : plint ? 0 : -.4), wc = ry ? MARKET_COLORS[Math.abs(b[9][0] * 3 + b[9][1] * 7) % MARKET_COLORS.length] : WALL[m][sd % WALL[m].length], floors = rf >> 2, lay = LV(m, sd, floors), fh = (h - gd - mn / 10) / floors, uo = (sd % 8) / 8, rings = [], old = (m == 0 || m == 2) && floors >= 3; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; rng[++bi * 2] = ni;
-    const par = hi && !rt && m != 5 && !mn ? (old ? .5 : .8) : 0, ht = h + par;
+    const par = !rt && m != 5 && !mn ? (old ? .5 : .8) : 0, ht = h + par;
     for (let k = 9; k < b.length; k++) {
       const r = b[k], n = r.length / 2, w = new Float32Array(n * 2); let u = uo;
       for (let i = 0; i < n; i++) {
@@ -54,6 +54,9 @@ export function buildTile(D, HM, hi = false) {
         w[i * 2] = ax + ox; w[i * 2 + 1] = az + oz; if (ax < x0) x0 = ax; if (ax > x1) x1 = ax; if (az < z0) z0 = az; if (az > z1) z1 = az;
         const a = v(bx, y0, bz, nx, 0, nz, u1, 0, wc, l); v(ax, y0, az, nx, 0, nz, u, 0, wc, l); v(ax, h, az, nx, 0, nz, u, v1, wc, l); v(bx, h, bz, nx, 0, nz, u1, v1, wc, l); tri(a, a + 1, a + 2); tri(a, a + 2, a + 3);
         if (plint) { const s = nv; v(bx, gm - .5, bz, nx, 0, nz, L / 26, 0, wc, 5); v(ax, gm - .5, az, nx, 0, nz, 0, 0, wc, 5); v(ax, gd, az, nx, 0, nz, 0, .1, wc, 5); v(bx, gd, bz, nx, 0, nz, L / 26, .1, wc, 5); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); }
+        if (par && !hi) { // from afar the parapet is one sloping strip, bright from the street and from above
+          const s = nv, e = nx * .6, f = nz * .6; v(bx, h - .1, bz, nx * .8, .6, nz * .8, 0, 0, wc, 5); v(ax, h - .1, az, nx * .8, .6, nz * .8, L / 26, 0, wc, 5); v(ax - e, ht, az - f, nx * .8, .6, nz * .8, L / 26, .03, wc, 5); v(bx - e, ht, bz - f, nx * .8, .6, nz * .8, 0, .03, wc, 5); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3);
+        }
         if (hi) {
           const ux = dx / L, uz = dz / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
           if (par) box(mx - nx * .2, mz - nz * .2, ux, uz, L / 2, .2, h - .02, ht, wc, 5);
@@ -74,7 +77,7 @@ export function buildTile(D, HM, hi = false) {
       if (hi && m != 5 && !mn && spots.length) {
         spots.sort((a, d) => d[2] - a[2]); const r = b[9], dx = r[2] - r[0], dz = r[3] - r[1], L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
         spots.slice(0, old ? 3 : 4).forEach(([x, z, A], i) => { const q = (sd * 7 + i * 13) % 10 / 10; if (old) { box(x, z, ux, uz, .75, .4, h, h + 1.7 + q, BRICK, 5, DARK); if (q > .4 && A > 90) box(x + ux * 2.2, z + uz * 2.2, ux, uz, .4, .4, h, h + 1.5, BRICK, 5, DARK); } else if (floors > 4 && i == 0) { box(x, z, ux, uz, 2.6, 1.8, h, h + 2.8, wc, 5, UNIT); box(x + ux * .8, z + uz * .8, ux, uz, .08, .08, h + 2.8, h + 6.5, DARK, 5); } else { box(x, z, ux, uz, 1.1 + q, .9, h, h + 1.2 + q * .7, UNIT, 5, DARK); if (A > 200) box(x + uz * 3.4, z - ux * 3.4, ux, uz, .8, .8, h, h + 1, UNIT, 5); } });
-      } y1 = ht;
+      } if (hi) y1 = ht;
     } else {
       const cx = geo[0] / 10, cz = geo[1] / 10, hx = geo[2] / 10, hz = geo[3] / 10, an = geo[4] / 1000, ca = Math.cos(an), sa = Math.sin(an), rH = rh / 10; y1 = h + rh / 25;
       if (hi) {
@@ -162,12 +165,18 @@ export function buildTile(D, HM, hi = false) {
           else { beam(x0, y0, z0, x1, y1, z1, w, bot, tp, FC[t], t == 3 ? 6 : 5); if (t == 1 || t == 5) beam(x0, y0, z0, x1, y1, z1, w + .07, tp, tp + .12, side, 5); }
           const lo_ = Math.min(y0, y1) + bot, hi_ = Math.max(y0, y1) + tp; sol.push({ x: mx + ox, z: mz + oz, y0: lo_, y1: hi_, hx: Math.max(.12, w), hz: L / n / 2, s: ux, c: uz, fi: fr.length / 2, brk: [5, 13, 18, 3, 12, 30, 20][t], col: t == 0 ? POST : FC[t] }); fr.push(st, ni - st); } } }
   }
-  const out = { pos: pos.slice(0, nv * 3), nor: nor.slice(0, nv * 4), uv: uv.slice(0, nv * 2), cl: cl.slice(0, nv * 4), idx: idx.slice(0, ni), top, low: ymin, sol, rng };
+  /* index ranges for detail levels: buildings (same order as rng), then runs of up to 40 m, then fences (same order as fr) */
+  const parts = Array.from(rng), restEnd = fr.length ? fr[0] : ni; let run = bi < 0 ? 0 : rng[bi * 2] + rng[bi * 2 + 1];
+  for (let i = run; i < restEnd; i += 3) { const a = idx[run] * 3, b = idx[i] * 3; if (Math.hypot(pos[a] - pos[b], pos[a + 2] - pos[b + 2]) > 40) { parts.push(run, i - run); run = i; } } if (run < restEnd) parts.push(run, restEnd - run);
+  const fenceAt = parts.length / 2; for (const q of fr) parts.push(q);
+  const items = new Float32Array(parts.length * 2); for (let q = 0; q < parts.length; q += 2) { const lo = [1e9, 1e9, 1e9], hi_ = [-1e9, -1e9, -1e9], s = parts[q], n = parts[q + 1]; if (!n) continue; for (let i = s; i < s + n; i++) for (let k = 0; k < 3; k++) { const w = pos[idx[i] * 3 + k]; if (w < lo[k]) lo[k] = w; if (w > hi_[k]) hi_[k] = w; } items.set([(lo[0] + hi_[0]) / 2, (lo[1] + hi_[1]) / 2, (lo[2] + hi_[2]) / 2, Math.hypot(hi_[0] - lo[0], hi_[1] - lo[1], hi_[2] - lo[2]) / 2], q * 2); }
+  const out = { partItems: items, partRanges: Int32Array.from(parts), fenceAt, pos: pos.slice(0, nv * 3), nor: nor.slice(0, nv * 4), uv: uv.slice(0, nv * 2), cl: cl.slice(0, nv * 4), idx: idx.slice(0, ni), top, low: ymin, sol, rng };
   const F = (a, n, d) => { const o = new Float32Array((a || []).length * n); (a || []).forEach((r, i) => { for (let k = 0; k < n; k++) o[i * n + k] = r[k] / d[k]; }); return o; };
   const DK = new Map(); for (let i = 0; i < (D.d || []).length; i += 3) DK.set(D.d[i] + ',' + D.d[i + 1], D.d[i + 2] / 100);
   const Y = (a, n) => { const m = a.length / n, o = new Float32Array(m * 4); for (let i = 0; i < m; i++) { const x = a[i * n], z = a[i * n + 1]; o.set([x, z, a[i * n + 2], DK.size ? DK.get(Math.round(x * 10) + ',' + Math.round(z * 10)) ?? hAt(x, z) : hAt(x, z)], i * 4); } return o; }; // x, z, angle, height
+  out.c = Y(F(D.c, 3, [10, 10, 100]), 3);
   if (hi) {
-    out.fr = Int32Array.from(fr); out.o = Y(F(D.o, 3, [10, 10, 100]), 3); out.s = Y(F(D.s, 3, [10, 10, 100]), 3); out.u = Y(F((D.u || []).map(q => [q[0], q[1], q[2] + 157]), 3, [10, 10, 100]), 3); out.c = Y(F(D.c, 3, [10, 10, 100]), 3); out.p = [0, 1, 2, 3].map(k => Y(F((D.p || []).filter(q => q[0] == k).map(q => q.slice(1, 4)), 3, [10, 10, 100]), 3));
+    out.fr = Int32Array.from(fr); out.o = Y(F(D.o, 3, [10, 10, 100]), 3); out.s = Y(F(D.s, 3, [10, 10, 100]), 3); out.u = Y(F((D.u || []).map(q => [q[0], q[1], q[2] + 157]), 3, [10, 10, 100]), 3); out.p = [0, 1, 2, 3].map(k => Y(F((D.p || []).filter(q => q[0] == k).map(q => q.slice(1, 4)), 3, [10, 10, 100]), 3));
     { const zb = []; for (const q of D.z || []) (zb[q[0]] ||= []).push(q.slice(1, 4)); out.z = []; zb.forEach((a, k) => { out.z.push([k, Y(F(a, 3, [10, 10, 100]), 3)]); }); }
     for (let i = 0; i < out.c.length; i += 4) { const [x, z, a, y] = out.c.subarray(i, i + 4); sol.push({ x: x + ox, z: z + oz, y0: y, y1: y + 1.45, hx: .92, hz: 2.15, s: Math.sin(a), c: Math.cos(a), ci: i / 4, brk: 7 }); } return out;
   }

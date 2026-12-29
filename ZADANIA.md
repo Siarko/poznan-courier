@@ -7,9 +7,9 @@
 - W OpenStreetMap jest 250 oznaczonych wjazdów podziemnych i 243 bez typu. Obrysów prawie nie ma.
 - Dziewięć obecnych garaży naziemnych jest w `courier.js` (`PL`).
 
-## Potem: LOD
-- Po dodaniu mostów i detali: +13% trójkątów, +30–50% wywołań rysowania.
-- Pomysły: wspólna siatka na detale kwadratu, krótszy zasięg detali, uproszczone zabytki z daleka, wyłączanie miasta pod ziemią.
+## Potem: dalsze zmniejszanie liczby wywołań rysowania
+- Zostały głównie dalekie budynki i teren (po jednym na kwadrat) oraz auto gracza (ok. 33 części).
+- Pomysły: łączenie dalekich budynków z kilku kwadratów, jedna siatka auta, wyłączanie miasta pod ziemią.
 
 ## Znane uproszczenia
 - Rozstaw filarów mostów Chrobrego, Mieszka I i Królowej Jadwigi jest przybliżony, mosty Berdychowskie są za niskie.
@@ -17,4 +17,4 @@
 - Wydajność mierzona tylko programowym rysowaniem, nie na prawdziwej karcie.
 
 ## Zrobione
-Miasto, ruch, niszczenie, kurier, 50 modeli zabytków i mostów, mapa z 26.12.2026, detale.
+Miasto, ruch, niszczenie, kurier, 50 modeli zabytków i mostów, mapa z 26.12.2026, detale, poziomy szczegółów (LOD).

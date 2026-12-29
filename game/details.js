@@ -3,7 +3,7 @@ export const COUNT = 32;
 export function createDetails({ Batch, CYL, M4, voxGeo }) {
   const ICO = new THREE.IcosahedronGeometry(1, 1), CONE = new THREE.ConeGeometry(1, 1, 8), D = [];
   /* v: voxel edge, h: height, w: collision reach, q: speed kept after a hit, s: size variation, t: tint variation */
-  const def = (k, v, h, w, q, col, f, o = {}) => { const b = new Batch(), B = (x, y, z, a, e, c, p) => b.box(x, y, z, a, e, c, p), G = (g, x, y, z, a, e, c, p, r = [0, 0, 0]) => b.geom(g, M4(x, y, z, ...r, a, e, c), p); f(B, G); D[k] = { g: voxGeo(b.build(), v), h, w, q, n: Math.round(6 + w * h * 8), col: col.map(c => new THREE.Color(c).toArray()), ...o }; };
+  const def = (k, v, h, w, q, col, f, o = {}) => { const b = new Batch(), B = (x, y, z, a, e, c, p) => b.box(x, y, z, a, e, c, p), G = (g, x, y, z, a, e, c, p, r = [0, 0, 0]) => b.geom(g, M4(x, y, z, ...r, a, e, c), p); f(B, G); const geo = b.build(); D[k] = { g: voxGeo(geo, v), far: voxGeo(geo, v * 2), h, w, q, n: Math.round(6 + w * h * 8), col: col.map(c => new THREE.Color(c).toArray()), ...o }; };
   const ST = '#5c6166', SD = '#3c4046', WD = '#9a6a42', WL = '#b98a5c', GY = '#c9c6bd', RD = '#b8382c', YL = '#e0b13c', BL = '#3f6fa5', GR = '#4f8a4a', WH = '#ece8de', L1 = '#5f8a3c', L2 = '#6f9c46', L3 = '#4f7834';
   def(0, .3, 1.3, .9, .985, [L1, L3, '#5a4030'], (B, G) => { G(ICO, 0, .55, 0, .95, .75, .9, L1); G(ICO, .5, .45, .3, .6, .5, .6, L2); G(ICO, -.45, .5, -.3, .6, .55, .6, L3); }, { s: .5, t: .25 });
   def(1, .28, 1, .8, .985, [L3, L1], (B, G) => { G(ICO, 0, .42, 0, .7, .55, 1, L3); G(ICO, .2, .5, -.5, .5, .45, .5, L1); G(ICO, -.1, .4, .6, .5, .42, .5, L2); }, { s: .55, t: .3 });

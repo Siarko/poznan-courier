@@ -559,7 +559,7 @@ function visuals(dt){drawWind();car.position.copy(st.p);car.quaternion.copy(st.q
  const wy=waterY(st.p.x,st.p.z);if(st.p.y<wy+4&&st.near&&st.v.length()>8&&terrainH(st.p.x,st.p.z)<wy)puff(V(st.p.x+R(-1,1),wy+.2,st.p.z+R(-1,1)).addScaledVector(f,-1.5),V(R(-2,2),3,R(-2,2)),'#e6f4f8',.4,1.7);
  spinners.forEach((s,i)=>s.rotation.z+=dt*(i?1.1:.7));for(const o of rings)if(!o.got)o.scale.setScalar(1+Math.sin(time*2.5+o.position.x)*.025);
  sky.position.copy(cam.position);skyMat.uniforms.time.value=time;water.position.set(Math.round(cam.position.x/42.42)*42.42,0,Math.round(cam.position.z/42.42)*42.42);water.material.normalMap.offset.set(time*.02,time*.013);
- sun.target.position.copy(st.p).addScaledVector(camDir,45);sun.position.copy(sun.target.position).addScaledVector(sun.dir,420)}
+ sun.target.position.copy(st.p).addScaledVector(camDir,45);sun.position.copy(sun.target.position).addScaledVector(sun.dir,420);city?.lod(cam.position,sun)}
 function logic(dt){
  if(st.p.y<waterY(st.p.x,st.p.z)-.6&&terrainH(st.p.x,st.p.z)<waterY(st.p.x,st.p.z)&&!st.fly){st.v.multiplyScalar(1-dt*2.5);st.sink+=dt;if(st.sink>1.1){respawn();msg('Auto nie pływa. Następnym razem F przed wodą.',3)}}else st.sink=0;
  if(u.y<.25&&st.v.length()<3){st.flip+=dt;if(st.flip>1.4){const y=Math.atan2(f.x,f.z);st.q.setFromAxisAngle(V(0,1,0),y);st.p.y+=1;st.v.set(0,0,0);st.w.set(0,0,0);st.flip=0}}else st.flip=0;
