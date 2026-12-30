@@ -70,6 +70,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `relief.js` | teren zmieniony ręcznie i pomalowana ziemia: kawałki 50 m, wysokość po zmianach, zapis; działa na stronie, w workerze i w node |
 | `cut-view.js` | wygląd i kolizje otworów: wycinanie w shaderze, doły, ściany przeciętych budynków |
 | `roads.js` | ulice, ścieżki i tory jako krzywe: przekrój, przebieg, wiersze `r`, `rt`, `st` w kwadratach po zmianach; bez three.js |
+| `decks.js` | mosty jako obiekty i wszystko, co leży ponad ziemią: płyta mostu, wysokość ulicy na niej, przęsła zmienionych ulic z krawędziami i linie (`k`), filary; bez three.js |
 | `markings.js` | linie na jezdni (`y`) po zmianie ulic; ta sama reguła co w `map/junctions.mjs`, zmieniaj obie naraz |
 | `tunnels.js`, `tunnel-view.js`, `tunnel-styles.js` | tunele z edytora: krzywa z przekrojami, części pod ziemią i otwarte, wykop; siatka i kolizje; kształty przekroju |
 | `examples/` | model i tekstura próbna, używa ich też test `editor` |
@@ -124,7 +125,7 @@ Te trzy dopisuje `map/junctions.mjs`:
 - `look: [x, z]` w kopii to miejsce, którego wygląd ma ta kopia, bo wygląd drzew, aut i krzaków jest losowany z położenia.
 - Kawałek płotu ma identyfikator `osm:w…/x,z` (pierwszy punkt kawałka). Stare wpisy `fence@x,z` nadal działają.
 - Zmiana podziału płotów na odcinki albo przeliczenie mapy, które je przesunie, unieważnia wpisy płotów.
-- Po usuniętym zabytku zostaje pusty plac: jego listy `skip`, `NODECK`, `NOFENCE` i `NOTREE` w kodzie nadal działają. Mostów i torów edytor nie usuwa.
+- Po usuniętym zabytku zostaje pusty plac: jego listy `skip`, `NODECK`, `NOFENCE` i `NOTREE` w kodzie nadal działają. Mosty usuwa się w trybie „Drogi i mosty”.
 - Ruch uliczny nie wie o modelach ani dołach.
 - `city.H` w dole daje jego dno, `city.ground` zawsze teren sprzed kopania.
 
@@ -137,7 +138,7 @@ Te trzy dopisuje `map/junctions.mjs`:
 | `gizmo.js`, `transform.js` | strzałki, trzy pierścienie obrotu i uchwyty skali; przesuwanie, obrót, skala, skoki i wpisywane liczby |
 | `brush.js` | malowanie i zamalowywanie otworów |
 | `bore.js`, `bore-view.js`, `bore-profile.js` | narzędzia „Tunel” i „Nowy tunel”: wybieranie i przeciąganie; tunel widoczny przez ziemię, punkty i uchwyty; przekrój podłużny na dole |
-| `streets.js` | tryb „Drogi i tory”: wybieranie krzywej i punktów, przesuwanie, rysowanie, odcinki i pasy |
+| `streets.js`, `street-profile.js` | tryb „Drogi i mosty”: wybieranie krzywej, mostu i punktów, ramka, strzałki, rysowanie (także po moście), odcinki i pasy; widok z boku |
 | `sculpt.js` | pędzle terenu: podnieś, obniż, wygładź, wyrównaj, rampa, garby, maluj, przywróć |
 | `library.js`, `shelf.js`, `panels.js`, `names.js` | biblioteka modeli i tekstur; półka na dole z katalogami; panel z prawej; polskie nazwy rodzajów |
 | `history.js`, `draft.js` | wspólne cofanie; wersja robocza w IndexedDB |
@@ -159,7 +160,12 @@ Te trzy dopisuje `map/junctions.mjs`:
 - Odcinek (`sections`) zaczyna się w punkcie `at` i ma pasy od lewej do prawej: `lane` i `bus` tworzą jezdnię, `walk`, `cycle`, `parking`, `green`, `track` leżą obok. `blend` to metry, na których szerokość przechodzi z poprzedniego odcinka.
 - `layStreets` usuwa z kwadratu wiersze dawnej krzywej (`belongs`), dodaje nowe, zdejmuje z jezdni drzewa, auta i słupy, otwiera płoty i liczy linie od nowa. Pasy obok jezdni są w kluczu `st`: `[rodzaj, szerokość, x, z, …]` w decymetrach, tylko w zmienionych kwadratach.
 - `base/passing.json` mówi, w plikach których kwadratów leżą krzywe przechodzące przez dany kwadrat.
-- Mostów i tuneli drogowych nie da się jeszcze zmieniać. Ruch, światła i nawigacja kuriera jeżdżą po dawnej sieci.
+- Punkt krzywej może mieć `y` (wysokość nawierzchni, brak = na ziemi), `g` (wysokość ziemi pod nim, dla kwadratów, które jej nie widzą) i `deck` (identyfikator mostu, za którym idzie). Ulica z `y` leży na przęsłach `k`, które robi `layAbove` w `decks.js`; usunięta ulica zabiera swoje przęsła, płyty i filary.
+- Most to obiekt `{ id: 'bridge@x,z', kind: 'bridge', style, foot, rail, model, name, street, pylon, deck: [[x, z, y, lewa, prawa krawędź, normalna x, z], …] }`. Bazę mostów (`data/base/bridges.json`, 222 sztuki) i wysokości `y` krzywych leżących na płytach tworzy `map/decks.mjs`. Most z własnym modelem (`model`, klucz z `SITES`) przesuwa się i obraca w całości, a model idzie za nim (`placeBridge` w `edits.js`), usunięty trafia do `razed`.
+- Dwie jezdnie Mostu Dworcowego, Lecha i Berdychowskich to osobne mosty.
+- 13. element wiersza `k` to głębokość ścian pod przęsłem przy ziemi (zmieniona ulica między mostem a ziemią).
+- W kwadracie ze zmienionymi ulicami sygnalizator stoi tylko tam, gdzie w pobliżu jest ulica (`restreeted` w `city.js`).
+- Skarp i nawierzchni w terenie usunięcie ulicy nie rusza, robi to tryb Teren. Tuneli drogowych nie da się jeszcze zmieniać. Ruch, światła i nawigacja kuriera jeżdżą po dawnej sieci.
 
 ### Teren zmieniony ręcznie
 - Wysokość = `mix(teren z mapy, cel, siła) + przesunięcie`, trzy liczby co 1 m (`goal`, `hold`, `lift` w `relief.js`), tylko w kawałkach 50 m, po których szedł pędzel. Teren z mapy zostaje pod spodem, więc nowy import nie kasuje pagórków. W pliku: `terrain`, `ground` (nawierzchnie co 0,5 m i ich lista `palette`).
@@ -189,7 +195,7 @@ Te trzy dopisuje `map/junctions.mjs`:
 - Kopie jednego modelu mają wspólne kostki i jeden `Pool` na poziom szczegółów (`shapes` w `landmark-view.js`). Trafiona kopia dostaje własne kostki i siatkę (`detach`). `SITES[…].shape` to `klucz@numer`, numer rośnie przy zmianie kształtu.
 
 ### Świat: baza, zmiany, kwadraty
-Projekt formatu i etapy (zatwierdzone przez M 2026-12-29): https://claude.ai/artifact/XJ4PbNtLA6GayFXcLihKL7. Kolejność etapów i wygląd edytora ustala nowszy projekt, zatwierdzony przez M 2026-12-30: https://claude.ai/artifact/KRzh3oEhLbWp7rBvYYo8vL. Zrobione są etapy 1 (obiekty), 2 (biblioteka, przechylanie, skala, budynek jako model), 3 (teren) i 4 (otwory z zakresem wysokości i tunele), z etapu 5 (drogi, tory, mosty) gotowa jest pierwsza z trzech części: krzywe z pasami; dalej trasy, światła i ruch, potem mosty i tunele drogowe. M 2026-12-30: kolejne etapy robimy po kolei, bez czekania na ocenę każdego.
+Projekt formatu i etapy (zatwierdzone przez M 2026-12-29): https://claude.ai/artifact/XJ4PbNtLA6GayFXcLihKL7. Kolejność etapów i wygląd edytora ustala nowszy projekt, zatwierdzony przez M 2026-12-30: https://claude.ai/artifact/KRzh3oEhLbWp7rBvYYo8vL. Zrobione są etapy 1 (obiekty), 2 (biblioteka, przechylanie, skala, budynek jako model), 3 (teren) i 4 (otwory z zakresem wysokości i tunele), z etapu 5 (drogi, tory, mosty) gotowe są krzywe z pasami, sprzątanie resztek i mosty jako obiekty; kolejność reszty jest w projekcie https://claude.ai/artifact/9gZSYJ9BHPSYxrMYjY5wgU. M 2026-12-30: kolejne etapy robimy po kolei, bez czekania na ocenę każdego.
 - `data/base/I_J.json` to baza: obiekty z importu, których nikt nie edytuje ręcznie. Budynki, płoty, obszary i krzywe są w tabelach (`columns`, `rows`), rzeczy (drzewa, latarnie, detale) w listach liczb z identyfikatorami tam, gdzie zna je OpenStreetMap. `ground` to teren bez dróg, zapisany jak `h`. `base/world.json` ma punkt zero, datę danych i trasy.
 - Czytaj bazę tylko przez `readBase`. Krzywa ma tam punkty (identyfikator punktu jest wspólny dla ulic, które się w nim łączą) i odcinki z pasami od lewej do prawej.
 - Identyfikator: `osm:w…`/`r…`/`n…`, `u:…` dodane ręcznie, `rodzaj@x,z` dla rzeczy bez własnego numeru (krzaki, auta), `landmark:klucz` dla zabytków, `osm:w…/x,z` dla kawałka płotu.
@@ -248,7 +254,7 @@ Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, 
 7. W `map/`: `node junctions.mjs out` porządkuje skrzyżowania i mosty: linie, barierki, płoty, sygnalizację i słupy na jezdni, wjazdy. Uruchamiaj raz, na świeżych danych.
 8. W `map/`: `node signals.mjs out` (ok. 10 s) tworzy `out/signals.json`.
 9. Skopiuj `map/out` do `game/city/data`, ale nie kasuj tam `edits.json` ani `atlas/`: to zmiany z edytora, `map/` ich nie tworzy.
-10. W `map/`: `node base.mjs ../game/city/data ../game/city/data/base` tworzy bazę z gotowych kwadratów i pliku `source.json`, który zapisuje `prep.py` (`source.py`). Potem `node passing.mjs ../game/city/data` (krzywe wchodzące do sąsiednich kwadratów), `node places.mjs ../game/city/data` (nazwy ulic do szukania w edytorze) i w `tests/`: `node world.mjs` oraz `node overview.mjs` (obraz miasta do mapy w rogu edytora, `data/overview.webp`). Datę danych popraw w `base.mjs`.
+10. W `map/`: `node base.mjs ../game/city/data ../game/city/data/base` tworzy bazę z gotowych kwadratów i pliku `source.json`, który zapisuje `prep.py` (`source.py`). Potem `node decks.mjs ../game/city/data` (mosty i wysokości ulic na płytach, raz na świeżej bazie), `node passing.mjs ../game/city/data` (krzywe wchodzące do sąsiednich kwadratów), `node places.mjs ../game/city/data` (nazwy ulic do szukania w edytorze) i w `tests/`: `node world.mjs` oraz `node overview.mjs` (obraz miasta do mapy w rogu edytora, `data/overview.webp`). Datę danych popraw w `base.mjs`.
 
 Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań drzewa mogą stanąć w modelu. Sprawdza to `pr.mjs`, a wyjątki są w `NOTREE`.
 
@@ -275,7 +281,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
 - `spot`: zrzuty dowolnych miejsc z pliku `F=widoki.json`, `{nazwa: [x, y, z, cel x, y, z]}`
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
-- `node editor.mjs` (ok. 15 min, `PART=move|select|kinds|cuts|gates|tunnel|passage|roads|library|folders|pose|solid|things|built|paint|terrain|views|play` = jedna część, `move` mierzy kamerę z siedmiu wysokości i kątów, `KINDS=tree,bench` = wybrane rodzaje, `pose` to przechylanie i skala, `solid` budynek zamieniony na model, `QUICK=1` pomija w nim próbę każdego rodzaju; najwyżej dwie części naraz, bo inaczej miasto nie zdąży się wczytać): edytor świata: zaznaczanie, przesuwanie, obrót, powielanie, usuwanie i przywracanie każdego rodzaju obiektu, otwory, atlas ze stu kopiami i teksturami, zapis, odczyt i `publish.mjs`, „Zagraj tutaj”, zrzuty `output/editor_*`
+- `node editor.mjs` (ok. 15 min, `PART=move|select|kinds|cuts|gates|tunnel|passage|roads|avenida|bridges|library|folders|pose|solid|things|built|paint|terrain|views|play` = jedna część, `avenida` to sprzątanie i rysowanie od nowa skrzyżowania z Mostem Dworcowym, `bridges` zwykły most, `move` mierzy kamerę z siedmiu wysokości i kątów, `KINDS=tree,bench` = wybrane rodzaje, `pose` to przechylanie i skala, `solid` budynek zamieniony na model, `QUICK=1` pomija w nim próbę każdego rodzaju; najwyżej dwie części naraz, bo inaczej miasto nie zdąży się wczytać): edytor świata: zaznaczanie, przesuwanie, obrót, powielanie, usuwanie i przywracanie każdego rodzaju obiektu, otwory, atlas ze stu kopiami i teksturami, zapis, odczyt i `publish.mjs`, „Zagraj tutaj”, zrzuty `output/editor_*`
 - `node loading.mjs`: jak szybko edytor wczytuje miasto po skoku i w locie (`NET=` opóźnienie sieci w ms, `MBPS=` łącze)
 - `node city.mjs` (ok. 1 min): mapa bez gry: granica importów, demo z warstwami i bez, zrzuty `output/city_*.jpg`
 - bez przeglądarki: `node world.mjs` (ok. 5 s) baza przeliczona na kwadraty ma dać dokładnie te same wiersze, do tego zmiany obiektów i odczyt `edits.json` w wersji 1, `node streets.mjs [co który kwadrat]` czy każdy wiersz ulicy należy do jednej krzywej z bazy i czy linie wychodzą te same, `node jn.mjs ../game/city/data` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node lights.mjs [minuty] [miejsce]` skrzyżowania: pojazdy wjeżdżające w siebie, przejazdy na czerwonym, przepustowość, czekanie i czas procesora (`WHERE=5` = najgorsze miejsca, `PAIRS=1` = opis par, `SEED=1` = powtarzalny przebieg; zatory widać dopiero po ok. 10 minutach ruchu na Kaponierze), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node smooth.mjs ../game/city/data [-v]` równość dróg i torów: odstępstwo nawierzchni od profilu, zmiana nachylenia na 8 m, spadki (`-v` = 30 najgorszych miejsc; przy tunelach bywają fałszywe trafienia), `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/city/data/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/city/data/` rzeczy w modelach, `node gb.mjs` garaże w budynkach

@@ -11,7 +11,7 @@
 {"kind":"area","columns":[],"rows":[
 
 ]},
-{"kind":"curve","columns":["id","type","name","nodes","xz","section"],"rows":[
+{"kind":"curve","columns":["id","type","name","nodes","xz","section","y"],"rows":[
 ["osm:w443637453","tertiary","Swarzędzka",[4411926064,2030174773],[6528.3,-4524.65,6523.46,-4567.97],{"on":"ground","width":9.5,"forward":2,"back":1,"marked":true}],
 ["osm:w443637454","tertiary","Swarzędzka",[2030174773,4411926065],[6523.46,-4567.97,6518.21,-4610.39],{"on":"ground","width":6.5,"forward":1,"back":1,"marked":true}],
 ["osm:w1065208337","footway",null,[8441892216,9782404049,9782404048,9782404047,9782404046],[6513.88,-4559.31,6511.02,-4561.75,6506.74,-4562.48,6498.5,-4561.08,6496.95,-4560.39],{"on":"ground","width":2.4}],

@@ -353,7 +353,7 @@
 ["osm:w431546396","sand",[[-246.4,-882.7,-242.6,-879.5,-234.5,-888.6,-238.4,-892]]],
 ["osm:w433265976","paved",[[-400.9,-536.9,-396,-536.5,-395.2,-549.2,-400.1,-549.5]]]
 ]},
-{"kind":"curve","columns":["id","type","name","nodes","xz","section","footway","service"],"rows":[
+{"kind":"curve","columns":["id","type","name","nodes","xz","section","footway","service","y"],"rows":[
 ["osm:w16125979","tertiary","Aleja Niepodległości",[162724166,11799961853,265627120,6435984849,450152529],[-359.15,-916.6,-379.51,-909.06,-382.3,-907.12,-384.4,-905.47,-402.94,-888.03],{"on":"ground","width":4,"forward":1,"back":0,"marked":true,"oneway":true}],
 ["osm:w23004198","tertiary","Generała Tadeusza Kutrzeby",[14163519601,317728356],[-330.14,-897,-299.97,-873.77],{"on":"ground","width":6.5,"forward":2,"back":0,"marked":true,"oneway":true}],
 ["osm:w24509058","tertiary","Północna",[266538394,2929471279,2167025044,4456840201,2167025031,2929471278],[-0.78,-741.22,15.88,-738.59,34.53,-736.34,244.83,-711.89,255.68,-710.81,288,-707.27],{"on":"ground","width":6.5,"forward":2,"back":0,"marked":true,"oneway":true}],

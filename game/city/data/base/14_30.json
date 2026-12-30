@@ -20,7 +20,7 @@
 ["osm:w27991635","water",[[-1660,6318,-1488.3,6355.9,-1476,6295.2,-1649.5,6257.3]],4.4],
 ["osm:w27991638","water",[[-1808.5,6286.5,-1700.4,6312.2,-1682.3,6252.1,-1797.3,6231.1]],6.8]
 ]},
-{"kind":"curve","columns":["id","type","nodes","xz","section","name"],"rows":[
+{"kind":"curve","columns":["id","type","nodes","xz","section","name","y"],"rows":[
 ["osm:w14991984","motorway_link",[148056450,3003153122,3003153119],[-1820.58,6094.98,-1862.47,6078.85,-1877.25,6073.32],{"on":"ground","width":4.5,"forward":1,"back":0,"marked":true,"oneway":true}],
 ["osm:w39413962","motorway",[8439609055,148056450],[-1575.89,6127.02,-1820.58,6094.98],{"on":"ground","width":16,"forward":4,"back":0,"marked":true,"oneway":true},"Autostrada Wolności"],
 ["osm:w39413987","motorway",[472212735,2702019118],[-1613.21,6133.86,-1445.17,6155.81],{"on":"ground","width":16,"forward":4,"back":0,"marked":true,"oneway":true}],

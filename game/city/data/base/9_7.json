@@ -260,7 +260,7 @@
 ["osm:w1464036510","residential",[[-4420.6,-5098,-4337.7,-4980.1,-4288.6,-5014.6,-4371.4,-5132.5]]],
 ["osm:w1075381681","pitch",[[-4493.1,-5100.7,-4481.6,-5084.3,-4470,-5092.4,-4481.6,-5108.8]]]
 ]},
-{"kind":"curve","columns":["id","type","name","nodes","xz","section","service","footway"],"rows":[
+{"kind":"curve","columns":["id","type","name","nodes","xz","section","service","footway","y"],"rows":[
 ["osm:w28649470","residential","Eugeniusza Paukszty",[13429552248,2496078010,314890030],[-4285.65,-5022.8,-4321.54,-5076.21,-4369.64,-5139.11],{"on":"ground","width":5.5,"forward":1,"back":1}],
 ["osm:w28649472","residential","Czesława Miłosza",[13429552245,13429552299],[-4266.57,-5019.18,-4226.49,-5047.24],{"on":"ground","width":5.5,"forward":1,"back":1}],
 ["osm:w165286671","residential","Jacka Kaczmarskiego",[314890030,2496078030,1768425351],[-4369.64,-5139.11,-4335.64,-5164.36,-4305.04,-5181],{"on":"ground","width":5.5,"forward":1,"back":1}],

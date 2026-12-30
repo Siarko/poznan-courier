@@ -8,7 +8,7 @@
 {"kind":"area","columns":["id","cover","rings"],"rows":[
 ["osm:w1058126606","farmland",[[7606.1,-7147.1,7634,-7063.2,7991.8,-7182.5,8029.7,-7288]]]
 ]},
-{"kind":"curve","columns":[],"rows":[
+{"kind":"curve","columns":["y"],"rows":[
 
 ]}
 ],"things":[

@@ -548,7 +548,7 @@
 ["osm:w463237049","grass",[[1831.8,2879.9,1832,2882.3,1841.1,2881.5,1840.9,2879.1,1838.5,2879.3,1837.8,2871.1,1833.2,2871.3,1833.9,2879.7]]],
 ["osm:w463459649","grass",[[1669.2,2978.6,1673.5,2983.6,1680.4,2977.6,1676.1,2972.6]]]
 ]},
-{"kind":"curve","columns":["id","type","name","nodes","xz","section","service","footway"],"rows":[
+{"kind":"curve","columns":["id","type","name","nodes","xz","section","service","footway","y"],"rows":[
 ["osm:w18385505","tertiary","Inflancka",[189504975,2869046866],[1858.6,2755.37,1871.83,2744.56],{"on":"ground","width":4,"forward":1,"back":0,"marked":true,"oneway":true}],
 ["osm:w28774699","living_street","Osiedle Polan",[3731575805,2869046893,1949818387,316396813],[1926.89,2523.77,1925.45,2525.02,1915.15,2532.2,1912.89,2534.44],{"on":"ground","width":5,"forward":1,"back":1}],
 ["osm:w28774701","living_street","Osiedle Polan",[316396818,2869046864,316396824],[1825.29,2734.56,1841.53,2755.09,1848.92,2764.13],{"on":"ground","width":5,"forward":1,"back":1}],

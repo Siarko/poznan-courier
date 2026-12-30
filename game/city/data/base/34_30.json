@@ -8,7 +8,7 @@
 {"kind":"area","columns":[],"rows":[
 
 ]},
-{"kind":"curve","columns":["id","type","nodes","xz","section"],"rows":[
+{"kind":"curve","columns":["id","type","nodes","xz","section","y"],"rows":[
 ["osm:w369073834","path",[3728979301,3728979299,3728979298],[8418,6234.32,8553.1,6273.28,8688.81,6311.38],{"on":"ground","width":2.2}]
 ]}
 ],"things":[

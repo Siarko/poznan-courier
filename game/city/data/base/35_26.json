@@ -9,7 +9,7 @@
 {"kind":"area","columns":[],"rows":[
 
 ]},
-{"kind":"curve","columns":["id","type","service","nodes","xz","section"],"rows":[
+{"kind":"curve","columns":["id","type","service","nodes","xz","section","y"],"rows":[
 ["osm:w611668999","service","driveway",[4526483300,5790661971,5790661972,5790661875,5790661874],[8783.83,4129.02,8787.45,4129.24,8837.15,4132.26,8884.8,4137.99,8893.62,4131.78],{"on":"ground","width":4}]
 ]}
 ],"things":[

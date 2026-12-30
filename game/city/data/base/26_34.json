@@ -8,7 +8,7 @@
 {"kind":"area","columns":[],"rows":[
 
 ]},
-{"kind":"curve","columns":["id","type","nodes","xz","section"],"rows":[
+{"kind":"curve","columns":["id","type","nodes","xz","section","y"],"rows":[
 ["osm:w166331372","track",[1777856127,1777856121],[4063.94,8359.95,3915.86,8437.23],{"on":"ground","width":3}],
 ["osm:w166331377","track",[1777856136,1777856128],[4000.57,8235.94,3810.06,8333.93],{"on":"ground","width":3}],
 ["osm:w166331380","track",[1777856129,1777856124],[4040.33,8313.74,3875.25,8397.58],{"on":"ground","width":3}],

@@ -15,7 +15,7 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
   2. Biblioteka z katalogami, obrót w każdej osi, skalowanie, budynek zamieniany na model: zrobione, czeka na ocenę M.
   3. Teren: pędzle, rampa, garby, malowanie nawierzchni: zrobione, czeka na ocenę M.
   4. Otwory z zakresem wysokości i tunele: zrobione, czeka na ocenę M.
-  5. Drogi, tory i mosty: część 1 (krzywe z pasami) zrobiona, czeka na ocenę M. Zostały: trasy, światła i ruch; mosty i tunele drogowe. 6. Budowanie od zera i grupy. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
+  5. Drogi, tory i mosty: krzywe z pasami, sprzątanie resztek i mosty zrobione, czekają na ocenę M; dalsze kroki niżej. 6. Budowanie od zera i grupy. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
 - Zostało z etapu 1: słup energetyczny przesuwa się bez przewodów; komin, maszt i słup nie mają podglądu w ruchu; sygnalizatory można tylko usuwać; ruch uliczny nie wie o przesuniętych obiektach.
 - Do sprawdzenia na prawdziwym modelu od M. Dotąd edytor widział tylko model próbny, napisany ręcznie według źródeł Blockbench.
 - Uwagi M z 2026-12-30, zrobione: szybsze wczytywanie, mapa 2D w rogu, drzewa, auta i słupy w bibliotece, malowanie teksturami (ściana, wszystkie ściany, cały budynek, rodzaj ścian w całym mieście; przesunięcie, obrót, skala, dopasowanie).
@@ -23,9 +23,9 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Otwory i tunele, zostało: tunele się nie rozgałęziają; pod budynkiem przechodzi, ale jego fundamentów nie widać; ruch uliczny nim nie jeździ (etap 5); tunel nie omija tuneli drogowych i garaży, na które trafi.
 - Tunel przez budynek (uwaga M z 2026-12-30): zrobiony przejazd. Po zburzeniu budynku obudowa przejazdu zostaje.
 - Tunele od nowa (życzenie M z 2026-12-30): krzywa z punktami przekroju (promień, wysokość nawierzchni), loft między nimi, style segmentów i zakończeń do tworzenia. Projekt zaakceptowany przez M 2026-12-30: https://claude.ai/artifact/5c64kqpakEe7rQ1UvNAiHm. Kroki: krzywa i punkty (zrobione, czeka na ocenę M), gotowe style, edytor stylów, tunele drogowe z mapy.
-- Drogi, tory i mosty od nowa (życzenie M z 2026-12-30): projekt zaakceptowany przez M 2026-12-30: https://claude.ai/artifact/9gZSYJ9BHPSYxrMYjY5wgU. Kroki: wspólna krzywa z tunelami, sprzątanie resztek i mosty jako obiekty, rodzaje i pasy, skrzyżowania, ruch, style mostów i drogi w tunelach. Zastępują części 2 i 3 etapu 5. Style tuneli robimy po kroku drugim. Sprawdzian: skrzyżowanie przy Avenidzie.
+- Drogi, tory i mosty od nowa (życzenie M z 2026-12-30): projekt zaakceptowany przez M 2026-12-30: https://claude.ai/artifact/9gZSYJ9BHPSYxrMYjY5wgU. Kroki: wspólna krzywa z tunelami, sprzątanie resztek i mosty jako obiekty (zrobione, czeka na ocenę M), rodzaje i pasy, skrzyżowania, ruch, style mostów i drogi w tunelach. Zastępują części 2 i 3 etapu 5. Style tuneli robimy po kroku drugim. Sprawdzian: skrzyżowanie przy Avenidzie.
 - Tryby widoku w edytorze (życzenie M z 2026-12-30): zrobione, przycisk „Widok” (V).
-- Ulice, zostało: auta, światła i nawigacja kuriera znają tylko dawną sieć (część 2); mosty i tunele drogowe są zablokowane (część 3); mapa w rogu nie pokazuje zmian; buspasów nie ma w panelu.
+- Ulice, zostało: auta, światła i nawigacja kuriera znają tylko dawną sieć (krok „ruch”); tunele drogowe są zablokowane; skarpy i nawierzchnia w terenie zostają po usuniętej ulicy; jezdnie mostów podwójnych są osobnymi obiektami; mapa w rogu nie pokazuje zmian; buspasów nie ma w panelu.
 - Teren, zostało: nad tunelami drogowymi i garażami nie da się go zmieniać, a mosty nie idą za ziemią (etap 5).
 - Katalogi w bibliotece, zakraplacz (I) i kopia wbudowanej tekstury zrobione 2026-12-30.
 - Przechylanie w każdej osi i skalowanie zrobione 2026-12-30. Skalowanie zabytków dopiero w etapie 7.
