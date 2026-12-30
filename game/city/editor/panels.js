@@ -3,6 +3,7 @@ import { SITES } from '../landmarks.js';
 import { WALLS } from '../world.js';
 import { WALL, ROOF } from '../tile.js';
 import { createShelf } from './shelf.js';
+import { NAMES, SIDES } from './streets.js'; import { isCurve, after } from '../roads.js';
 import { GROUPS, KIND_NAMES, WALL_NAMES, number, parseNumber, counted } from './names.js';
 const $ = id => document.getElementById(id), MOST = 200;
 const node = (tag, props = {}, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
@@ -90,6 +91,21 @@ export function createPanels(app) {
     put('boreWidth', number(q.width)); put('boreHeight', number(q.height)); put('boreDepth', number(q.depth)); $('boreShape').value = q.shape; $('boreLamps').checked = q.lamps; $('boreTexture').textContent = q.texture ? `Ściany: ${textureName(q.texture)}` : 'Kliknij teksturę w bibliotece, żeby nałożyć ją na ściany'; $('boreBare').hidden = !q.texture;
   }
 
+  /* ---- streets, paths and tracks ---- */
+  const { streets } = app; $('roadType').append(...Object.entries(NAMES).map(([k, name]) => new Option(name, k))); $('roadType').onchange = e => { e.target.blur(); if (app.drawingRoads) streets.type = e.target.value; else streets.setType(e.target.value); refresh(); };
+  const roadField = (id, k) => field(id, v => streets.setSection({ [k]: v })); for (const [id, k] of [['roadF', 'f'], ['roadB', 'b'], ['roadLane', 'lane'], ['roadWidth', 'width'], ['roadBlend', 'blend']]) roadField(id, k); $('roadMarked').onchange = e => { e.target.blur(); streets.setSection({ marked: e.target.checked }); }; $('roadSmooth').onchange = e => { e.target.blur(); streets.set({ smooth: e.target.checked || null }, 'Zaokrąglenie łuków'); };
+  $('roadName').onchange = e => streets.set({ name: e.target.value.trim() || null }, 'Zmiana nazwy'); $('roadName').onkeydown = e => { if (e.key == 'Enter' || e.key == 'Escape') { if (e.key == 'Escape') e.target.value = streets.curve?.name || ''; e.target.blur(); } };
+  $('roadBefore').onclick = () => { streets.section--; refresh(); }; $('roadAfter').onclick = () => { streets.section++; refresh(); }; $('roadJoin').onclick = () => streets.join(); $('roadSplit').onclick = () => streets.split(); $('roadPoint').onclick = () => streets.removePoint(); $('roadDelete').onclick = () => streets.removeAll();
+  const SIDE_NAMES = { parking: 'parking', green: 'zieleń', cycle: 'rowery', walk: 'chodnik' }, sideBoxes = []; for (const k in SIDES) { const tr = document.createElement('tr'), th = document.createElement('th'); th.textContent = SIDE_NAMES[k]; tr.append(th); for (const side of ['left', 'right']) { const td = document.createElement('td'), i = document.createElement('input'); i.type = 'checkbox'; i.ariaLabel = SIDE_NAMES[k] + (side == 'left' ? ' z lewej' : ' z prawej'); i.onchange = () => { i.blur(); streets.setSection({ [side]: { [k]: i.checked } }); }; sideBoxes.push([i, side, k]); td.append(i); tr.append(td); } $('roadSides').tBodies[0].append(tr); }
+  function refreshRoad() {
+    if (app.mode != 'roads') return; const draw = app.drawingRoads, q = draw ? null : streets.curve; $('roadBox').hidden = !q; $('roadType').parentNode.hidden = !draw && !q; $('roadTitle').textContent = draw ? 'Nowa linia' : q ? q.name || NAMES[q.type] || 'Ulica' : 'Ulice, chodniki i tory';
+    if (draw) { $('roadType').value = streets.type; $('roadAbout').textContent = 'Klikaj kolejne punkty. Punkt na innej ulicy łączy się z nią w skrzyżowanie. Enter albo drugie kliknięcie w tym samym miejscu kończy, Backspace cofa punkt.'; return; }
+    if (!q) { $('roadAbout').textContent = 'Kliknij ulicę, chodnik albo tory.'; return; } const no = streets.locked(), s = q.sections[streets.section], p = streets.profile(), lanes = p.f + p.b > 0, n = q.sections.length; for (const i of $('roadBox').querySelectorAll('input, button')) i.disabled = !!no; $('roadType').disabled = !!no;
+    $('roadAbout').textContent = no || `Długość ${number(streets.length())} m, punktów ${q.points.length}, skrzyżowań ${streets.crossings()}. Przeciągnij punkt albo samą linię.`; $('roadType').value = q.type; put('roadName', q.name || ''); $('roadSmooth').checked = !!q.smooth;
+    $('roadSection').textContent = n > 1 ? `Odcinek ${streets.section + 1} z ${n}` : 'Przekrój'; $('roadSteps').hidden = n < 2; $('roadBefore').disabled = !streets.section; $('roadAfter').disabled = streets.section >= n - 1; $('roadJoin').disabled = !streets.section || !!no; $('roadLanes').hidden = !lanes; $('roadWidthRow').hidden = lanes; $('roadBlendRow').hidden = !streets.section; $('roadPoint').disabled = streets.point == null || !!no; $('roadSplit').disabled = !(streets.point > 0 && streets.point < q.points.length - 1) || !!no;
+    put('roadF', number(p.f)); put('roadB', number(p.b)); put('roadLane', number(p.width / p.lanes.length, 2)); put('roadWidth', number(p.width, 2)); put('roadBlend', number(s.blend ?? 15)); $('roadMarked').checked = !!s.marked; for (const [i, side, k] of sideBoxes) i.checked = p[side].some(o => o.kind == k);
+  }
+
   /* ---- list of what is in view ---- */
   $('groups').append(...Object.entries(GROUPS).map(([g, name]) => { const b = node('button', { textContent: name, title: 'Kliknij, żeby zablokować albo odblokować zaznaczanie' }); b.setAttribute('aria-pressed', 'true'); b.dataset.group = g; b.onclick = () => { const on = app.locked.has(g); on ? app.locked.delete(g) : app.locked.add(g); b.setAttribute('aria-pressed', on); refreshList(); }; return b; }));
   for (const i of document.querySelectorAll('[data-show]')) i.onchange = () => { app.see(i.dataset.show, i.checked); i.blur(); }; $('filter').oninput = () => refreshList();
@@ -104,6 +120,7 @@ export function createPanels(app) {
   function changes() {
     const l = [], cuts = [...new Set([...masks.keys(), ...gates.keys()])].flatMap(k => { const m = [masks.get(k), gates.get(k)].find(m => m?.some(v => v)); return m ? [[k, m]] : []; }); for (const q of objects.values()) {
       if (q.kind == 'tunnel') { l.push({ id: q.id, at: [q.x, q.z], name: 'Tunel', what: 'okolica: ' + (app.streetAt(q.x, q.z) || 'bez nazwy'), undo: () => app.bore.remove(q.id) }); continue; }
+      if (isCurve(q)) { const now = after(q) || q.was, set = q.set || {}, p = now.points[now.points.length >> 1]; l.push({ id: q.id, at: [p.x, p.z], name: now.name || NAMES[now.type] || 'Ulica', what: q.gone ? 'usunięto' : q.kind ? 'dodano' : ['points' in set && 'zmieniono przebieg', 'sections' in set && 'zmieniono pasy', 'type' in set && 'zmieniono rodzaj', 'name' in set && 'zmieniono nazwę'].filter(Boolean).join(', ') || 'zmieniono', undo: () => things.revert([q.id], 'Cofnięcie zmiany') }); continue; }
       const k = landmarkOf(q.id), was = things.original(q), set = q.set || {}, what = q.gone ? 'usunięto' : q.kind ? 'dodano' : [('x' in set || 'z' in set) && 'przesunięto', ['rot', 'pitch', 'roll'].some(p => p in set) && 'obrócono', 'scale' in set && 'zmieniono wielkość', 'y' in set && 'zmieniono wysokość położenia', ('texture' in set || 'faces' in set) && 'nałożono teksturę', ('wallColor' in set || 'roofColor' in set) && 'zmieniono kolor', ['height', 'floors', 'wall', 'roof', 'cover'].some(p => p in set) && 'zmieniono wygląd'].filter(Boolean).join(', ') || 'zmieniono';
       const kind = q.kind || was?.kind || (q.id.includes('@') ? q.id.split('@')[0] : null); l.push({ id: q.id, name: k ? SITES[k]?.n || k : KIND_NAMES[(kind == 'fence' && (was || q).type) || kind] || 'Obiekt', what, undo: () => things.revert([q.id], 'Cofnięcie zmiany') });
     }
@@ -119,8 +136,8 @@ export function createPanels(app) {
   }
   for (const b of $('tabs').children) b.onclick = () => open(b.dataset.tab); $('count').onclick = () => open('changes'); function open(t) { tab = t; refresh(); }
   function refresh() {
-    const page = tab != 'props' ? tab : (app.mode == 'cuts' && app.boring ? 'bore' : { cuts: 'brush', terrain: 'terrain' }[app.mode]) || tab; for (const b of $('tabs').children) { b.setAttribute('aria-selected', b.dataset.tab == tab); if (b.dataset.tab == 'props') b.textContent = app.mode == 'cuts' && app.boring ? 'Tunel' : app.mode != 'objects' ? 'Pędzel' : 'Właściwości'; } for (const b of document.querySelectorAll('[data-page]')) b.hidden = b.dataset.page != page;
-    refreshSurface(); refreshHues(); refreshObject(); refreshEntry(); refreshBore(); refreshList(); refreshChanges();
+    const page = tab != 'props' ? tab : (app.mode == 'cuts' && app.boring ? 'bore' : { cuts: 'brush', terrain: 'terrain', roads: 'roads' }[app.mode]) || tab; for (const b of $('tabs').children) { b.setAttribute('aria-selected', b.dataset.tab == tab); if (b.dataset.tab == 'props') b.textContent = app.mode == 'cuts' && app.boring ? 'Tunel' : app.mode == 'roads' ? 'Ulica' : app.mode != 'objects' ? 'Pędzel' : 'Właściwości'; } for (const b of document.querySelectorAll('[data-page]')) b.hidden = b.dataset.page != page;
+    refreshSurface(); refreshHues(); refreshObject(); refreshEntry(); refreshBore(); refreshRoad(); refreshList(); refreshChanges();
   }
   return { refresh, refreshSurface, refreshHues, refreshShelf: shelf.refresh, paintNext: shelf.paintNext, shelf, refreshList, refreshObject, open, changes, ask, get tab() { return tab; }, get chosen() { return chosen; }, choose(e) { chosen = e; if (e) shelf.show(e.type == 'textures' ? 'textures' : 'models'); shelf.refresh(); refresh(); } };
 }

@@ -2,7 +2,7 @@
 // Data and meshes are in metres; city.js applies the city scale.
 import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
-import { clearMouths } from './tunnels.js';
+import { clearMouths } from './tunnels.js'; import { isCurve, layStreets, stripName } from './roads.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
 import { faceOf, mapper, repeatOf, roofFrame, onRoof, plain, ROOF_FACE } from './surface.js';
 import { applyCuts, gone, fenceId, objectsAt, makerOf, textures, materials } from './edits.js';
@@ -37,7 +37,7 @@ const surfaceOf = (D, HM) => { if (!D.v) return HM; const o = HM.slice(); for (l
 const TUBE = 4.9;   // clearance, as CLEAR in map/tunnels.py
 
 /* { h: ground to drive on, top: with what lies above the tunnels, flat: 5 m grid without the changes, only where there are any, base: the same for h } */
-async function groundOf(D, i, j) { const h = await terrain(D), top = D ? surfaceOf(D, h) : h; if (!isShaped(i, j)) return { h, top }; const f = shapeGrid(refine(h), null, i, j), t = top == h ? f : shapeGrid(refine(top), null, i, j); return { h: f, top: t, flat: top, base: h }; }
+export async function groundOf(D, i, j) { const h = await terrain(D), top = D ? surfaceOf(D, h) : h; if (!isShaped(i, j)) return { h, top }; const f = shapeGrid(refine(h), null, i, j), t = top == h ? f : shapeGrid(refine(top), null, i, j); return { h: f, top: t, flat: top, base: h }; }
 /* rows that hold heights of their own go up and down with the ground, except what is not lying on it */
 function raise(D, { top, flat }) {
   if (!flat) return D; const ox = D.i * T - R, oz = D.j * T - R, was = sampler(flat), now = sampler(top), up = (x, z, y) => riseAt(x + ox, z + oz, y), lies = (x, z, y) => Math.abs(y - was(x, z)) < 1.2;
@@ -125,7 +125,7 @@ export function buildTile(D, HM, hi = false, TOP = null) {
     rng[bi * 2 + 1] = ni - rng[bi * 2]; if (!hi) sol.push({ x0: x0 + ox, z0: z0 + oz, x1: x1 + ox, z1: z1 + oz, y0: mn ? y0 : gm - (overGarage((x0 + x1) / 2 + ox, (z0 + z1) / 2 + oz, 20) ? .5 : 2), y1, rings, bi, col: wc, rc: c, gd, fh, mat: m });
   }
   const ASPHALT = hex(ROAD[0]), SERVICE = hex(ROAD[4]), BED = hex('#80756a'), side = hex('#a9a297'), PAVE = hex('#b3aca0'), KERB = hex('#d9d3c6'), STEEL = hex('#8b8f94'), BALL = hex('#ffffff'), LINE = hex('#e8e2d4'), GREEN = hex('#5d7f3a'), POST = hex('#6b6f73');
-  const segs = []; for (const r of D.r) if (!(r[3] & 2)) for (let i = 6; i < r.length; i += 2) segs.push([r[i - 2] / 10, r[i - 1] / 10, r[i] / 10, r[i + 1] / 10, r[1] / 20, r[0], r]);
+  const segs = [], beds = (D.st || []).filter(l => ['parking', 'lane'].includes(stripName(l[0]))).map(l => [3, l[1], -1, 0, ...l.slice(2)]); for (const r of D.r) if (!(r[3] & 2)) for (let i = 6; i < r.length; i += 2) segs.push([r[i - 2] / 10, r[i - 1] / 10, r[i] / 10, r[i + 1] / 10, r[1] / 20, r[0]]);
   const sd2 = (q, x, z) => { const dx = q[2] - q[0], dz = q[3] - q[1], t = Math.min(1, Math.max(0, ((x - q[0]) * dx + (z - q[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - q[0] - dx * t, z - q[1] - dz * t); };
   const rails = (ax, ay, az, bx, by, bz, y, tr) => { const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, nx = -dz / L, nz = dx / L; for (const g of [-.75, .75]) beam(ax + nx * g, ay, az + nz * g, bx + nx * g, by, bz + nz * g, tr ? .06 : .05, y, y + (tr ? .05 : .15), STEEL, 5); };
   /* one slab per bridge outline; roads, tracks and pavements lie on it as thin strips */
@@ -202,23 +202,23 @@ export function buildTile(D, HM, hi = false, TOP = null) {
     if (!hi) sol.push({ x: x + ox, z: z + oz, y0: y - 1, y1: y + H, hx: k == 5 ? 1.8 : k == 4 ? 1.3 : .5, hz: k == 5 ? 1.8 : k == 4 ? 1.3 : .5, s: 0, c: 1 });
   }
   const fr = [];
-  /* parts of a kerb line, as [from, to], that no other road or track crosses */
-  const openRoadside = (x, z, ux, uz, l, own, mx, mz) => {
-    const cut = []; for (const g of segs) {
-      if (g[5] > 4 && g[5] < 8 || g[6] == own || sd2(g, mx, mz) > g[4] + l + w0) continue; const dx = g[2] - g[0], dz = g[3] - g[1], D = Math.hypot(dx, dz) || 1, vx = dx / D, vz = dz / D, h = g[4] + (g[5] == 4 ? .3 : g[5] > 7 ? 0 : .02), a0 = (x - g[0]) * vx + (z - g[1]) * vz, da = ux * vx + uz * vz, c0 = (z - g[1]) * vx - (x - g[0]) * vz, dc = uz * vx - ux * vz; let lo = 0, hi_ = l;
+  /* parts of a kerb line, as [from, to], that no road or track covers */
+  const level = beds.length ? [...segs, ...beds.flatMap(r => { const o = []; for (let i = 6; i < r.length; i += 2) o.push([r[i - 2] / 10, r[i - 1] / 10, r[i] / 10, r[i + 1] / 10, r[1] / 20, 3]); return o; })] : segs, openRoadside = (x, z, ux, uz, l, mx, mz) => {
+    const cut = []; for (const g of level) {
+      if (g[5] > 4 && g[5] < 8 || sd2(g, mx, mz) > g[4] + l + w0) continue; const dx = g[2] - g[0], dz = g[3] - g[1], D = Math.hypot(dx, dz) || 1, vx = dx / D, vz = dz / D, h = g[4] + (g[5] == 4 ? .3 : g[5] > 7 ? 0 : .02), a0 = (x - g[0]) * vx + (z - g[1]) * vz, da = ux * vx + uz * vz, c0 = (z - g[1]) * vx - (x - g[0]) * vz, dc = uz * vx - ux * vz; let lo = 0, hi_ = l;
       for (const [q, dq, m0, m1] of [[a0, da, -.15, D + .15], [c0, dc, -h, h]]) { if (Math.abs(dq) < 1e-6) { if (q < m0 || q > m1) lo = 1e9; continue; } const s = (m0 - q) / dq, t = (m1 - q) / dq; lo = Math.max(lo, Math.min(s, t)); hi_ = Math.min(hi_, Math.max(s, t)); } if (hi_ - lo > .02) cut.push([lo, hi_]);
     }
     cut.sort((a, b) => a[0] - b[0]); const out = []; let p = 0; for (const [a, b] of cut) { if (a - p > .15) out.push([p, a]); p = Math.max(p, b); } if (l - p > .15) out.push([p, l]); return out;
   }, w0 = 8;
   if (hi) {
     const inT = (x, z) => x >= 0 && z >= 0 && x < T && z < T;
-    for (const r of D.r) {
+    for (const r of beds.length ? [...D.r, ...beds] : D.r) {
       const c = r[0], br = r[3] & 2, hAt_ = r[3] & 512 ? trenchAt : hAt; if (br || c > 3) continue; const w = r[1] / 20;
       for (let i = 6; i < r.length; i += 2) {
         const ax = r[i - 2] / 10, az = r[i - 1] / 10, bx = r[i] / 10, bz = r[i + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < .3) continue; const n = Math.ceil(L / (N > GN ? 2 : 5)), dx = (bx - ax) / n, dz = (bz - az) / n, l = L / n, nx = -dz / l, nz = dx / l;
         for (let q = 0; q < n; q++) {
           const x0 = ax + dx * q, z0 = az + dz * q, x1 = x0 + dx, z1 = z0 + dz, mx = x0 + dx / 2, mz = z0 + dz / 2; if (!inT(mx, mz)) continue;
-          for (const s of [-1, 1]) { const o = s * (w + .14), X0 = x0 + nx * o, Z0 = z0 + nz * o; for (const [p, q] of openRoadside(X0, Z0, dx / l, dz / l, l, r, mx, mz)) { const a = X0 + dx / l * p, b = Z0 + dz / l * p, e = X0 + dx / l * q, f = Z0 + dz / l * q; beam(a, hAt_(a, b), b, e, hAt_(e, f), f, .15, -.1, .15, KERB, 5); } }
+          for (const s of [-1, 1]) { const o = s * (w + .14), X0 = x0 + nx * o, Z0 = z0 + nz * o; for (const [p, q] of openRoadside(X0, Z0, dx / l, dz / l, l, mx, mz)) { const a = X0 + dx / l * p, b = Z0 + dz / l * p, e = X0 + dx / l * q, f = Z0 + dz / l * q; beam(a, hAt_(a, b), b, e, hAt_(e, f), f, .15, -.1, .15, KERB, 5); } }
         }
       }
     }
@@ -287,6 +287,7 @@ export function drawGround(g, S, D) {
   for (const c of [7, 6]) for (const r of R_) if (r.c == c) line(r, Math.max(r.w, 14), ROAD[c]);
   for (const r of R_) if (r.c < 4 || r.c == 5) line(r, r.w + 46, '#b3aca0');
   for (const r of R_) if (r.c < 4) line(r, r.w + 7, '#d6d0c3');
+  for (const l of D.st || []) { const kind = stripName(l[0]), w = l[1], stroke = (width, colour) => { g.lineWidth = width; g.strokeStyle = colour; g.stroke(); }; g.lineCap = 'butt'; g.beginPath(); path(l.slice(2)); stroke(w, { walk: '#b3aca0', cycle: '#9c4f43', parking: ROAD[4], green: LAND[0], track: '#625f65', lane: ROAD[0] }[kind]); if (S > 300 && kind == 'parking') { g.setLineDash([2, 53]); stroke(w, '#e8e2d4'); g.setLineDash([]); } if (S > 300 && kind == 'track') { stroke(17, '#4a4542'); stroke(12.5, '#625f65'); } g.lineCap = 'round'; }
   for (const r of R_) if (r.c == 8) line(r, 44, '#80756a');
   for (const c of [5, 4, 3, 2, 1, 0]) for (const r of R_) if (r.c == c) line(r, r.w, ROAD[c]);
   if (S > 300) {
@@ -314,8 +315,8 @@ export async function tileData(base, i, j) { const D = (await region(base, i, j)
 /* rows of a tile with the edits of its objects; only edited tiles need the base */
 const bases = new Map(), baseOf = (base, key) => { let p = bases.get(key); if (!p) { bases.set(key, p = fetch(`${base}data/base/${key}.json`).then(r => { if (!r.ok) throw new Error('missing base ' + key); return r.json(); }).then(readBase)); p.catch(() => bases.delete(key)); if (bases.size > 12) bases.delete(bases.keys().next().value); } return p; };
 async function edited(base, D, { top }) {
-  const key = D.i + '_' + D.j, l = objectsAt.get(key); if (!l) return D; const files = new Map(); for (const k of new Set([key, ...l.map(e => e.home).filter(Boolean)])) files.set(k, await baseOf(base, k));
-  const h = sampler(top), ox = D.i * T - R, oz = D.j * T - R; return compileTile(key, D, files, l, (x, z) => h(x - ox, z - oz));
+  const key = D.i + '_' + D.j, every = objectsAt.get(key); if (!every) return D; const l = every.filter(e => !isCurve(e)), h = sampler(top), ox = D.i * T - R, oz = D.j * T - R, H = (x, z) => h(x - ox, z - oz); if (!l.length) return layStreets(D, every, H); const files = new Map(); for (const k of new Set([key, ...l.map(e => e.home).filter(Boolean)])) files.set(k, await baseOf(base, k));
+  return layStreets(compileTile(key, D, files, l, H), every, H);
 }
 export const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
 const withoutMouths = (D, G) => G ? clearMouths(D, sampler(G.top)) : D;

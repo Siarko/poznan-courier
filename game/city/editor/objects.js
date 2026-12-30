@@ -111,7 +111,7 @@ export function createObjects({ city, history, changed, titleOf = o => o.name, r
   }
   const landmarks = () => SITE_KEYS.filter(k => !SITES[k].added && !gone.sites.has(k)).map(landmark), placed = () => [...models.keys()].filter(id => SITES[siteOf(id)]).map(model);
   return {
-    known: key => files.has(key),
+    known: key => files.has(key), loaded: () => files.keys(), curves: key => files.get(key)?.curves || [],
     /* the object of the map that an edit changes, if its file is loaded */
     original(e) { const f = files.get(e.home); if (!f || e.kind) return null; for (const k in f.rows) { const q = f.rows[k].find(q => q.id == e.id); if (q) return q; } return null; },
     list, load, loadTile, ready, get, tileFor, ofBuilding, ofThing, ofTall, drawn, heightOf, heightNow, canTilt, canScale, sized, storeys, place, toModel, set, remove, relook, varied, template, add, revert, landmarks, placed, landmark, model,
