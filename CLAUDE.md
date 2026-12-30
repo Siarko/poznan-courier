@@ -130,10 +130,12 @@ Te trzy dopisuje `map/junctions.mjs`:
 | `brush.js` | malowanie i zamalowywanie otworów |
 | `library.js`, `panels.js`, `names.js` | biblioteka modeli i tekstur; panele; polskie nazwy rodzajów |
 | `history.js`, `draft.js` | wspólne cofanie; wersja robocza w IndexedDB |
+| `minimap.js` | mapa w rogu: obraz `data/overview.webp`, powiększa się pod kursorem, kliknięcie przenosi kamerę |
 | `collisions.js`, `places.js` | co stoi w tym samym miejscu; szukanie ulic i zabytków (`data/places.json`) |
 
 - Edytor pokazuje osie jak w Blenderze: X na wschód, Y na północ (`-z` mapy), Z w górę.
 - Zoom, przeciąganie i prędkość lotu biorą się z jednej funkcji `distance` w `main.js`: ząbek kółka zostawia zawsze 85% odległości, a złapany punkt zostaje pod kursorem. WSAD i strzałki trzymają wysokość, z prawym przyciskiem lecą tam, gdzie patrzy kamera, dlatego skróty narzędzi omijają W, A, S, D, Q i E (wyjątek: Shift+D).
+- Edytor wczytuje miasto z `eager: true` (kilka workerów, więcej kwadratów naraz). Gra i demo zostają przy jednym workerze i jednym kwadracie na klatkę, żeby jazda się nie zacinała.
 - „Zagraj tutaj” otwiera grę z `?draft`: gra bierze wtedy zmiany z wersji roboczej w przeglądarce zamiast z `edits.json` i stawia auto w miejscu z adresu.
 
 ### Atlas
@@ -203,7 +205,7 @@ Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, 
 7. W `map/`: `node junctions.mjs out` porządkuje skrzyżowania i mosty: linie, barierki, płoty, sygnalizację i słupy na jezdni, wjazdy. Uruchamiaj raz, na świeżych danych.
 8. W `map/`: `node signals.mjs out` (ok. 10 s) tworzy `out/signals.json`.
 9. Skopiuj `map/out` do `game/city/data`, ale nie kasuj tam `edits.json` ani `atlas/`: to zmiany z edytora, `map/` ich nie tworzy.
-10. W `map/`: `node base.mjs ../game/city/data ../game/city/data/base` tworzy bazę z gotowych kwadratów i pliku `source.json`, który zapisuje `prep.py` (`source.py`). Potem `node places.mjs ../game/city/data` (nazwy ulic do szukania w edytorze) i `node world.mjs` w `tests/`. Datę danych popraw w `base.mjs`.
+10. W `map/`: `node base.mjs ../game/city/data ../game/city/data/base` tworzy bazę z gotowych kwadratów i pliku `source.json`, który zapisuje `prep.py` (`source.py`). Potem `node places.mjs ../game/city/data` (nazwy ulic do szukania w edytorze) i w `tests/`: `node world.mjs` oraz `node overview.mjs` (obraz miasta do mapy w rogu edytora, `data/overview.webp`). Datę danych popraw w `base.mjs`.
 
 Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań drzewa mogą stanąć w modelu. Sprawdza to `pr.mjs`, a wyjątki są w `NOTREE`.
 
@@ -228,6 +230,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `spot`: zrzuty dowolnych miejsc z pliku `F=widoki.json`, `{nazwa: [x, y, z, cel x, y, z]}`
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
 - `node editor.mjs` (ok. 10 min, `PART=move|select|kinds|cuts|library|built|play` = jedna część, `move` mierzy kamerę z siedmiu wysokości i kątów, `KINDS=tree,bench` = wybrane rodzaje; najwyżej dwie części naraz, bo inaczej miasto nie zdąży się wczytać): edytor świata: zaznaczanie, przesuwanie, obrót, powielanie, usuwanie i przywracanie każdego rodzaju obiektu, otwory, atlas ze stu kopiami i teksturami, zapis, odczyt i `publish.mjs`, „Zagraj tutaj”, zrzuty `output/editor_*`
+- `node loading.mjs`: jak szybko edytor wczytuje miasto po skoku i w locie (`NET=` opóźnienie sieci w ms, `MBPS=` łącze)
 - `node city.mjs` (ok. 1 min): mapa bez gry: granica importów, demo z warstwami i bez, zrzuty `output/city_*.jpg`
 - bez przeglądarki: `node world.mjs` (ok. 5 s) baza przeliczona na kwadraty ma dać dokładnie te same wiersze, do tego zmiany obiektów i odczyt `edits.json` w wersji 1, `node jn.mjs ../game/city/data` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node lights.mjs [minuty] [miejsce]` skrzyżowania: pojazdy wjeżdżające w siebie, przejazdy na czerwonym, przepustowość, czekanie i czas procesora (`WHERE=5` = najgorsze miejsca, `PAIRS=1` = opis par, `SEED=1` = powtarzalny przebieg; zatory widać dopiero po ok. 10 minutach ruchu na Kaponierze), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node smooth.mjs ../game/city/data [-v]` równość dróg i torów: odstępstwo nawierzchni od profilu, zmiana nachylenia na 8 m, spadki (`-v` = 30 najgorszych miejsc; przy tunelach bywają fałszywe trafienia), `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/city/data/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/city/data/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 

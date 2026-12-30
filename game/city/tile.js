@@ -274,11 +274,15 @@ export function drawGround(g, S, D) {
 }
 
 const cache = new Map();
-export async function tileData(base, i, j) {
+let most = 34;
+/* one file of the data; called ahead of time it starts the download */
+export function region(base, i, j) {
   if (i < 0 || j < 0 || i >= NT || j >= NT) return null; const a = i / REG | 0, b = j / REG | 0, k = a + '_' + b; let p = cache.get(k);
   if (!p) { p = fetch(`${base}data/r${k}.json`).then(r => { if (!r.ok) throw new Error('missing file ' + k); return r.json(); }).then(l => new Map(l.map(t => [t.i + ',' + t.j, t]))); p.catch(() => cache.delete(k)); } else cache.delete(k);
-  cache.set(k, p); while (cache.size > 34) cache.delete(cache.keys().next().value); const D = (await p).get(i + ',' + j); return D ? furnish(D) : null;
+  cache.set(k, p); while (cache.size > most) cache.delete(cache.keys().next().value); return p;
 }
+export const keepRegions = n => { most = n; };
+export async function tileData(base, i, j) { const D = (await region(base, i, j))?.get(i + ',' + j); return D ? furnish(D) : null; }
 /* rows of a tile with the edits of its objects; only edited tiles need the base */
 const bases = new Map(), baseOf = (base, key) => { let p = bases.get(key); if (!p) { bases.set(key, p = fetch(`${base}data/base/${key}.json`).then(r => { if (!r.ok) throw new Error('missing base ' + key); return r.json(); }).then(readBase)); p.catch(() => bases.delete(key)); if (bases.size > 12) bases.delete(bases.keys().next().value); } return p; };
 async function edited(base, D) {

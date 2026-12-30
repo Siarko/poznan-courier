@@ -41,6 +41,7 @@
 <div class="body" data-page="list" hidden><input id="filter" type="text" placeholder="Szukaj na liście" aria-label="Szukaj na liście"><h3>Co można zaznaczać</h3><div id="groups" class="chips"></div><h3>Co widać</h3><p><label><input type="checkbox" data-show="trees" checked>drzewa</label></p><p><label><input type="checkbox" data-show="buildings" checked>budynki i płoty</label></p><p><label><input type="checkbox" data-show="props" checked>drobiazgi i auta</label></p><h3 id="listTitle"></h3><ul id="list" class="items"></ul></div>
 <div class="body" data-page="changes" hidden><p id="noChanges" class="hint">Nie ma jeszcze żadnych zmian.</p><ul id="changes" class="items"></ul><p class="hint">Zmiany zapisują się same w tej przeglądarce. Na mapę dla wszystkich trafiają po wgraniu zapisanego pliku <b>edits.json</b> do repozytorium.</p><button id="reset">Porzuć wszystkie zmiany</button></div>
 </aside>
+<section id="mini" class="panel" aria-label="Mapa miasta"><canvas id="miniMap"></canvas><span id="miniName"></span><span id="miniHint">Klik przenosi, kółko przybliża, przeciągnięcie przesuwa</span></section>
 <section id="moves" class="panel" aria-label="Poruszanie się po mapie"><button id="movesClose" aria-label="Zamknij">×</button><h3>Poruszanie się</h3><dl>
 <dt>WSAD albo strzałki</dt><dd>w przód, w tył, na boki</dd>
 <dt>Q i E</dt><dd>w dół, w górę</dd>
