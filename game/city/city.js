@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createLandmarks } from './landmark-view.js';
-import { T, R, GN, job, sampler } from './tile.js';
+import { T, R, GN, OWN, job, sampler } from './tile.js';
 import { Triangulation, TOLERANCE, levelIndex } from './terrain-mesh.js';
 import { createLamps } from './signals.js';
 import { CYCLE, YELLOW } from './junctions.js';
@@ -8,7 +8,9 @@ import { createDetails } from './details.js';
 import { Batch, M4, CYL } from './batch.js';
 import { floorUnder, overGarage, dropGarages } from './garages.js';
 import { SITES } from './landmarks.js';
-import { gone, objectsAt, fencePlace, WALLS, THINGS, masks, tileKey, cutAt, setMask, applyEdit, decodeEdits, siteOf } from './edits.js';
+import { tilesOf, WALLS as WALL_KINDS } from './world.js';
+import { createWallTextures } from './wall-textures.js';
+import { gone, objectsAt, fencePlace, WALLS, THINGS, masks, tileKey, cutAt, setMask, MOST_TEXTURES, applyEdit, decodeEdits, siteOf, models, shapes, textures, materials, pictures, objects } from './edits.js';
 import { CUT_GLSL, cutTexture, cutDepthMaterial, fillTexture, touched, pits, cap, pitFloor } from './cut-view.js';
 import { FULL, withBand, createView, buildKit, Scatter, Pool, IndexLevel } from './lod.js';
 import { voxelize, meshVox, voxGeo, carve, voxMaterial, VOXFRAG } from './voxel.js';
@@ -24,9 +26,10 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   const local = m => job(m).then(o => onDone(o)).catch(x => onDone({ ...m, err: String(x) }));
   try { worker = new Worker(new URL('./city-worker.js', import.meta.url), { type: 'module' }); worker.onmessage = e => onDone(e.data); worker.onerror = () => { if (!worker) return; worker = null; flight = 0; for (const t of tiles.values()) t.busy = false; }; } catch { worker = null; }
   const send = m => { flight++; m.base = base; m.garages = garages; m.id = ++seq; worker ? worker.postMessage(m) : local(m); };
-  const tell = e => { applyEdit(e); worker?.postMessage({ op: 'edit', edit: e }); };
+  /* the worker needs neither the projects of the models nor the pictures */
+  const tell = e => { applyEdit(e); worker?.postMessage({ op: 'edit', edit: { ...e, shapes: e.shapes?.map(([k, s]) => [k, s && { ...s, source: null }]), textures: e.textures?.map(([k]) => [k, textures.get(k) || null]) } }); };
   /* tiles wait for the edits, so that no tile is built twice */
-  let edited = false; const editsReady = (edits ? Promise.resolve(edits) : fetch(base + 'data/edits.json').then(r => r.json())).then(decodeEdits).then(e => tell({ models: [...e.models], masks: [...e.masks], gone: e.gone, objects: e.objects, kept: e.kept })).catch(x => { api.err = 'edits.json: ' + x.message; }).finally(() => { edited = true; });
+  let edited = false; const editsReady = (edits ? Promise.resolve(edits) : fetch(base + 'data/edits.json').then(r => r.json())).then(decodeEdits).then(e => { for (const [k, url] of e.pictures) pictures.set(k, url); tell(e.edit); return own.show(e.edit.textures.map(q => q[0])); }).catch(x => { api.err = 'edits.json: ' + x.message; }).finally(() => { edited = true; });
   const onDone = o => { flight = Math.max(0, flight - 1); ready.push(o); };
 
   /* 16 px per window, 1 px = one voxel of about 20 cm */
@@ -51,10 +54,10 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   paint(14, (b, i, j) => { for (let y = 0; y < 16; y += 4) b(1, y, 14, 2, '#7a6350'); b(3, 0, 1, 16, '#5a4a40'); b(12, 0, 1, 16, '#5a4a40'); }, b => { b(0, 0, N, N, '#857b70'); noise(2600, 1, 1, .16)(b); });
   /* lamps in tunnels, lit all day */
   paint(15, () => { }); emi.fill(255, 15 * N * N * 4);
-  const arr = d => { const t = new THREE.DataArrayTexture(d, N, N, LAY); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; }, U = { fac: { value: arr(col) }, emt: { value: arr(emi) }, emk: { value: 0 } };
+  const arr = d => { const t = new THREE.DataArrayTexture(d, N, N, LAY); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; }, U = { fac: { value: arr(col) }, emt: { value: arr(emi) }, emk: { value: 0 }, own: { value: null }, ownLook: { value: Array.from({ length: MOST_TEXTURES }, () => new THREE.Vector4()) } }, own = createWallTextures(U);
   const MAXD = 40, makeB = dm => { const m = new THREE.MeshStandardMaterial({ roughness: .86 }); if (dm) m.side = THREE.DoubleSide; m.customProgramCacheKey = () => 'wall' + (dm ? 1 : 0) + (dm?.cutMap ? 'c' : ''); m.onBeforeCompile = s => {
     Object.assign(s.uniforms, U, dm || {}); s.vertexShader = 'attribute vec4 cl;attribute vec2 fuv;varying vec3 vP;varying vec3 vC;varying vec2 vF;flat varying int vL;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvC=cl.rgb/255.;vL=int(cl.a+.5);vF=fuv;vP=position;');
-    s.fragmentShader = 'precision highp sampler2DArray;uniform sampler2DArray fac,emt;uniform float emk;varying vec3 vP;varying vec3 vC;varying vec2 vF;flat varying int vL;\n' + VOXFRAG + (dm ? `uniform int dn;uniform vec4 dq[${MAXD}];\n` : '') + (dm?.cutMap ? CUT_GLSL : '') + s.fragmentShader.replace('#include <map_fragment>', (dm?.cutMap ? 'if(mod(cutValue(vP.xz),2.)>.5)discard;' : '') + (dm ? 'vec3 dc=floor(vP*2.)*.5+.25;float dh=vh(dc*2.);for(int i=0;i<dn;i++)if(distance(dc,dq[i].xyz)<dq[i].w*(.8+.36*dh))discard;' : '') + 'diffuseColor.rgb*=vC*texture(fac,vec3(vF,float(vL))).rgb*voxShade(vec3(vF*128.-.5,0.),vec3(0.,0.,1.));').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vL==3||vL==13?.2:vL==4?.55:roughness;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vL==3||vL==13?.45:vL==4?.25:0.;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=texture(emt,vec3(vF,float(vL))).rgb*(vL==15?1.4:emk);');
+    s.fragmentShader = 'precision highp sampler2DArray;uniform sampler2DArray fac,emt,own;uniform vec4 ownLook[' + MOST_TEXTURES + '];uniform float emk;varying vec3 vP;varying vec3 vC;varying vec2 vF;flat varying int vL;\n' + VOXFRAG + (dm ? `uniform int dn;uniform vec4 dq[${MAXD}];\n` : '') + (dm?.cutMap ? CUT_GLSL : '') + s.fragmentShader.replace('#include <map_fragment>', (dm?.cutMap ? 'if(mod(cutValue(vP.xz),2.)>.5)discard;' : '') + (dm ? 'vec3 dc=floor(vP*2.)*.5+.25;float dh=vh(dc*2.);for(int i=0;i<dn;i++)if(distance(dc,dq[i].xyz)<dq[i].w*(.8+.36*dh))discard;' : '') + `vec2 fx=dFdx(vF),fy=dFdy(vF),grid=vec2(128.);vec3 wall=texture(fac,vec3(vF,float(min(vL,${OWN - 1})))).rgb;vec4 look=vec4(0.);if(vL>${OWN - 1}){look=ownLook[vL-${OWN}];grid=look.zw;wall=textureGrad(own,vec3(vF,float(vL-${OWN})),fx,fy).rgb;}diffuseColor.rgb*=vC*wall;if(grid.x>0.)diffuseColor.rgb*=voxShade(vec3(vF*grid-.5,0.),vec3(0.,0.,1.));`).replace('#include <roughnessmap_fragment>', `float roughnessFactor=vL>${OWN - 1}?look.x:vL==3||vL==13?.2:vL==4?.55:roughness;`).replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vL==3||vL==13?.45:vL==4?.25:0.;').replace('#include <emissivemap_fragment>', `totalEmissiveRadiance+=vL>${OWN - 1}?wall*look.y*emk:texture(emt,vec3(vF,float(vL))).rgb*(vL==15?1.4:emk);`);
   }; return m; }, bandB = dm => ({ plain: makeB(dm), near: withBand(makeB(dm), [-2, -1, ...FADE.roofs]), far: withBand(makeB(dm), [...FADE.roofs, ...FULL.slice(2)]), all: withBand(makeB(dm), FULL) }), bMat = bandB(null);
   const gMat = (map, normalMap, hole, cutMap = null) => { const m = new THREE.MeshStandardMaterial({ map, normalMap, normalMapType: THREE.ObjectSpaceNormalMap, roughness: .95 }); m.sc = { sn: { value: 0 }, sq: { value: Array.from({ length: 24 }, () => new THREE.Vector3()) } }; m.onBeforeCompile = s => { Object.assign(s.uniforms, m.sc, cutMap && { cutMap }); const [hx, hz, hs, hc, hl, hw] = hole || []; s.fragmentShader = 'uniform int sn;uniform vec3 sq[24];\n' + (cutMap ? CUT_GLSL : '') + VOXFRAG + s.fragmentShader.replace('#include <map_fragment>', (cutMap ? `if(cutValue(vMapUv*${T}.)>3.5)discard;\n` : '') + (hole ? `vec2 hp=vMapUv*${T}.-vec2(${hx.toFixed(3)},${hz.toFixed(3)}),hd=vec2(${hs.toFixed(4)},${hc.toFixed(4)});float hu=dot(hp,hd);if(hu<0.&&hu>-${hl.toFixed(2)}&&abs(hp.y*hd.x-hp.x*hd.y)<${hw.toFixed(2)})discard;\n` : '') + '#include <map_fragment>\nvec3 vs3=voxShade(vec3(vMapUv.x*1024.-.5,0.,vMapUv.y*1024.-.5),vec3(0.,1.,0.));diffuseColor.rgb*=mix(vs3,vec3(1.),.62);if(sn>0){vec2 g=floor(vMapUv*1000.)*.5+.25;float n=vh(vec3(g,3.)),b=0.;for(int i=0;i<sn;i++)b=max(b,(1.-smoothstep(.45,1.,distance(g,sq[i].xy)/sq[i].z*(.75+.5*n)))*(.55+.45*n));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.035,.03,.026),b*.9);}'); }; m.customProgramCacheKey = () => 'ground' + (hole || '') + (cutMap ? 'cut' : ''); return m; };
   const n1 = GN + 1, gUV = (() => { const u = new Float32Array((n1 * n1 + 4 * n1) * 2); let k = 0; const p = (i, j) => { u[k++] = i / GN; u[k++] = j / GN; }; for (let j = 0; j < n1; j++) for (let i = 0; i < n1; i++) p(i, j); for (let i = 0; i < n1; i++) p(i, 0); for (let i = 0; i < n1; i++) p(i, GN); for (let i = 0; i < n1; i++) p(0, i); for (let i = 0; i < n1; i++) p(GN, i); return new THREE.BufferAttribute(u, 2); })();
@@ -262,9 +265,18 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   function road(x, z, maxC = 4, named = false) { let best = null, bd = 1e9; const I = Math.floor((x / K + R) / T), J = Math.floor((z / K + R) / T); for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) { const t = tiles.get(KEY(i, j)); if (!t?.ok || rectD(i, j, x / K, z / K) * K > bd) continue; for (const [c, n, p] of t.rs) { if (c > maxC || named && n < 0) continue; for (let k = 2; k < p.length; k += 2) { const dx = p[k] - p[k - 2], dz = p[k + 1] - p[k - 1], q = dx * dx + dz * dz || 1, s = Math.min(1, Math.max(0, ((x - p[k - 2]) * dx + (z - p[k - 1]) * dz) / q)), a = p[k - 2] + dx * s, b = p[k - 1] + dz * s, d = Math.hypot(x - a, z - b); if (d < bd) { bd = d; best = { x: a, z: b, yaw: Math.atan2(dx, dz), d, name: n < 0 ? '' : t.names[n], len: Math.sqrt(q) }; } } } } return best; }
   /* answers of the worker that were asked for before the model changed */
   const stale = {}, forget = k => { if (lm.ask.has(k) && !lm.L[k]) stale[k] = (stale[k] || 0) + 1; lm.ask.delete(k); if (lm.L[k]) lm.remove(k); };
-  /* m: see encodeEdits; shape = false when only the place changed, which the worker need not know */
-  function addModel(id, m, shape = true) { const k = siteOf(id); if (shape) tell({ models: [[id, m]] }); else applyEdit({ models: [[id, m]] }); if (shape) forget(k); else if (lm.L[k]) lm.move(k); }
-  function removeModel(id) { const k = siteOf(id); forget(k); tell({ models: [[id, null]] }); }
+  /* m: see setModel() in edits.js */
+  function addModel(id, m) { const k = siteOf(id), old = models.get(id)?.model; tell({ models: [[id, m]] }); if (old != m.model) forget(k); else if (lm.L[k]) lm.move(k); }
+  function removeModel(id) { forget(siteOf(id)); tell({ models: [[id, null]] }); }
+  function setShape(key, s) { const { rev } = shapes.get(key) || {}, users = [...models].filter(([, m]) => m.model == key); tell({ shapes: [[key, s]] }); if (shapes.get(key)?.rev !== rev) for (const [id] of users) forget(siteOf(id)); }
+  /* list: [[key, texture or null]]; walls: see materials in edits.js; builds the walls again only where they look different */
+  const FACES = ['picture', 'width', 'tint', 'slot'];
+  async function setTextures(list, walls = null) {
+    const were = new Map(list.map(([k]) => [k, textures.get(k)])), before = { ...materials }; tell({ textures: list, ...(walls && { materials: walls }) }); await own.show(list.map(q => q[0]));
+    const other = new Set([...were].filter(([k, q]) => FACES.some(f => q?.[f] !== textures.get(k)?.[f])).map(q => q[0])), all = Object.values(materials).some(k => other.has(k)) || WALL_KINDS.some(k => before[k] !== materials[k]), l = new Set(); for (const [k, list] of objectsAt) if (list.some(q => other.has(q.texture ?? q.set?.texture))) l.add(k);
+    for (const t of nearest()) if (all || l.has(t.i + '_' + t.j)) refresh(t);
+  }
+  const nearest = () => [...tiles.values()].sort((a, b) => rectD(a.i, a.j, seen.x / K, seen.z / K) - rectD(b.i, b.j, seen.x / K, seen.z / K));
   const reaches = (t, r) => { const x = t.i * T - R, z = t.j * T - R; return r[0] < x + T && r[2] > x && r[1] < z + T && r[3] > z; };
   /* after a change of masks inside r (x0, z0, x1, z1 in metres): showCuts is quick and incomplete, applyCuts also removes trees, cars and whole buildings */
   const involved = (t, r) => reaches(t, r) || t.ok && t.sol.some(b => b.rings && b.x0 / K < r[2] && b.x1 / K > r[0] && b.z0 / K < r[3] && b.z1 / K > r[1]);
@@ -296,11 +308,11 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
     const places = [...differ('fences').map(id => [...fencePlace(id), 8]), ...differ('sites').map(k => [SITES[k].x, SITES[k].z, SITES[k].r + 30])]; if (places.length) for (const t of tiles.values()) if (places.some(([x, z, r]) => rectD(t.i, t.j, x, z) < r)) refresh(t);
   }
   /* list: edits of map objects, see world.js */
-  function setObjects(list) { const l = new Set(objectsAt.keys()); tell({ objects: list }); for (const k of objectsAt.keys()) l.add(k); for (const t of tiles.values()) if (l.has(t.i + '_' + t.j)) refresh(t); }
-  const lm = createLandmarks({ group: scene, H, ground, K: () => K, at, addSol, unSol, hooks: { scene, get debris() { return api.debris; }, dust: (x, y, z, r) => dust(x, y, z, 4 + r | 0, r * .5 * K, (1 + r * .5) * K), rumble: (p, k) => api.rumble?.(p, k), smash: (p, r, w) => smash(p, r, w), fell: (n, c, t) => api.onFell?.(n, c, t) } });
+  function setObjects(list) { const were = new Map(objects), now = new Map(list.map(q => [q.id, q])), l = new Set(); for (const [id, q] of [...were, ...now]) if (were.get(id) !== now.get(id)) for (const k of tilesOf(q)) l.add(k); tell({ objects: list }); for (const t of tiles.values()) if (l.has(t.i + '_' + t.j)) refresh(t); }
+  const lm = createLandmarks({ coarse, group: scene, H, ground, K: () => K, at, addSol, unSol, hooks: { scene, get debris() { return api.debris; }, dust: (x, y, z, r) => dust(x, y, z, 4 + r | 0, r * .5 * K, (1 + r * .5) * K), rumble: (p, k) => api.rumble?.(p, k), smash: (p, r, w) => smash(p, r, w), fell: (n, c, t) => api.onFell?.(n, c, t) } });
   const api = { details: DE, pools,
     lm, group, setSignals, update, lod, H, W, smash, bump, collapse, breakFence, breakCar: (b, v) => breakProp(b.t, 'c', b.ci, v), tick: tick_, dead: DEAD, near5, put(b) { addSol({}, [b], false); return b; }, unput: unSol, debris: null, part: null, road, at, tiles, grid, err: '', near: (x, z) => { const l = grid.get(ck(Math.floor(x / CELL), Math.floor(z / CELL))) || NONE; return masks.size && l.length && cutAt(x / K, z / K) & WALLS ? l.filter(b => b.vx || b.cut || b.ci != null || b.t.i == null) : l; },
-    editsReady, ground, pick, conceal, setGone, setObjects, addModel, removeModel, showCuts, applyCuts,
+    editsReady, ground, pick, conceal, setGone, setObjects, addModel, removeModel, setShape, setTextures, showCuts, applyCuts,
     setTime(t) { lm.setTime(t); U.emk.value = t.em; const k = t.st ? 1 : t.sun[1] < .4 ? .3 : 0; poolM.opacity = k * .55; headM.color.set(0xffd9a0).multiplyScalar(k ? .9 + k * 2.4 : .75); lamps.power(1.3 + k * .4); glows.enabled = k > 0; glows.dirty = true; },
     progress(x, z, r) { x /= K; z /= K; r /= K; let a = 0, b = 0; const n = Math.ceil(r / T) + 1, I = Math.floor((x + R) / T), J = Math.floor((z + R) / T); for (let i = I - n; i <= I + n; i++) for (let j = J - n; j <= J + n; j++) if (rectD(i, j, x, z) < r) { b++; if (tiles.get(KEY(i, j))?.ok) a++; } return a / b; },
     radar(g, x, z, r) { for (const t of tiles.values()) if (t.ok && rectD(t.i, t.j, x / K, z / K) * K < r) g.drawImage(t.mini, (t.i * T - R) * K, (t.j * T - R) * K, T * K + 1, T * K + 1); },

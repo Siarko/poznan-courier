@@ -3,10 +3,10 @@ import { SITES, CH, meshChunk } from './landmarks.js';
 import { gone } from './edits.js';
 import { REGATTA_COURSE } from './landmarks2.js';
 import { VOXFRAG } from './voxel.js';
-import { FULL, withBand, IndexLevel } from './lod.js';
+import { FULL, withBand, IndexLevel, Pool, Scatter } from './lod.js';
 const { floor, min, max, abs, hypot, atan2, sin, cos, random, PI } = Math, rr = (a, b) => a + random() * (b - a), B = 4;
 
-export function createLandmarks({ group, H, ground, K, at, addSol, unSol, hooks }) {
+export function createLandmarks({ coarse = false, group, H, ground, K, at, addSol, unSol, hooks }) {
   const L = {}, FALL = [], NT = { value: 0 };
   const makeMat = () => { const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .82 });
   mat.onBeforeCompile = s => {
@@ -29,19 +29,34 @@ else totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.78,.5)*nt*(.36*exp(-max(vH
   const geom = (m, S) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(m.nor, 4, true)); g.setAttribute('color', new THREE.BufferAttribute(m.col, 3)); g.setAttribute('mt', new THREE.BufferAttribute(m.mt, 1)); g.setAttribute('vsc', new THREE.BufferAttribute(new Float32Array(m.mt.length).fill(1 / S), 1)); g.setIndex(new THREE.BufferAttribute(m.idx, 1)); return g; }, mesh = (m, S) => { const g = geom(m, S); g.computeBoundingSphere(); const o = new THREE.Mesh(g, mat); o.castShadow = o.receiveShadow = true; o.matrixAutoUpdate = false; return o; };
 
   /* the switch comes where a voxel of the coarser level is about 2 px (then 1 px) tall on a 1080p screen */
+  const bandsOf = S => { const u = S * 1.3, round = v => Math.round(v / 20) * 20, a = [round(u * 780), round(u * 860)], b = [round(u * 2700), round(u * 2900)]; return [[-2, -1, ...a], [...a, ...b], [...b, ...FULL.slice(2)]]; };
   function levels(l, o) {
-    const u = l.S * 1.3, round = v => Math.round(v / 20) * 20, a = [round(u * 780), round(u * 860)], b = [round(u * 2700), round(u * 2900)], all = [[-2, -1, ...a], [...a, ...b], [...b, ...FULL.slice(2)]];
-    return [o, ...o.far].map((v, i) => { const items = new Float32Array(v.rg.length * 4), ranges = new Int32Array(v.rg.length * 2), h = CH / 2; v.rg.forEach(([x, y, z, s, n], k) => { items.set([(v.lo[0] + x * CH + h) * v.S, (v.lo[1] + y * CH + h) * v.S, (v.lo[2] + z * CH + h) * v.S, h * v.S * 1.733], k * 4); ranges.set([s, n], k * 2); }); return new IndexLevel({ parent: l.g, geometry: geom(v.big, l.S), material: bandMat(all[i]), band: all[i], items, ranges }); });
+    const all = bandsOf(l.S); return [o, ...o.far].map((v, i) => { const items = new Float32Array(v.rg.length * 4), ranges = new Int32Array(v.rg.length * 2), h = CH / 2; v.rg.forEach(([x, y, z, s, n], k) => { items.set([(v.lo[0] + x * CH + h) * v.S, (v.lo[1] + y * CH + h) * v.S, (v.lo[2] + z * CH + h) * v.S, h * v.S * 1.733], k * 4); ranges.set([s, n], k * 2); }); return new IndexLevel({ parent: l.g, geometry: geom(v.big, l.S), material: bandMat(all[i]), band: all[i], items, ranges }); });
   }
   /* the coarse levels do not know about holes */
   function damaged(l) { if (l.dmg) return; l.dmg = true; l.big.use(matAll.band.toArray(), matAll); for (const q of l.levels.slice(1)) { q.enabled = false; q.dirty = true; } }
+  /* Models from the atlas: one set of voxels and three draw calls for all placements of a shape, until a placement is hit and gets its own. */
+  const shapes = new Map();
+  function putShape(o) {
+    ask.delete(o.k); if (![...Object.values(SITES)].some(s => s.shape == o.k)) return; const C = o.N.map(q => Math.ceil(q / B)), far = [0, 1, 2].map(i => max(abs(o.lo[i]), abs(o.lo[i] + o.N[i])) * o.S), sh = { o, C, reach: null, users: new Set(), radius: hypot(...far) }; sh.reach = flood({ ...o, C });
+    sh.pools = [o, ...o.far].map((v, i) => { const geometry = geom(v.big, o.S); geometry.computeBoundingBox(); return new Pool({ parent: group, geometry, material: withBand(makeMat(), bandsOf(o.S)[i]), tint: false, culled: true, cast: !coarse }); }); shapes.set(o.k, sh);
+  }
+  function freeShape(k) { const sh = shapes.get(k); if (!sh) return; for (const p of sh.pools) { p.dispose(); p.geometry.dispose(); p.material.dispose(); } shapes.delete(k); }
+  function putCopy(k, sh) { const { o } = sh, l = L[k] = { k, s: SITES[k], S: o.S, lo: o.lo, N: o.N, cells: o.cells, cnt: o.cnt, pal: o.pal, ty: o.ty, ch: new Map(), g: new THREE.Group(), levels: [], C: sh.C, reach: sh.reach, shape: sh, ready: false }; sh.users.add(k); towers(l); place(l); }
+  function detach(l) {
+    const { o } = l.shape; l.scatter?.dispose(); l.scatter = null; l.shape = null; l.cells = l.cells.slice(); l.cnt = l.cnt.slice(); l.levels = levels(l, o); l.big = l.levels[0]; o.rg.forEach(([x, y, z], i) => l.ch.set(x + ',' + y + ',' + z, i));
+  }
+  const leave = l => { l.scatter?.dispose(); l.scatter = null; for (const [k, sh] of shapes) if (sh.users.delete(l.k) && !sh.users.size) freeShape(k); };
   function put(o) {
-    const k = o.k, s = SITES[k], l = L[k] = { ...o, s, ch: new Map(), g: new THREE.Group(), ready: false }; l.levels = levels(l, o); l.big = l.levels[0]; l.far = null; o.rg.forEach(([x, y, z], i) => l.ch.set(x + ',' + y + ',' + z, i)); l.rg = null; const { N } = l; l.C = N.map(q => Math.ceil(q / B)); l.cnt = o.cnt; l.reach = flood(l); l.orig = l.reach.slice();
-    l.tow = s.tow.map(([u, v, R, y0]) => { const T = { u, v, R, y0, n: [] }; for (let y = 0; y < N[1]; y++) T.n.push(slice(l, T, y)); return T; }); place(l);
+    if (o.k.includes('@')) return putShape(o);
+    const k = o.k, s = SITES[k], l = L[k] = { ...o, s, ch: new Map(), g: new THREE.Group(), ready: false }; l.levels = levels(l, o); l.big = l.levels[0]; l.far = null; o.rg.forEach(([x, y, z], i) => l.ch.set(x + ',' + y + ',' + z, i)); l.rg = null; l.C = l.N.map(q => Math.ceil(q / B)); l.cnt = o.cnt; l.reach = flood(l); towers(l); place(l);
+  }
+  function towers(l) {
+    const { s, N } = l; l.tow = s.tow.map(([u, v, R, y0]) => { const T = { u, v, R, y0, n: [] }; for (let y = 0; y < N[1]; y++) T.n.push(slice(l, T, y)); return T; });
   }
   /* the ground height is known only after the map tile has loaded */
   function place(l) {
-    const { s } = l, k = K(), [c, q] = s.a, X = s.x * k, Z = s.z * k; if (!at(X, Z)?.ok) return; let y = 0, n = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const x = (s.x + i * s.r * .4) * k, z = (s.z + j * s.r * .4) * k; if (!at(x, z)?.ok) return; y += ground(x, z); n++; } l.gy = s.y ?? y / n / k; l.g.position.set(X, l.gy * k, Z); l.g.rotation.y = -atan2(q, c); l.g.scale.setScalar(k); l.g.updateMatrixWorld(true); group.add(l.g); for (const q of l.levels) q.dirty = true;
+    const { s } = l, k = K(), [c, q] = s.a, X = s.x * k, Z = s.z * k; if (!at(X, Z)?.ok) return; let y = 0, n = 0; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const x = (s.x + i * s.r * .4) * k, z = (s.z + j * s.r * .4) * k; if (!at(x, z)?.ok) return; y += ground(x, z); n++; } l.gy = s.y ?? y / n / k; l.g.position.set(X, l.gy * k, Z); l.g.rotation.y = -atan2(q, c); l.g.scale.setScalar(k); l.g.updateMatrixWorld(true); group.add(l.g); if (l.shape) { l.scatter?.dispose(); l.scatter = new Scatter(new Float32Array(l.g.matrixWorld.elements), null, l.shape.radius * k); for (const p of l.shape.pools) p.add(l.scatter); } for (const q of l.levels) q.dirty = true;
     const u0 = l.lo[0] * l.S, u1 = u0 + l.N[0] * l.S, v0 = l.lo[2] * l.S, v1 = v0 + l.N[2] * l.S; let a = 1e9, b = -1e9, d = 1e9, e = -1e9; for (const u of [u0, u1]) for (const v of [v0, v1]) { const x = u * c - v * q, z = u * q + v * c; a = min(a, x); b = max(b, x); d = min(d, z); e = max(e, z); } const hw = max(b - a, e - d) / 4 * k; if (l.sol && !l.sol.gone) unSol(l.sol); l.sol = { vx: l, x: X + (a + b) / 2 * k, z: Z + (d + e) / 2 * k, hx: hw, hz: hw, s: 0, c: 1, y0: (l.gy + l.lo[1] * l.S) * k, y1: (l.gy + (l.lo[1] + l.N[1]) * l.S) * k }; addSol({}, [l.sol], false); l.ready = true;
   }
   /* world coordinates → fractional cells */
@@ -63,7 +78,7 @@ else totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.78,.5)*nt*(.36*exp(-max(vH
   const mark = (l, D, i, j, k) => { const a = floor(i / CH), b = floor(j / CH), c = floor(k / CH); D.add(a + ',' + b + ',' + c); if (i % CH == 0 && a) D.add((a - 1) + ',' + b + ',' + c); if (i % CH == CH - 1) D.add((a + 1) + ',' + b + ',' + c); if (j % CH == 0 && b) D.add(a + ',' + (b - 1) + ',' + c); if (j % CH == CH - 1) D.add(a + ',' + (b + 1) + ',' + c); if (k % CH == 0 && c) D.add(a + ',' + b + ',' + (c - 1)); if (k % CH == CH - 1) D.add(a + ',' + b + ',' + (c + 1)); };
   const V3 = new THREE.Vector3();
   function hit(l, p, r) { // r in city metres
-    const [a, b, c] = cell(l, p.x, p.y, p.z), R = r / l.S, R1 = R + 1.3 / l.S, D = new Set(), out = []; let n = 0; const { N, cells } = l; for (let k = max(0, floor(c - R1)); k <= min(N[2] - 1, c + R1); k++) for (let j = max(0, floor(b - R1)); j <= min(N[1] - 1, b + R1); j++) for (let i = max(0, floor(a - R1)); i <= min(N[0] - 1, a + R1); i++) { const q = (k * N[1] + j) * N[0] + i, id = cells[q]; if (!id) continue; const d = hypot(i + .5 - a, j + .5 - b, k + .5 - c); if (d > (id == 1 ? R1 : l.ty[id] == 4 ? R + 1.5 : R * (.82 + random() * .3))) continue; cells[q] = 0; if (id > 1) { l.cnt[(floor(k / B) * l.C[1] + floor(j / B)) * l.C[0] + floor(i / B)]--; n++; if (id > 1) out.push(i, j, k, id); } mark(l, D, i, j, k); }
+    const [a, b, c] = cell(l, p.x, p.y, p.z), R = r / l.S, R1 = R + 1.3 / l.S, D = new Set(), out = []; let n = 0; const { N } = l; let { cells } = l; for (let k = max(0, floor(c - R1)); k <= min(N[2] - 1, c + R1); k++) for (let j = max(0, floor(b - R1)); j <= min(N[1] - 1, b + R1); j++) for (let i = max(0, floor(a - R1)); i <= min(N[0] - 1, a + R1); i++) { const q = (k * N[1] + j) * N[0] + i, id = cells[q]; if (!id) continue; const d = hypot(i + .5 - a, j + .5 - b, k + .5 - c); if (d > (id == 1 ? R1 : l.ty[id] == 4 ? R + 1.5 : R * (.82 + random() * .3))) continue; if (l.shape) { detach(l); cells = l.cells; } cells[q] = 0; if (id > 1) { l.cnt[(floor(k / B) * l.C[1] + floor(j / B)) * l.C[0] + floor(i / B)]--; n++; if (id > 1) out.push(i, j, k, id); } mark(l, D, i, j, k); }
     if (!D.size) return 0; damaged(l); if (n) { remesh(l, D); const cap = min(90, n), s = l.S * K(); for (let i = 0; i < cap; i++) { const q = (random() * out.length / 4 | 0) * 4, w = world(l, out[q], out[q + 1], out[q + 2], V3), dx = w.x - p.x, dy = w.y - p.y, dz = w.z - p.z, d = hypot(dx, dy, dz) || 1, v = rr(3, 10); hooks.debris?.add(w.x, w.y, w.z, dx / d * v + rr(-3, 3), abs(dy / d) * v + rr(1, 6), dz / d * v + rr(-3, 3), s * rr(.8, 1.5), l.pal[out[q + 3]], random() < .25 ? rr(.4, 1) : 0, rr(3, 6)); } hooks.dust?.(p.x, p.y, p.z, r); support(l, p, b); } else remesh(l, D); return n;
   }
   function support(l, p, by) {
@@ -92,11 +107,12 @@ else totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.78,.5)*nt*(.36*exp(-max(vH
     const k = K(), [ax, az, bx, bz, nl, dl, st, wy] = REGATTA_COURSE, d = hypot((ax + bx) / 2 * k - x, (az + bz) / 2 * k - z); if (buoys && buoys.k != k) { group.remove(buoys); buoys.dispose(); buoys = null; } if (d > 3200 * k / 1.3) { if (buoys) buoys.visible = false; return; }
     if (!buoys) { const L = hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, n = floor(L / st) + 1, m = new THREE.InstancedMesh(new THREE.BoxGeometry(.9, .9, .9), new THREE.MeshStandardMaterial({ roughness: .5 }), n * nl), M = new THREE.Matrix4(), c = new THREE.Color(); let i = 0; for (let a = 0; a < n; a++) for (let b = 0; b < nl; b++, i++) { const o = (b - (nl - 1) / 2) * dl; M.makeScale(k, k, k).setPosition((ax + ux * a * st - uz * o) * k, (wy + .25) * k, (az + uz * a * st + ux * o) * k); m.setMatrixAt(i, M); m.setColorAt(i, c.set(a * st < 260 ? '#d2381f' : a % 10 ? '#f2efe6' : '#e8a91c')); } m.k = k; m.frustumCulled = false; m.matrixAutoUpdate = false; buoys = m; group.add(m); } buoys.visible = true;
   }
-  function drop1(k) { const l = L[k]; if (l.sol && !l.sol.gone) unSol(l.sol); group.remove(l.g); for (const m of l.g.children) m.geometry.dispose(); delete L[k]; ask.delete(k); }
+  function drop1(k) { const l = L[k]; if (l.sol && !l.sol.gone) unSol(l.sol); group.remove(l.g); for (const m of l.g.children) m.geometry.dispose(); delete L[k]; if (l.s.shape) leave(l); ask.delete(k); }
   let ck = 0; function update(x, z, far = 1e9) { if (ck++ % 20) return; regatta(x, z); let dmg = 0; for (const k in L) { const l = L[k], d = hypot(l.s.x * K() - x, l.s.z * K() - z);
     // a few damaged models are kept so that holes do not vanish on return
     if (d > far && !(l.dmg && dmg++ < 4)) { drop1(k); continue; } if (!l.ready) { place(l); continue; } const sh = d < 650; if (sh !== l.shadow) { l.shadow = sh; for (const m of l.ch.values()) if (m.isMesh) m.castShadow = sh; } l.g.visible = d < 3600; } }
-  const want = (x, z, far) => { let b = null, bd = far; for (const k in SITES) if (!L[k] && !ask.has(k) && !gone.sites.has(k)) { const d = hypot(SITES[k].x - x, SITES[k].z - z); if (d < bd) { bd = d; b = k; } } return b && [b, bd]; }, ask = new Set();
-  const lod = view => { for (const k in L) if (L[k].ready && L[k].g.visible) for (const q of L[k].levels) q.update(view); };
-  return { L, remove: drop1, move(k) { L[k].ready = false; place(L[k]); }, put, lod, want, ask, solid, top, touch, hit, tick, update, setTime(t) { NT.value = t.st ? 1 : t.sun[1] < .4 ? .3 : 0; }, rescale() { for (const k in L) { const l = L[k]; if (l.sol && !l.sol.gone) unSol(l.sol); group.remove(l.g); l.ready = false; } } };
+  /* what to build next; copies of a shape that is ready are put in place at once */
+  const want = (x, z, far) => { let b = null, bd = far; for (const k in SITES) { const { shape } = SITES[k], sh = shapes.get(shape); if (L[k] || ask.has(shape || k) || gone.sites.has(k)) continue; const d = hypot(SITES[k].x - x, SITES[k].z - z); if (d >= (sh ? far : bd)) continue; if (sh) { putCopy(k, sh); continue; } bd = d; b = shape || k; } return b && [b, bd]; }, ask = new Set();
+  const lod = view => { for (const k in L) if (L[k].ready && L[k].g.visible) for (const q of L[k].levels) q.update(view); for (const sh of shapes.values()) for (const p of sh.pools) if (p.stale(view)) p.update(view); };
+  return { L, shapes, remove: drop1, move(k) { L[k].ready = false; place(L[k]); }, put, lod, want, ask, solid, top, touch, hit, tick, update, setTime(t) { NT.value = t.st ? 1 : t.sun[1] < .4 ? .3 : 0; }, rescale() { for (const k in L) { const l = L[k]; l.scatter?.dispose(); l.scatter = null; if (l.sol && !l.sol.gone) unSol(l.sol); group.remove(l.g); l.ready = false; } } };
 }

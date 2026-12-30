@@ -8,7 +8,7 @@ aside{position:fixed;left:16px;top:16px;width:20rem;max-height:calc(100% - 32px)
 h1{margin:0 0 4px;font-size:17px}h2{margin:16px 0 6px;padding-top:12px;border-top:1px solid #ffffff2b;font-size:15px}p{margin:6px 0}label{display:block;margin:6px 0}
 button,input,select{font:inherit}button{padding:5px 10px;border:1px solid #fff6e680;border-radius:4px;background:none;color:inherit;cursor:pointer}button:hover:not(:disabled){background:#fff6e624}button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:2px solid #ffc36b;outline-offset:2px}.row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.pair{display:grid;grid-template-columns:1fr 5.5rem;align-items:center;gap:8px}.pair input{width:100%;box-sizing:border-box}input[type=range]{width:100%;accent-color:#ffc36b}input[type=checkbox],input[type=radio]{accent-color:#ffc36b}
-#list{list-style:none;margin:6px 0;padding:0}#list button{width:100%;border:0;text-align:left;border-radius:3px}#list button[aria-pressed=true]{background:#ffc36b;color:#1b1220}
+.atlas{left:auto;right:16px;max-height:calc(100% - 56px)}#atlas{list-style:none;margin:8px 0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-height:19rem;overflow:auto;scrollbar-width:thin}#atlas button{width:100%;padding:3px;font-size:12.5px;line-height:1.25;overflow-wrap:anywhere;border-color:transparent;background:#fff6e614}#atlas img,#atlas i{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;margin-bottom:3px;image-rendering:pixelated}#atlas button[aria-pressed=true],.tabs button[aria-pressed=true]{background:#ffc36b;color:#1b1220}.pair.wide{grid-template-columns:4.5rem 1fr}#kinds{display:grid;grid-template-columns:1fr 1fr}#kinds label{margin:2px 0}
 .tools label{margin:0;padding:3px 0}.hint{opacity:.8;font-size:13.5px}a{color:inherit}#note{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);max-width:34rem;padding:9px 14px;background:#1b1220f2;border-radius:6px}#note:empty{display:none}
 dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:6px 0 0;font-size:13.5px}dt{font-weight:600}dd{margin:0}[hidden]{display:none!important}
 footer{position:fixed;right:12px;bottom:6px;font-size:13px;text-shadow:0 1px 2px #000}
@@ -18,29 +18,42 @@ footer{position:fixed;right:12px;bottom:6px;font-size:13px;text-shadow:0 1px 2px
 <aside>
 <h1>Edytor mapy</h1><p class="hint"><a id="demo" href="index.html">Wróć do mapy</a> · <span id="place"></span></p>
 <div class="row"><button id="undo" disabled>Cofnij</button><button id="save">Pobierz zmiany</button><button id="open">Wczytaj zmiany</button></div>
-<p class="hint">Zmiany zapisują się same w tej przeglądarce. Żeby trafiły na mapę dla wszystkich, pobrany plik <b>edits.json</b> musi zastąpić <b>game/city/data/edits.json</b>.</p>
+<p class="hint">Zmiany zapisują się same w tej przeglądarce. Na mapę dla wszystkich trafiają dopiero wtedy, gdy pobrany plik <b>edits.json</b> zostanie wgrany do repozytorium.</p>
 <h2>Narzędzie</h2>
 <div class="tools">
 <label><input type="radio" name="tool" value="move" checked> 1. Wybierz i przesuń model</label>
 <label><input type="radio" name="tool" value="cut"> 2. Maluj otwór</label>
 <label><input type="radio" name="tool" value="remove"> 3. Usuń obiekt</label>
-<label><input type="radio" name="tool" value="mend"> 4. Zamaluj otwór z powrotem</label></div>
+<label><input type="radio" name="tool" value="mend"> 4. Zamaluj otwór z powrotem</label>
+<label><input type="radio" name="tool" value="place"> 5. Ustaw model z atlasu</label>
+<label><input type="radio" name="tool" value="dress"> 6. Nałóż teksturę na budynek</label></div>
 <p id="target" class="hint" hidden></p>
+<label id="bareRow" hidden><input type="checkbox" id="bare"> zdejmij teksturę zamiast nakładać</label>
 <div id="brush" hidden>
 <div id="layers"><label><input type="checkbox" id="walls" checked> budynki, mosty i płoty</label><label><input type="checkbox" id="things" checked> drzewa, auta, latarnie i drobiazgi</label><label><input type="checkbox" id="earth"> ziemia</label><label class="pair" id="depthRow" hidden>głębokość dołu (m)<input type="number" id="depth" min="0.5" max="31.5" step="0.5" value="2"></label></div>
 <label id="sizeRow">szerokość pędzla: <output id="sizeText"></output><input type="range" id="size" min="1" max="40" step="0.5" value="6"></label></div>
-<h2>Modele</h2>
-<div class="row"><button id="load">Wczytaj .bbmodel</button><button id="sample">Dodaj przykład</button></div>
-<ul id="list"></ul>
-<div id="model" hidden>
+<div id="model" hidden><h2>Wybrany model na mapie</h2>
 <label class="pair">obrót w prawo (°)<input type="number" id="rot" step="5"></label><input type="range" id="rotRange" min="0" max="355" step="5" aria-label="Obrót">
 <label><input type="checkbox" id="onGround"> stoi na ziemi</label><label class="pair" id="yRow">wysokość (m)<input type="number" id="y" step="0.25"></label>
-<div id="shape"><label class="pair">skala<input type="number" id="scale" min="0.05" max="50" step="0.1"></label><label class="pair">bok kostki (cm)<input type="number" id="voxel" min="5" max="100" step="5"></label></div><p id="noSource" class="hint">Żeby zmienić skalę albo kostkę, podmień plik.</p>
-<p id="info" class="hint"></p>
-<div class="row"><button id="under">Wytnij otwór pod modelem</button><button id="replace">Podmień plik</button><button id="find">Pokaż</button><button id="remove">Usuń</button></div></div>
+<div class="row"><button id="under">Wytnij otwór pod modelem</button><button id="remove">Usuń z mapy</button></div></div>
 <h2>Sterowanie</h2>
-<dl><dt>W S A D</dt><dd>lot, E Q: góra i dół, Shift: szybciej</dd><dt>Prawy</dt><dd>przytrzymaj i rozejrzyj się</dd><dt>Kółko</dt><dd>prędkość lotu</dd><dt>1–4</dt><dd>narzędzia, R: obrót o 15°</dd><dt>[ ]</dt><dd>szerokość pędzla</dd><dt>Ctrl+Z</dt><dd>cofnij</dd></dl>
+<dl><dt>W S A D</dt><dd>lot, E Q: góra i dół, Shift: szybciej</dd><dt>Prawy</dt><dd>przytrzymaj i rozejrzyj się</dd><dt>Kółko</dt><dd>prędkość lotu</dd><dt>1–6</dt><dd>narzędzia, R: obrót o 15°</dd><dt>[ ]</dt><dd>szerokość pędzla</dd><dt>Ctrl+Z</dt><dd>cofnij</dd></dl>
 <p><button id="reset">Porzuć moje zmiany</button></p>
+</aside>
+<aside class="atlas" aria-label="Atlas">
+<h1>Atlas</h1>
+<div class="row tabs" id="tabs"><button data-tab="models">Modele</button><button data-tab="textures">Tekstury</button><button data-tab="landmarks">Zabytki</button></div>
+<div class="row" id="addModel"><button id="load">Wczytaj .bbmodel</button><button id="sample">Dodaj przykład</button></div>
+<div class="row" id="addTexture"><button id="loadPicture">Wczytaj obraz</button><button id="samplePicture">Dodaj przykład</button></div>
+<p id="empty" class="hint"></p>
+<ul id="atlas"></ul>
+<div id="entry" hidden>
+<div id="about"><label class="pair wide">nazwa<input id="name" maxlength="60"></label><label class="pair wide">autor<input id="author" maxlength="80"></label><label class="pair wide">licencja<input id="licence" maxlength="80" list="licences"></label><datalist id="licences"><option>własna praca<option>CC0<option>CC BY 4.0<option>CC BY-SA 4.0</datalist></div>
+<div id="shape"><label class="pair">skala<input type="number" id="scale" min="0.05" max="50" step="0.1"></label><label class="pair">bok kostki (cm)<input type="number" id="voxel" min="5" max="100" step="5"></label></div>
+<div id="look"><label class="pair">szerokość obrazu na ścianie (m)<input type="number" id="width" min="0.2" max="200" step="0.5"></label><label>szorstkość<input type="range" id="rough" min="0" max="1" step="0.05"></label><label>świecenie w nocy<input type="range" id="glow" min="0" max="1" step="0.05"></label><label><input type="checkbox" id="tint"> zabarwiaj kolorem budynku</label>
+<p>W całym mieście zamiast:</p><div id="kinds"></div></div>
+<p id="info" class="hint"></p>
+<div class="row"><button id="use">Ustaw na mapie</button><button id="find">Pokaż na mapie</button><button id="replace">Podmień plik</button><button id="discard">Usuń z atlasu</button></div></div>
 </aside>
 <div id="note" role="status"></div>
 <input type="file" id="file" hidden>

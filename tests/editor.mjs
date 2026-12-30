@@ -1,5 +1,5 @@
 /* The map editor: importing a Blockbench model, placing it, cutting, undoing and saving.
-   usage: node editor.mjs; screenshots go to output/editor_*.jpg */
+   usage: node editor.mjs, or PART=edit|remove|atlas for one part; screenshots go to output/editor_*.jpg */
 import fs from 'fs'; import { open } from './city-page.mjs'; import { parse, voxelize } from '../game/city/bbmodel.js'; import { packMask, unpackMask } from '../game/city/edits.js';
 let bad = 0; const ok = (name, pass, info = '') => { if (!pass) bad++; console.log(pass ? 'ok  ' : 'FAIL', name, info); };
 
@@ -16,8 +16,15 @@ let bad = 0; const ok = (name, pass, info = '') => { if (!pass) bad++; console.l
   const m = new Uint8Array(1e6); m[3] = 5; m.fill(9, 700, 2300); m[999999] = 1; ok('masks survive packing', Buffer.compare(m, unpackMask(packMask(m))) == 0); let e = ''; try { parse('{}'); } catch (x) { e = x.message; } ok('other files are refused', e == 'not a model');
 }
 
-const objects = removing();
+/* the atlas would lie over the places these parts click on */
+const clear = p => p.addStyleTag({ content: '.atlas{display:none}' });
+const PART = process.env.PART, others = [(!PART || PART == 'remove') && removing(), (!PART || PART == 'atlas') && atlas()];
+if (!PART || PART == 'edit') await editing(); await Promise.all(others);
+console.log(bad ? bad + ' failed' : 'all passed'); process.exit(bad ? 1 : 0);
+
+async function editing() {
 const { p, close, errors } = await open('', 'editor.html'), run = (f, a) => p.evaluate(f, a), save = async name => fs.writeFileSync(`output/editor_${name}.jpg`, Buffer.from((await run('shot()')).split(',')[1], 'base64'));
+  await clear(p);
 const settle = () => run(async () => { const c = demo.map.city, q = demo.cam.position; for (let i = 0, end = performance.now() + 6e4; performance.now() < end; i++) { c.update(q.x, q.z, 0, 0, true); const s = c.stats(); if (i > 40 && !s.inFlight && !s.queued && [...demo.models.keys()].every(id => c.lm.L['u-' + id]?.ready)) return; await new Promise(r => setTimeout(r, 10)); } throw new Error('edits did not settle ' + JSON.stringify(c.stats())); });
 try {
   await run("fly('-20,34,75,0,-38')"); await save('before');
@@ -39,7 +46,7 @@ try {
   await run('demo.setTool("remove")'); const house = await run(() => { const c = demo.map.city, K = c.scale; let q = null; for (const t of c.tiles.values()) if (t.hi) for (const b of t.sol) if (b.rings && b.rings.length == 1 && b.x0 / K > 40 && b.z0 / K > 60) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2; if (c.near(x, z).includes(b) && (!q || b.x0 < q.x0)) q = { b, x0: b.x0, x: x / K, z: z / K, n: t.sol.filter(s => s.rings).length, k: [t.i, t.j].join() }; } demo.removeTarget({ type: 'house', b: q.b }); delete q.b; return q; }); await settle(); const left = await run(k => demo.map.city.tiles.get(k).sol.filter(s => s.rings).length, house.k); ok('a whole building goes away', left == house.n - 1, house.n + ' -> ' + left);
 
   await run('demo.store()'); const file = await run(async () => { const { encodeEdits } = await import('./edits.js'); return JSON.stringify(await encodeEdits(demo.models, demo.masks)); }); ok('the file is small', file.length < 60000, file.length); fs.writeFileSync('output/edits.json', file);
-  await p.reload(); await p.waitForFunction(() => window.demo, null, { timeout: 60000 }); await run(view); await settle(); await save('reloaded'); ok('the draft comes back after a reload', await run(async f => { const { encodeEdits } = await import('./edits.js'); return JSON.stringify(await encodeEdits(demo.models, demo.masks)) == f; }, file));
+  await p.reload(); await p.waitForFunction(() => window.demo, null, { timeout: 60000 }); await clear(p); await run(view); await settle(); await save('reloaded'); ok('the draft comes back after a reload', await run(async f => { const { encodeEdits } = await import('./edits.js'); return JSON.stringify(await encodeEdits(demo.models, demo.masks)) == f; }, file));
   const hit = await run(id => { const c = demo.map.city, K = c.scale, l = c.lm.L['u-' + id], m = demo.models.get(id), at = demo.cam.position.clone().set(m.x * K, (l.gy + 2) * K, m.z * K); return c.smash(at, 2, 1); }, id); ok('the model can be destroyed', hit.b > 0, JSON.stringify(hit)); await run('for(let i=0;i<20;i++)demo.step(1/30)'); await save('broken');
   await run(view); const grab = await run(id => { const c = demo.map.city, K = c.scale, l = c.lm.L['u-' + id], m = demo.models.get(id), q = demo.cam.position.clone().set(m.x * K, (l.gy + 1) * K, (m.z + 1) * K).project(demo.cam); demo.setTool('move'); return [(q.x + 1) * 480, (1 - q.y) * 270, m.x, m.z]; }, id); await p.mouse.move(grab[0], grab[1]); await p.mouse.down(); await p.mouse.move(grab[0] + 60, grab[1] + 40, { steps: 5 }); await p.mouse.up(); await run('demo.draw()');
   const went = await run(id => { const m = demo.models.get(id); return [m.x, m.z]; }, id); ok('the mouse moves the model', went[0] > grab[2] + .5 && went[1] > grab[3] + .3, went); await save('moved'); await p.keyboard.press('Control+z'); ok('one drag is one step to undo', await run(([id, x, z]) => demo.models.get(id).x == x && demo.models.get(id).z == z, [id, grab[2], grab[3]]));
@@ -50,12 +57,12 @@ try {
     ok('the map shows what the file holds', await q.p.evaluate(async ([x, z]) => { const { polyIn } = await import('./solids.js'), c = demo.map.city, K = c.scale; return !c.near(x * K, z * K).some(b => b.rings && polyIn(b, x * K, z * K)); }, spot.in) && !q.errors.length, q.errors.join(' | ')); await q.close();
   }
 } catch (e) { ok('no exception', false, e.stack); } finally { ok('no errors', !errors.length, errors.join(' | ')); await close(); }
-await objects;
-console.log(bad ? bad + ' failed' : 'all passed'); process.exit(bad ? 1 : 0);
+}
 
 /* single things: pointing, removing, undoing, bringing back */
 async function removing() {
   const { p, close, errors } = await open('', 'editor.html'), run = (f, a) => p.evaluate(f, a), save = async name => fs.writeFileSync(`output/editor_${name}.jpg`, Buffer.from((await run('shot()')).split(',')[1], 'base64'));
+  await clear(p);
   const settle = () => run(async () => { const c = demo.map.city, q = demo.cam.position; for (let i = 0, end = performance.now() + 6e4; performance.now() < end; i++) { c.update(q.x, q.z, 0, 0, true); const s = c.stats(); if (i > 40 && !s.inFlight && !s.queued) return; await new Promise(r => setTimeout(r, 10)); } throw new Error('not settled'); });
   try {
     await run("fly('60,60,60,0,-40')"); await run("demo.setTool('remove')");
@@ -77,4 +84,34 @@ async function removing() {
     await p.keyboard.press('Control+z'); ok('undo brings the landmark back', await run(async () => { for (let i = 0; i < 600; i++) { demo.map.city.update(demo.cam.position.x, demo.cam.position.z, 0, 0, true); if (demo.map.city.lm.L.townHall?.ready) return true; await new Promise(r => setTimeout(r, 15)); } return false; }));
     const cost = await run(() => { const d = demo.cam.getWorldDirection(demo.cam.position.clone()), t0 = performance.now(); for (let i = 0; i < 20; i++) demo.targetAt(d); return (performance.now() - t0) / 20; }); console.log('    finding what is under the pointer takes', cost.toFixed(2), 'ms');
   } catch (e) { ok('removing: no exception', false, e.stack); } finally { ok('removing: no errors', !errors.length, errors.join(' | ')); await close(); }
+}
+
+/* the atlas: one model in many places, textures of walls */
+async function atlas() {
+  const { p, close, errors } = await open('', 'editor.html'), run = (f, a) => p.evaluate(f, a), save = async name => fs.writeFileSync(`output/editor_${name}.jpg`, Buffer.from((await run('shot()')).split(',')[1], 'base64')), city = 'demo.map.city';
+  const settle = () => run(async () => { const c = demo.map.city, q = demo.cam.position; for (let i = 0, end = performance.now() + 9e4; performance.now() < end; i++) { c.update(q.x, q.z, 0, 0, true); const s = c.stats(); if (i > 40 && !s.inFlight && !s.queued && [...demo.models.keys()].every(id => c.lm.L['u-' + id]?.ready)) { c.lod(q, demo.view.sky.sun); return; } await new Promise(r => setTimeout(r, 10)); } throw new Error('atlas did not settle ' + JSON.stringify(c.stats())); });
+  const calls = () => run(() => { demo.draw(); return demo.view.renderer.info.render.calls; }), size = () => run(async () => { const { encodeEdits } = await import('./edits.js'); return JSON.stringify(await encodeEdits(demo.models, demo.masks)).length; });
+  try {
+    const place = "fly('-12,30,52,0,-32')"; await run(place); const text = fs.readFileSync('../game/city/examples/kiosk.bbmodel', 'utf8');
+    const [a, b] = await run(async t => [await demo.importModel(t, 'Kiosk'), await demo.importModel(t, 'Kiosk again')], text); await settle(); ok('a file imported twice is one model in the atlas', a && b && a != b && await run('demo.shapes.size == 1 && demo.models.size == 2'));
+    const one = await size(), few = await calls(); await run(() => { const key = [...demo.shapes.keys()][0]; for (let i = 0; i < 98; i++) demo.put(key, -60 + i % 14 * 7, -20 + Math.floor(i / 14) * 7); }); await settle(); const many = await calls(), big = await size(); await save('atlas_hundred');
+    ok('a hundred copies hardly add to the file', big < one + 98 * 100, one + ' -> ' + big); ok('nor to the draw calls', many <= few + 3, few + ' -> ' + many); ok('and share their voxels', await run(`new Set(Object.values(${city}.lm.L).filter(l => l.shape).map(l => l.cells)).size == 1`));
+    const hit = await run(id => { const c = demo.map.city, K = c.scale, l = c.lm.L['u-' + id], m = demo.models.get(id), at = demo.cam.position.clone().set(m.x * K, (l.gy + 2) * K, m.z * K); demo.free.goTo({ x: m.x, y: l.gy + 6, z: m.z + 12, heading: 0, pitch: -18 }); const sum = l => l.cells.reduce((n, v) => n + (v > 1), 0), before = sum(l), other = Object.values(c.lm.L).filter(q => q.shape).sort((a, b) => Math.hypot(b.s.x - m.x, b.s.z - m.z) - Math.hypot(a.s.x - m.x, a.s.z - m.z))[0]; c.smash(at, 2, 1); return [before, sum(l), sum(other), !!l.shape]; }, a); ok('a broken copy leaves the others whole', hit[1] < hit[0] && hit[2] == hit[0] && !hit[3], hit); await run('for(let i=0;i<20;i++)demo.step(1/30)'); await save('atlas_broken');
+    await run(place); await run(() => { const e = document.getElementById('voxel'); demo.choose({ type: 'models', key: [...demo.shapes.keys()][0] }); e.value = 40; e.onchange({ target: e }); }); await p.waitForFunction(() => [...demo.shapes.values()][0].S == .4); await settle(); ok('a change in the atlas reaches every copy', await run(`[...demo.models.keys()].every(id => ${city}.lm.L['u-' + id].S == .4)`)); await save('atlas_coarse'); await p.keyboard.press('Control+z'); await settle(); ok('and is one step to undo', await run(`[...demo.models.keys()].every(id => ${city}.lm.L['u-' + id].S == .2)`));
+
+    await run("document.querySelector('[data-tab=landmarks]').click()"); await p.waitForFunction(() => { const l = [...document.querySelectorAll('#atlas img')]; return l.length > 20 && l.every(i => i.src); }, null, { timeout: 120000 }); await p.waitForFunction(() => [...document.querySelectorAll('#atlas img')].every(i => i.complete && i.naturalWidth)); await run('demo.draw()'); await p.screenshot({ path: 'output/editor_atlas_landmarks.png' });
+    await run("fly('60,80,190,0,-24')"); const cost = await run(() => { demo.choose({ type: 'landmarks', key: 'townHall' }); demo.setTool('place'); return document.getElementById('use').textContent; }); const n = await run('demo.models.size'); await p.mouse.move(560, 330); await run('demo.draw()'); await p.mouse.click(560, 330); await settle(); ok('a landmark can be placed again', cost == 'Ustaw na mapie' && await run('demo.models.size') == n + 1 && await run(`Object.values(${city}.lm.L).some(l => l.shape && l.s.shape.startsWith('landmark:townHall') && l.tow.length)`)); await save('atlas_landmark');
+
+    await run("fly('-20,45,75,0,-30')"); await save('walls_before'); await run("document.querySelector('[data-tab=textures]').click()"); await p.click('#samplePicture'); await p.waitForFunction(() => demo.textures.size == 1); const key = await run('[...demo.textures.keys()][0]');
+    const walls = () => run(slot => { let n = 0; for (const t of demo.map.city.tiles.values()) for (const m of [t.b, t.hb]) { const a = m?.levels?.[0] || m, g = a?.geometry || a?.mesh?.geometry, c = g?.attributes.cl?.array; if (c) for (let i = 3; i < c.length; i += 4) if (c[i] == 16) n++; } return n; }, 0);
+    await run(key => { const c = demo.map.city, K = c.scale; let best = null; for (const t of c.tiles.values()) if (t.hi) for (const b of t.sol) if (b.rings) { const d = Math.hypot((b.x0 + b.x1) / 2 / K + 20, b.z1 / K - 30); if (b.y1 - b.gd > 9 * K && (!best || d < best.d)) best = { d, b }; } window.house = [best.b.rings[0][0], best.b.rings[0][1]]; return demo.dress(best.b, key); }, key); await settle(); const single = await walls(); await save('walls_one'); ok('a texture on one building', single > 0 && await run('demo.objects.size == 1'), single);
+    await run(key => demo.setMaterial('plaster', key), key); await settle(); const all = await walls(); await save('walls_all'); ok('a texture in the whole city', all > single * 20, all); await run('demo.draw()'); await p.screenshot({ path: 'output/editor_atlas_textures.png' });
+    await run('demo.view.setTime(2)'); await run(key => demo.setTexture(key, { glow: .8 }), key); await settle(); await save('walls_glow'); await run('demo.view.setTime(1)');
+    await run('demo.store()'); const file = await run(async () => { const { encodeEdits } = await import('./edits.js'); return JSON.stringify(await encodeEdits(demo.models, demo.masks)); }); fs.writeFileSync('output/atlas.json', file);
+    { const { execFileSync } = await import('child_process'); fs.rmSync('output/published', { recursive: true, force: true }); console.log('   ', execFileSync('node', ['../map/publish.mjs', 'output/atlas.json', 'output/published']).toString().trim().replace('\n', '; ')); const less = fs.readFileSync('output/published/edits.json', 'utf8'), side = fs.readdirSync('output/published/atlas'); ok('publishing puts the projects aside', less.length < file.length && !less.includes('"packed"') && side.length == 1, file.length + ' -> ' + less.length);
+      const q = await open('', '', less); await q.p.evaluate("fly('-20,45,75,0,-30')"); fs.writeFileSync('output/editor_atlas_published.jpg', Buffer.from((await q.p.evaluate('shot()')).split(',')[1], 'base64')); ok('the map shows the published atlas', await q.p.evaluate(`Object.values(${city}.lm.L).filter(l => l.shape).length > 90`) && !q.errors.length, q.errors.join(' | ')); await q.close();
+      const e = await open('', 'editor.html', less); await e.p.route('**/data/atlas/*', r => r.fulfill({ contentType: 'application/json', body: fs.readFileSync('output/published/atlas/' + side[0]) })); await e.p.evaluate(() => { demo.choose({ type: 'models', key: [...demo.shapes.keys()][0] }); return demo.reshape([...demo.shapes.keys()][0], { size: .3 }); }); ok('a published model can still be remade', await e.p.evaluate('[...demo.shapes.values()][0].S == .3') && !e.errors.length, e.errors.join(' | ')); await e.close(); }
+    await p.reload(); await p.waitForFunction(() => window.demo, null, { timeout: 60000 }); ok('the atlas comes back after a reload', await run(async f => { const { encodeEdits } = await import('./edits.js'); return JSON.stringify(await encodeEdits(demo.models, demo.masks)) == f; }, file));
+    await run(place); await settle(); const left = await run(() => { demo.choose({ type: 'textures', key: [...demo.textures.keys()][0] }); demo.discard(); return [demo.textures.size, demo.objects.size, Object.keys(demo.materials).length]; }); await settle(); ok('a discarded texture leaves the walls', left.join() == '0,0,0' && await walls() == 0, left); await run('demo.stepBack()'); await settle(); ok('and undo brings it back', await walls() > 0 && await run('demo.objects.size == 1')); await run(() => { demo.choose({ type: 'models', key: [...demo.shapes.keys()][0] }); demo.discard(); }); await settle(); ok('a discarded model leaves the map', await run(`demo.models.size == 1 && ${city}.lm.shapes.size <= 1`));
+  } catch (e) { ok('atlas: no exception', false, e.stack); } finally { ok('atlas: no errors', !errors.length, errors.join(' | ')); await close(); }
 }
