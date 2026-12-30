@@ -1,7 +1,7 @@
 // Adds to the base what only the finished tiles know: heights of the points of streets that lie on slabs, and the bridges as objects (bridges.json).
 // Run it after base.mjs. usage: node decks.mjs DATA   (DATA holds the tiles and base/)
 import fs from 'fs';
-import { T, R, readBase } from '../game/city/world.js'; import { classOf } from '../game/city/roads.js'; import { SITES } from '../game/city/landmarks.js';
+import { T, R, readBase } from '../game/city/world.js'; import { classOf } from '../game/city/roads.js'; import { SITES, isBridge as isModel } from '../game/city/landmarks.js';
 const dir = process.argv[2], { abs, hypot, floor, min, max, round } = Math, cm = v => round(v * 100) / 100, cells = new Map(), decks = [], CELL = 25;
 const tiles = fs.readdirSync(dir).filter(f => /^r\d.*json$/.test(f)).flatMap(f => JSON.parse(fs.readFileSync(dir + '/' + f)));
 for (const t of tiles) {
@@ -25,6 +25,8 @@ for (const first of decks) if (first.q[1] & 1) {
   const m = P[P.length >> 1], b = { id: `bridge@${cm(P[0][0])},${cm(P[0][1])}`, style: q0[0] & 7 }; if (q0[1] & 8) b.foot = true; if (q0[1] & 4) b.rail = true;
   if (q0[0] > 7) { const mid = [(P[0][0] + P.at(-1)[0]) / 2, (P[0][1] + P.at(-1)[1]) / 2], s = models.filter(([k]) => free.has(k)).sort((a, c) => hypot(a[1].x - mid[0], a[1].z - mid[1]) - hypot(c[1].x - mid[0], c[1].z - mid[1]))[0]; free.delete(s[0]); b.model = s[0]; b.name = s[1].n; console.log(s[0], 'is', hypot(s[1].x - mid[0], s[1].z - mid[1]).toFixed(1), 'm from the middle of its deck'); }
   else { let d = 1e9; for (const q of named) for (const p of q.points) { const v = hypot(p.x - m[0], p.z - m[1]); if (v < d && (p.y == null || abs(p.y - m[2]) < 1.5) && P.some(o => hypot(o[0] - p.x, o[1] - p.z) < max(o[4] - o[3], 8))) { d = v; b.street = q.name; } } }
+  /* a model laid over a deck made from the map */
+  for (const [k, s] of Object.entries(SITES)) if (!b.model && !s.bridge && isModel(k) && P.some(p => hypot(p[0] - s.x, p[1] - s.z) < 8)) { b.model = k; b.name = s.n; }
   if (pole) b.pylon = [cm(pole.q[18] / 10 + pole.ox), cm(pole.q[19] / 10 + pole.oz), pole.q[20] / 100]; bridges.push({ ...b, deck: P });
 }
 if (new Set(bridges.map(b => b.id)).size != bridges.length) throw new Error('two bridges with one id');
