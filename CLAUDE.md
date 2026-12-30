@@ -69,6 +69,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `earcut.js` | biblioteka do dzielenia dachów na trójkąty, wersja 3.3.0 bez zmian (tylko ona daje te same trójkąty co skrypty w Pythonie) |
 | `relief.js` | teren zmieniony ręcznie i pomalowana ziemia: kawałki 50 m, wysokość po zmianach, zapis; działa na stronie, w workerze i w node |
 | `cut-view.js` | wygląd i kolizje otworów: wycinanie w shaderze, doły, ściany przeciętych budynków |
+| `tunnels.js`, `tunnel-view.js` | tunele z edytora: przebieg podłogi, części pod ziemią i otwarte, wykop; siatka i kolizje |
 | `examples/` | model i tekstura próbna, używa ich też test `editor` |
 | `sky.js`, `water.js` | słońce, niebo, odbicia i pory dnia (`TIMES`); woda |
 | `batch.js` | składanie brył z trójkątów (`Batch`, `M4`, `CYL`) |
@@ -115,7 +116,7 @@ Te trzy dopisuje `map/junctions.mjs`:
 - Plik ma wersję 2: `atlas` to modele i tekstury, każde raz (opis niżej); `objects` to ustawione modele i zmiany pojedynczych obiektów (format niżej); `cuts` to na kwadrat maska co 0,5 m, bajt = 1 budynki, mosty i płoty + 2 drobiazgi + głębokość dołu w półmetrach `<< 2`, zapisana jako `[ile pominąć, ile, wartość, …]`. Wersja 1 wczytuje się sama, nowsza niż znana jest odrzucana, nieznane pola i rodzaje obiektów wracają do pliku bez zmian.
 - Ustawiony model: klucz z atlasu (`model`), położenie `x`, `z` w metrach mapy, `y` = `null` stawia na ziemi, `rot` w stopniach zgodnie z zegarem.
 - W Blockbench 16 jednostek to 1 m, północ to -z, poziom 0 to ziemia. Obroty liczymy w kolejności ZYX.
-- Otwór w budynku wycina go na całej wysokości. Budynek zakryty maską w całości worker usuwa z danych, przecięty dostaje ściany z `cap`.
+- `gates` to na kwadrat dwie wysokości co 0,5 m (`od | do << 8`, w półmetrach nad podstawą budynku; 0 = od dołu, 255 = do góry), zapisane jak maski. Gdy ich nie ma, otwór w budynku wycina go na całej wysokości. Kolizje takiego budynku to przycięte kopie bryły (`leftOf` w `cut-view.js`, oryginał w `whole`). Budynek zakryty maską w całości worker usuwa z danych, przecięty dostaje ściany z `cap`.
 - Każdy obiekt (budynek, zabytek, drzewo, drobiazg, płot, model) ma to samo położenie: `x`, `z`, `rot`, `y` (`null` = na ziemi). Dla budynku i płotu `x`, `z` to środek obrysu, a `settle` w `world.js` przelicza je na obrys. Usunięty obiekt to `gone`, nie maska. Zabytek: `{ id: 'landmark:klucz z SITES', set, was }`. Rzeczy postawione ręcznie są odporne na maski.
 - `pitch`, `roll` i `scale` są w położeniu tylko wtedy, gdy różnią się od 0, 0 i 1. Obrót to Ry(−rot)·Rx(pitch)·Rz(roll) w osiach mapy; panel pokazuje je jako X = `pitch`, Y = −`roll`, Z = `rot`. Płotu, komina i masztu nie da się przechylić, a budynek zamienia się przy tym w model z kostek (`solidify` w `objects.js`). `scale` budynku dotyczy obrysu, a wysokość zmienia się osobno; zabytki się przechylają, ale nie skalują, bo ich kształt jest w kodzie. Przechylone i przeskalowane rzeczy z kwadratu są w `out.lean` z `tile.js`.
 - `look: [x, z]` w kopii to miejsce, którego wygląd ma ta kopia, bo wygląd drzew, aut i krzaków jest losowany z położenia.
@@ -133,6 +134,7 @@ Te trzy dopisuje `map/junctions.mjs`:
 | `bodies.js`, `outline.js` | bryły zaznaczonych obiektów i podgląd w ruchu; obrys widoczny przez ściany |
 | `gizmo.js`, `transform.js` | strzałki, trzy pierścienie obrotu i uchwyty skali; przesuwanie, obrót, skala, skoki i wpisywane liczby |
 | `brush.js` | malowanie i zamalowywanie otworów |
+| `bore.js` | narzędzie „Tunel”: dwa kliknięcia, przeciąganie wlotów, ustawienia z panelu |
 | `sculpt.js` | pędzle terenu: podnieś, obniż, wygładź, wyrównaj, rampa, garby, maluj, przywróć |
 | `library.js`, `shelf.js`, `panels.js`, `names.js` | biblioteka modeli i tekstur; półka na dole z katalogami; panel z prawej; polskie nazwy rodzajów |
 | `history.js`, `draft.js` | wspólne cofanie; wersja robocza w IndexedDB |
@@ -152,6 +154,12 @@ Te trzy dopisuje `map/junctions.mjs`:
 - Kwadrat z takim kawałkiem ma siatkę co 1 m (`t.n` = 500), pozostałe co 5 m (`GN` = 100). Kto czyta `h` kwadratu, bierze rozmiar z `t.n` albo `cellsOf(h)`.
 - Za ziemią idzie wszystko bez własnej wysokości `y`, a także ulice, tory, przewody i ruch (`riseAt`, `city.rise`). Mosty zostają. Nad tunelami i garażami pędzel nie działa (`t.held`, `city.fixedAt`).
 
+### Tunele z edytora
+- Obiekt `kind: 'tunnel'` w `objects`: wloty `a`, `b`, wysokość ziemi przy nich `ya`, `yb`, `width`, `height`, `shape`, `depth` (o ile środek schodzi pod linię między wlotami), `texture`, `lamps`. Tunele drogowe z OpenStreetMap to co innego: robi je `map/tunnels.py`.
+- Teren jest cały, a wykop to komórki bez ziemi w masce otworów (`trenches`). Pod ziemią jest ta część, nad którą zostaje co najmniej `ROOF` metrów; reszta to otwarty wykop z murkami. `survey` liczy to na nowo po każdej zmianie terenu.
+- `city.H(x, z)` bez wysokości daje nad tunelem powierzchnię, z wysokością podłogę tunelu. Tunel działa dopiero, gdy wczytane są wszystkie kwadraty, na których leży. Kolejność: `createTunnels(…).sync` w `city.update`.
+- Nad tunelem wybuch nie robi leja. Ruch uliczny o tunelach nie wie.
+
 ### Atlas
 - `atlas.models`: kostki, nazwa, autor, licencja i `source` (projekt Blockbench, skala, bok kostki), dzięki któremu kostki można przeliczyć na nowo. Klucz jest stały, nie zależy od treści: podmiana pliku zmienia wszystkie kopie. `landmark:klucz` zamiast klucza z atlasu to kopia zabytku, którego kształt bierze się z kodu.
 - Model zrobiony z budynku ma `building: true` (trafia do katalogu Budynki) i `glass`: numery kolorów z `pal`, które są szybami i świecą w nocy. Osie modelu idą wzdłuż najdłuższej ściany, kostka ma 20 cm, w dużych budynkach więcej (`MOST_CELLS`). Budynek z mapy dostaje wtedy `gone`, więc poprawki z OpenStreetMap już go nie dotyczą.
@@ -166,7 +174,7 @@ Te trzy dopisuje `map/junctions.mjs`:
 - Kopie jednego modelu mają wspólne kostki i jeden `Pool` na poziom szczegółów (`shapes` w `landmark-view.js`). Trafiona kopia dostaje własne kostki i siatkę (`detach`). `SITES[…].shape` to `klucz@numer`, numer rośnie przy zmianie kształtu.
 
 ### Świat: baza, zmiany, kwadraty
-Projekt formatu i etapy (zatwierdzone przez M 2026-12-29): https://claude.ai/artifact/XJ4PbNtLA6GayFXcLihKL7. Kolejność etapów i wygląd edytora ustala nowszy projekt, zatwierdzony przez M 2026-12-30: https://claude.ai/artifact/KRzh3oEhLbWp7rBvYYo8vL. Zrobione są etapy 1 (obiekty), 2 (biblioteka, przechylanie, skala, budynek jako model) i 3 (teren), następny jest 4 (otwory z zakresem wysokości i tunele). M 2026-12-30: kolejne etapy robimy po kolei, bez czekania na ocenę każdego.
+Projekt formatu i etapy (zatwierdzone przez M 2026-12-29): https://claude.ai/artifact/XJ4PbNtLA6GayFXcLihKL7. Kolejność etapów i wygląd edytora ustala nowszy projekt, zatwierdzony przez M 2026-12-30: https://claude.ai/artifact/KRzh3oEhLbWp7rBvYYo8vL. Zrobione są etapy 1 (obiekty), 2 (biblioteka, przechylanie, skala, budynek jako model), 3 (teren) i 4 (otwory z zakresem wysokości i tunele), następny jest 5 (drogi, tory, mosty). M 2026-12-30: kolejne etapy robimy po kolei, bez czekania na ocenę każdego.
 - `data/base/I_J.json` to baza: obiekty z importu, których nikt nie edytuje ręcznie. Budynki, płoty, obszary i krzywe są w tabelach (`columns`, `rows`), rzeczy (drzewa, latarnie, detale) w listach liczb z identyfikatorami tam, gdzie zna je OpenStreetMap. `ground` to teren bez dróg, zapisany jak `h`. `base/world.json` ma punkt zero, datę danych i trasy.
 - Czytaj bazę tylko przez `readBase`. Krzywa ma tam punkty (identyfikator punktu jest wspólny dla ulic, które się w nim łączą) i odcinki z pasami od lewej do prawej.
 - Identyfikator: `osm:w…`/`r…`/`n…`, `u:…` dodane ręcznie, `rodzaj@x,z` dla rzeczy bez własnego numeru (krzaki, auta), `landmark:klucz` dla zabytków, `osm:w…/x,z` dla kawałka płotu.
@@ -247,11 +255,12 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `free`: wolna kamera: sterowanie, zatrzymana gra, doczytywanie wokół kamery, link do miejsca i powrót, zrzuty `output/free_*.jpg` (`PART=play|link` = jedna część)
 - `ramp`: jazda pod górę po przechylonych płytach z atlasu, postój na nich i zeskok
 - `hill`: jazda przez usypany pagórek w parku i na ulicy (szarpnięcia, odległość od ziemi, trójkąty) i lej w pagórku
+- `tunnel`: tunel z edytora w grze: przejazd w obie strony, jazda po zboczu nad nim, tunel pod płaskim terenem, brama w budynku, zrzuty `output/tunnel_*.jpg`
 - `prof`: profiler znajduje podłożone przycięcia i sprząta po sobie (`FLY=20` = dodatkowo 20 s lotu)
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
 - `spot`: zrzuty dowolnych miejsc z pliku `F=widoki.json`, `{nazwa: [x, y, z, cel x, y, z]}`
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
-- `node editor.mjs` (ok. 15 min, `PART=move|select|kinds|cuts|library|folders|pose|solid|things|built|paint|terrain|play` = jedna część, `move` mierzy kamerę z siedmiu wysokości i kątów, `KINDS=tree,bench` = wybrane rodzaje, `pose` to przechylanie i skala, `solid` budynek zamieniony na model, `QUICK=1` pomija w nim próbę każdego rodzaju; najwyżej dwie części naraz, bo inaczej miasto nie zdąży się wczytać): edytor świata: zaznaczanie, przesuwanie, obrót, powielanie, usuwanie i przywracanie każdego rodzaju obiektu, otwory, atlas ze stu kopiami i teksturami, zapis, odczyt i `publish.mjs`, „Zagraj tutaj”, zrzuty `output/editor_*`
+- `node editor.mjs` (ok. 15 min, `PART=move|select|kinds|cuts|gates|tunnel|library|folders|pose|solid|things|built|paint|terrain|play` = jedna część, `move` mierzy kamerę z siedmiu wysokości i kątów, `KINDS=tree,bench` = wybrane rodzaje, `pose` to przechylanie i skala, `solid` budynek zamieniony na model, `QUICK=1` pomija w nim próbę każdego rodzaju; najwyżej dwie części naraz, bo inaczej miasto nie zdąży się wczytać): edytor świata: zaznaczanie, przesuwanie, obrót, powielanie, usuwanie i przywracanie każdego rodzaju obiektu, otwory, atlas ze stu kopiami i teksturami, zapis, odczyt i `publish.mjs`, „Zagraj tutaj”, zrzuty `output/editor_*`
 - `node loading.mjs`: jak szybko edytor wczytuje miasto po skoku i w locie (`NET=` opóźnienie sieci w ms, `MBPS=` łącze)
 - `node city.mjs` (ok. 1 min): mapa bez gry: granica importów, demo z warstwami i bez, zrzuty `output/city_*.jpg`
 - bez przeglądarki: `node world.mjs` (ok. 5 s) baza przeliczona na kwadraty ma dać dokładnie te same wiersze, do tego zmiany obiektów i odczyt `edits.json` w wersji 1, `node jn.mjs ../game/city/data` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node lights.mjs [minuty] [miejsce]` skrzyżowania: pojazdy wjeżdżające w siebie, przejazdy na czerwonym, przepustowość, czekanie i czas procesora (`WHERE=5` = najgorsze miejsca, `PAIRS=1` = opis par, `SEED=1` = powtarzalny przebieg; zatory widać dopiero po ok. 10 minutach ruchu na Kaponierze), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node smooth.mjs ../game/city/data [-v]` równość dróg i torów: odstępstwo nawierzchni od profilu, zmiana nachylenia na 8 m, spadki (`-v` = 30 najgorszych miejsc; przy tunelach bywają fałszywe trafienia), `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/city/data/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/city/data/` rzeczy w modelach, `node gb.mjs` garaże w budynkach

@@ -2,6 +2,7 @@
 // Data and meshes are in metres; city.js applies the city scale.
 import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
+import { clearMouths } from './tunnels.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
 import { faceOf, mapper, repeatOf, roofFrame, onRoof, plain, ROOF_FACE } from './surface.js';
 import { applyCuts, gone, fenceId, objectsAt, makerOf, textures, materials } from './edits.js';
@@ -317,10 +318,11 @@ async function edited(base, D, { top }) {
   const h = sampler(top), ox = D.i * T - R, oz = D.j * T - R; return compileTile(key, D, files, l, (x, z) => h(x - ox, z - oz));
 }
 export const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
+const withoutMouths = (D, G) => G ? clearMouths(D, sampler(G.top)) : D;
 export async function job(m) {
   if (m.garages === false) dropGarages();
   if (m.op == 'lm') return { id: m.id, op: 'lm', k: m.k, i: -1, j: -1, lm: build(m.k, m.k.includes('@') ? makerOf(m.k) : undefined) };
-  const data = await tileData(m.base, m.i, m.j), G = m.op == 'tex' && !objectsAt.has(m.i + '_' + m.j) ? null : await groundOf(data, m.i, m.j), D = data && applyCuts(G ? raise(await edited(m.base, data, G), G) : data), out = { id: m.id, op: m.op, i: m.i, j: m.j, S: m.S, swap: m.swap }, shape = hi => { const t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, G.h, hi, G.top); if (!hi) { t.flat = G.base; t.held = D?.v?.filter((_, i) => i % 2 == 0); } return t; }; if (m.op == 'hi') { out.t = shape(true); return out; }
+  const data = await tileData(m.base, m.i, m.j), G = m.op == 'tex' && !objectsAt.has(m.i + '_' + m.j) ? null : await groundOf(data, m.i, m.j), D = data && withoutMouths(applyCuts(G ? raise(await edited(m.base, data, G), G) : data), G), out = { id: m.id, op: m.op, i: m.i, j: m.j, S: m.S, swap: m.swap }, shape = hi => { const t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, G.h, hi, G.top); if (!hi) { t.flat = G.base; t.held = D?.v?.filter((_, i) => i % 2 == 0); } return t; }; if (m.op == 'hi') { out.t = shape(true); return out; }
   const cv = typeof OffscreenCanvas == 'function' ? new OffscreenCanvas(m.S, m.S) : Object.assign(document.createElement('canvas'), { width: m.S, height: m.S });
   if (m.op == 'tile') out.t = shape(false);
   { const g = cv.getContext('2d'); drawGround(g, m.S, D); drawCovers(g, m.S, m.i, m.j, groundColor); } out.bmp = cv.transferToImageBitmap ? cv.transferToImageBitmap() : await createImageBitmap(cv); return out;

@@ -1,15 +1,16 @@
-import { CELL, WALLS, THINGS, DEEPEST, SIDE, gone, masks, models, fencePlace, tileKey, siteOf } from '../edits.js';
+import { CELL, WALLS, THINGS, DEEPEST, SIDE, gone, masks, gates, gateOf, models, fencePlace, tileKey, siteOf } from '../edits.js';
 import { matrixOf, put, tilted } from '../pose.js';
 const R = 9000, { abs, floor, ceil, min, max, hypot, cos, sin, PI, round } = Math;
 
-/* Painting of openings into the masks of edits.js. settings(): { size: width in metres, walls, things, depth } */
+/* Painting of openings into the masks of edits.js. settings(): { size: width in metres, walls, things, depth, from, to: only between these heights, null = all of them }
+   A cell here is one number: the byte of the mask and above it the gate */
 export function createBrush({ city, history, settings, changed }) {
   let stroke = null;
-  const layers = (walls, things, deep) => { const bits = (walls ? WALLS : 0) | (things ? THINGS : 0), d = min(DEEPEST, max(0, deep)) / CELL; return old => old & 3 | bits | max(old >> 2, round(d)) << 2; };
+  const layers = (walls, things, deep, gate = 0) => { if (walls && gate) { const rest = layers(false, things, deep); return old => old & WALLS ? rest(old) : rest(old) & 255 | gate << 8; } const bits = (walls ? WALLS : 0) | (things ? THINGS : 0), d = min(DEEPEST, max(0, deep)) / CELL; return old => (walls ? 0 : old & ~255) | old & 3 | bits | max(old >> 2 & 63, round(d)) << 2; };
   /* f(old value, x, z) → new value, for cells with centres in the area */
   function paint(area, f, before) {
     const [x0, z0, x1, z1] = area.map(v => (v + R) / CELL), last = R * 2 / CELL - 1; let n = 0;
-    for (let v = max(0, floor(z0)); v <= min(last, z1); v++) for (let u = max(0, floor(x0)); u <= min(last, x1); u++) { const k = tileKey(floor(u / SIDE), floor(v / SIDE)), i = (v % SIDE) * SIDE + u % SIDE, m = masks.get(k), old = m ? m[i] : 0, q = f(old, (u + .5) * CELL - R, (v + .5) * CELL - R); if (q === old) continue; before(k); (m || masks.set(k, new Uint8Array(SIDE * SIDE)).get(k))[i] = q; n++; } return n;
+    for (let v = max(0, floor(z0)); v <= min(last, z1); v++) for (let u = max(0, floor(x0)); u <= min(last, x1); u++) { const k = tileKey(floor(u / SIDE), floor(v / SIDE)), i = (v % SIDE) * SIDE + u % SIDE, m = masks.get(k), h = gates.get(k), old = (m ? m[i] : 0) | (h ? h[i] << 8 : 0), q = f(old, (u + .5) * CELL - R, (v + .5) * CELL - R); if (q === old) continue; before(k); (m || masks.set(k, new Uint8Array(SIDE * SIDE)).get(k))[i] = q & 255; if (h || q >> 8) (h || gates.set(k, new Uint16Array(SIDE * SIDE)).get(k))[i] = q >> 8; n++; } return n;
   }
   class Edit { // one step of the history
     constructor(name) { this.name = name; this.open = false; this.keys = new Set(); this.area = [1e9, 1e9, -1e9, -1e9]; }
@@ -19,7 +20,7 @@ export function createBrush({ city, history, settings, changed }) {
   }
   /* pieces of fences removed one by one are not in the masks, the brush brings back those it touches */
   function restore(x, z, r) { const fences = [...gone.fences].filter(id => { const [u, v] = fencePlace(id); return hypot(u - x, v - z) > r + 1; }); if (fences.length < gone.fences.size) { stroke.edit.begin(); city.setGone({ ...gone, fences }); } }
-  function dab(x, z) { const s = settings(), r = s.size / 2, f = stroke.mend ? () => 0 : layers(s.walls, s.things, s.depth), a = [x - r, z - r, x + r, z + r]; if (stroke.mend) restore(x, z, r); return stroke.edit.paint(a, (old, u, v) => hypot(u - x, v - z) <= r ? f(old) : old) ? a : null; }
+  function dab(x, z) { const s = settings(), r = s.size / 2, f = stroke.mend ? () => 0 : layers(s.walls, s.things, s.depth, s.to != null && gateOf(s.from, s.to)), a = [x - r, z - r, x + r, z + r]; if (stroke.mend) restore(x, z, r); return stroke.edit.paint(a, (old, u, v) => hypot(u - x, v - z) <= r ? f(old) : old) ? a : null; }
   function to(p) { const { at } = stroke, d = hypot(p.x - at.x, p.z - at.z), n = max(1, ceil(d / max(.5, settings().size / 4))); for (let i = 1; i <= n; i++) { const a = dab(at.x + (p.x - at.x) * i / n, at.z + (p.z - at.z) * i / n); if (a) stroke.show = stroke.show ? stroke.show.map((v, k) => (k < 2 ? min : max)(v, a[k])) : a; } stroke.at = p; }
   /* the opening follows the shape of a placed model */
   function cutUnder(id) {

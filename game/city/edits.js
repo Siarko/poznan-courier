@@ -1,14 +1,17 @@
 /* Changes made to the map in the editor: added models and cut-outs. Runs on the page and in the worker, each with its own copy.
    A cut-out is one byte per half metre of a map tile: bit 1 removes buildings, bridges and fences, bit 2 small things
-   (trees, cars, benches, lamps), the rest is the depth of a pit in the ground in half metres. */
+   (trees, cars, benches, lamps), the rest is the depth of a pit in the ground in half metres.
+   A gate removes buildings, bridges and fences only between two heights: low byte = from, high byte = to, in half metres above the
+   base of the building (or above the ground where there is none); from 0 = from the very bottom, to 255 = up to the top. */
 import { SITES, Vol } from './landmarks.js';
 import { overGarage } from './garages.js';
-import { FORMAT, tilesOf, WALLS as WALL_KINDS } from './world.js'; import { builtOf } from './built-textures.js'; import { poseOf, UPRIGHT } from './pose.js'; import { relief, covers, palette, groundPictures, SPOTS, nameOf, keyOf, chunkToBytes, chunkFromBytes } from './relief.js';
+import { FORMAT, tilesOf, WALLS as WALL_KINDS } from './world.js'; import { builtOf } from './built-textures.js'; import { poseOf, UPRIGHT } from './pose.js'; import { setPlans } from './tunnels.js'; import { relief, covers, palette, groundPictures, SPOTS, nameOf, keyOf, chunkToBytes, chunkFromBytes } from './relief.js';
 export const CELL = .5, WALLS = 1, THINGS = 2, DEEPEST = 31.5, SIDE = 1000;
 const TILE = SIDE * CELL, R = 9000;
 /* the map asks about single points very often, hence the plain array next to the keys */
 const flat = new Array(36 * 36).fill(null), slot = k => { const [i, j] = k.split('_'); return i * 36 + +j; };
-class Masks extends Map { set(k, m) { flat[slot(k)] = m; return super.set(k, m); } delete(k) { flat[slot(k)] = null; return super.delete(k); } }
+const flatGates = new Array(36 * 36).fill(null);
+class Masks extends Map { constructor(flat) { super(); this.flat = flat; } set(k, m) { this.flat[slot(k)] = m; return super.set(k, m); } delete(k) { this.flat[slot(k)] = null; return super.delete(k); } }
 /* sites: keys of SITES; fences: numbers from fenceId() */
 export const gone = { sites: new Set(), fences: new Set() };
 const SPAN = 2e5, HALF = SPAN / 2;
@@ -16,7 +19,7 @@ const SPAN = 2e5, HALF = SPAN / 2;
 export const fenceId = (x, z) => (Math.round(x * 10) + HALF) * SPAN + Math.round(z * 10) + HALF, fencePlace = id => [(Math.floor(id / SPAN) - HALF) / 10, (id % SPAN - HALF) / 10];
 /* edits of single objects of the map by id, and which tiles they change; kept: parts of the file that are only written back */
 export const objects = new Map(), objectsAt = new Map(); let kept = {};
-export const models = new Map(), masks = new Masks(), siteOf = id => 'u-' + id, tileKey = (i, j) => i + '_' + j;
+export const models = new Map(), masks = new Masks(flat), gates = new Masks(flatGates), siteOf = id => 'u-' + id, tileKey = (i, j) => i + '_' + j;
 /* The atlas. shapes: { name, author, licence, S, lo, N, pal, cells, source: { scale, size, packed or file } }; pictures: data URLs by content;
    textures: { name, author, licence, picture, px: [width, height], mean: average colour, width in metres, rough, glow, tint, slot: layer on the graphics card };
    materials: { kind of wall: texture used for it in the whole city } */
@@ -24,11 +27,14 @@ export const shapes = new Map(), textures = new Map(), pictures = new Map(), mat
 /* folders of the library, used only by the editor: { models, textures }, each a list of { id, name, items: [`type:key`] } or null = the starting set of shelf.js */
 export const folders = { models: null, textures: null };
 
-const cell = (x, z) => { const u = Math.floor((x + R) / CELL), v = Math.floor((z + R) / CELL); if (u < 0 || v < 0 || u >= 36 * SIDE || v >= 36 * SIDE) return 0; const m = flat[Math.floor(u / SIDE) * 36 + Math.floor(v / SIDE)]; return m ? m[(v % SIDE) * SIDE + u % SIDE] : 0; };
+const cell = (x, z, flat_ = flat) => { const u = Math.floor((x + R) / CELL), v = Math.floor((z + R) / CELL); if (u < 0 || v < 0 || u >= 36 * SIDE || v >= 36 * SIDE) return 0; const m = flat_[Math.floor(u / SIDE) * 36 + Math.floor(v / SIDE)]; return m ? m[(v % SIDE) * SIDE + u % SIDE] : 0; };
 /* x, z in metres of the map */
-export const cutAt = (x, z) => masks.size ? cell(x, z) : 0, depthAt = (x, z) => (cutAt(x, z) >> 2) * CELL;
+export const cutAt = (x, z) => masks.size ? cell(x, z) : 0, depthAt = (x, z) => (cutAt(x, z) >> 2) * CELL, gateAt = (x, z) => gates.size ? cell(x, z, flatGates) : 0;
+export const gateOf = (from, to) => Math.round(Math.max(0, from) / CELL) | (to == null ? 255 : Math.min(254, Math.max(1, Math.round(to / CELL)))) << 8;
+/* the two heights of a gate, given the base; whole half metres, so that the picture and the walls agree */
+export const spanOf = (gate, base) => { const up = v => Math.max(1, Math.round(base / CELL) + v) * CELL; return [gate & 255 ? up(gate & 255) : -1e4, gate >> 8 == 255 ? 1e4 : up(gate >> 8)]; };
 
-export function setMask(key, mask) { mask ? masks.set(key, mask) : masks.delete(key); }
+export function setMask(key, mask, all = masks) { mask ? all.set(key, mask) : all.delete(key); }
 /* m: { model: key in shapes or `landmark:key`, x, z, y, rot, and pitch, roll, scale of pose.js } */
 export function setModel(id, m) {
   const k = siteOf(id); if (!m) { models.delete(id); delete SITES[k]; return; } models.set(id, m); const a = m.rot * Math.PI / 180, own = shapes.get(m.model), of = own ? null : SITES[landmarkOf(m.model)], r = own ? Math.max(2, Math.min(own.N[0], own.N[2]) * own.S / 2) : of?.r, size = m.scale ?? 1;
@@ -55,10 +61,10 @@ export function setTexture(key, t) {
   if (!t) { textures.delete(key); return; } let slot = textures.get(key)?.slot ?? t.slot; if (slot == null) { const used = new Set([...textures.values()].map(q => q.slot)); slot = 0; while (used.has(slot)) slot++; } textures.set(key, { ...t, slot });
 }
 /* the message with which the page tells the worker about a change */
-export function applyEdit({ shapes: s = [], models: a = [], masks: b = [], gone: c, objects: d, kept: e, textures: t = [], materials: w, folders: f, relief: h = [], covers: g = [], palette: l, grounds: q = [] }) {
-  if (f) Object.assign(folders, f);   if (e) kept = e; if (d) { for (const k of [...homes.keys()]) placeSite(k, null); objects.clear(); objectsAt.clear(); for (const q of d) { objects.set(q.id, q); if (q.set && landmarkOf(q.id)) placeSite(landmarkOf(q.id), q.set); for (const k of tilesOf(q)) objectsAt.has(k) ? objectsAt.get(k).push(q) : objectsAt.set(k, [q]); } } if (c) { gone.sites = new Set(c.sites); gone.fences = new Set(c.fences); }
+export function applyEdit({ shapes: s = [], models: a = [], masks: b = [], gone: c, objects: d, kept: e, textures: t = [], materials: w, folders: f, relief: h = [], covers: g = [], palette: l, grounds: q = [], gates: y = [] }) {
+  if (f) Object.assign(folders, f);   if (e) kept = e; if (d) { for (const k of [...homes.keys()]) placeSite(k, null); objects.clear(); objectsAt.clear(); for (const q of d) { objects.set(q.id, q); if (q.set && landmarkOf(q.id)) placeSite(landmarkOf(q.id), q.set); for (const k of tilesOf(q)) objectsAt.has(k) ? objectsAt.get(k).push(q) : objectsAt.set(k, [q]); } setPlans(d.filter(q => q.kind == 'tunnel')); } if (c) { gone.sites = new Set(c.sites); gone.fences = new Set(c.fences); }
   for (const [k, c] of h) c ? relief.set(k, c) : relief.delete(k); for (const [k, c] of g) c ? covers.set(k, c) : covers.delete(k); if (l) palette.splice(0, palette.length, ...l); for (const [k, p] of q) p ? groundPictures.set(k, p) : groundPictures.delete(k);
-  for (const [k, m] of s) setShape(k, m); for (const [id, m] of a) setModel(id, m); for (const [k, m] of b) setMask(k, m); for (const [k, q] of t) setTexture(k, q); if (w) { for (const k in materials) delete materials[k]; Object.assign(materials, w); }
+  for (const [k, m] of s) setShape(k, m); for (const [id, m] of a) setModel(id, m); for (const [k, m] of b) setMask(k, m); for (const [k, m] of y) setMask(k, m, gates); for (const [k, q] of t) setTexture(k, q); if (w) { for (const k in materials) delete materials[k]; Object.assign(materials, w); }
 }
 
 /* map data of a tile without the things that were cut out, except those placed by hand; positions are in decimetres, trees in metres */
@@ -75,11 +81,11 @@ function covered(b, ox, oz) {
 
 /* runs of equal cells: [cells skipped, length, value, …] */
 export function packMask(m) { const o = []; let last = 0; for (let i = 0; i < m.length;) { const v = m[i]; let e = i + 1; while (e < m.length && m[e] == v) e++; if (v) { o.push(i - last, e - i, v); last = e; } i = e; } return o; }
-export function unpackMask(a, n = SIDE * SIDE) { const m = new Uint8Array(n); let i = 0; for (let k = 0; k + 2 < a.length; k += 3) { i += a[k]; m.fill(a[k + 2], i, i += a[k + 1]); } return m; }
+export function unpackMask(a, n = SIDE * SIDE, Kind = Uint8Array) { const m = new Kind(n); let i = 0; for (let k = 0; k + 2 < a.length; k += 3) { i += a[k]; m.fill(a[k + 2], i, i += a[k + 1]); } return m; }
 const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
 const toText = b => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192)); return btoa(s); };
 
-/* The file: { version, atlas: { models, textures, pictures, materials }, objects, cuts: { tile: runs }, terrain: { chunk: relief }, ground: { palette, spots: { chunk: runs } } } (the last two in relief.js)
+/* The file: { version, atlas: { models, textures, pictures, materials }, objects, cuts: { tile: runs }, gates: { tile: runs }, terrain: { chunk: relief }, ground: { palette, spots: { chunk: runs } } } (the last two in relief.js)
    atlas.models: { key: { name, author, licence, S, lo, N, pal, cells, source } }, where source is the Blockbench project: { scale, size, packed } or, in the published file, { scale, size, file }
    atlas.textures and materials: as above; atlas.pictures: { key: data URL }, also for pictures taken out of the projects
    objects: placed models { id, kind: 'model', model, x, z, y (null = on the ground), rot (degrees clockwise), pitch, roll, scale (see pose.js) }, and edits of map objects (see world.js),
@@ -94,7 +100,7 @@ export async function unpackProject(text) { const o = JSON.parse(new TextDecoder
 export async function picturesOf(text) { const o = JSON.parse(new TextDecoder().decode(await unpack(text))); return (o.textures || []).filter(t => t.source?.startsWith('picture:')).map(t => t.source.slice(8)); }
 const inProject = new Map();
 export async function encodeEdits(models, masks) {
-  const cuts = {}, list = [], out = { models: {}, textures: {}, pictures: {}, materials: { ...materials } }; for (const [k, m] of masks) { const r = packMask(m); if (r.length) cuts[k] = r; }
+  const cuts = {}, partial = {}, list = [], out = { models: {}, textures: {}, pictures: {}, materials: { ...materials } }; for (const [k, m] of masks) { const r = packMask(m); if (r.length) cuts[k] = r; } for (const [k, m] of gates) { const r = packMask(m); if (r.length) partial[k] = r; }
   for (const [k, { rev, cells, ...m }] of shapes) {
     if (!packed.has(cells)) packed.set(cells, await pack(cells)); out.models[k] = { ...m, cells: packed.get(cells) }; const p = m.source?.packed; if (!p) continue;
     if (!inProject.has(p)) inProject.set(p, await picturesOf(p)); for (const q of inProject.get(p)) if (pictures.has(q)) out.pictures[q] = pictures.get(q);
@@ -103,7 +109,7 @@ export async function encodeEdits(models, masks) {
   if (folders.models || folders.textures) out.folders = Object.fromEntries(Object.entries(folders).filter(f => f[1])); for (const [id, { model, x, z, y, rot, ...m }] of models) list.push({ id: 'u:' + id, kind: 'model', model, x, z, y, rot, ...poseOf(m) });
   for (const k of gone.sites) list.push({ id: 'landmark:' + k, gone: true }); for (const id of gone.fences) list.push({ id: 'fence@' + fencePlace(id).join(), gone: true });
   const terrain = {}, spots = {}; for (const [k, c] of relief) { if (!packed.has(c)) { const b = chunkToBytes(c); packed.set(c, b && await pack(b)); } if (packed.get(c)) terrain[nameOf(k)] = packed.get(c); } for (const [k, c] of covers) { const r = packMask(c); if (r.length) spots[nameOf(k)] = r; }
-  return { ...kept, version: FORMAT, atlas: { ...kept.atlas, ...out }, objects: [...list, ...objects.values()], cuts, ...(Object.keys(terrain).length && { terrain }), ...(Object.keys(spots).length && { ground: { palette: [...palette], spots } }) };
+  return { ...kept, version: FORMAT, atlas: { ...kept.atlas, ...out }, objects: [...list, ...objects.values()], cuts, ...(Object.keys(partial).length && { gates: partial }), ...(Object.keys(terrain).length && { terrain }), ...(Object.keys(spots).length && { ground: { palette: [...palette], spots } }) };
 }
 /* version 1: { models: [placement and shape together], cuts, removed: { landmarks, fences: numbers from fenceId() } } */
 function fromFirst({ models = [], cuts, removed }) {
@@ -113,7 +119,7 @@ function fromFirst({ models = [], cuts, removed }) {
 /* returns the message for applyEdit() and the pictures */
 export async function decodeEdits(file) {
   const o = file?.version === 1 && Array.isArray(file.models) ? fromFirst(file) : file; if (o?.version > FORMAT) throw new Error('made by a newer editor'); if (o?.version !== FORMAT || !Array.isArray(o.objects)) throw new Error('not a file with map edits');
-  const { version, atlas = {}, objects: all, cuts, terrain, ground, ...kept } = o, { models: known = {}, textures: looks = {}, pictures: images = {}, materials: walls = {}, folders: sorted = {}, ...others } = atlas, shapes = new Map(), models = [], masks = [], sites = [], fences = [], objects = [], textures = [], materials = {}; if (Object.keys(others).length) kept.atlas = others;
+  const { version, atlas = {}, objects: all, cuts, gates: partial, terrain, ground, ...kept } = o, { models: known = {}, textures: looks = {}, pictures: images = {}, materials: walls = {}, folders: sorted = {}, ...others } = atlas, shapes = new Map(), models = [], masks = [], gates = [], sites = [], fences = [], objects = [], textures = [], materials = {}; if (Object.keys(others).length) kept.atlas = others;
   for (const [k, m] of Object.entries(known)) { const cells = await unpack(m.cells); if (cells.length != m.N[0] * m.N[1] * m.N[2] || !Number.isFinite(m.S)) throw new Error('damaged model ' + k); packed.set(cells, m.cells); shapes.set(k, { ...m, cells }); }
   for (const [k, t] of Object.entries(looks)) { if (!PICTURE.test(images[t.picture] || '') || !(t.width > 0) || !(t.px?.[0] > 0 && t.px[1] > 0) || !/^#[\da-f]{6}$/i.test(t.mean)) throw new Error('damaged texture ' + k); if (textures.length < MOST_TEXTURES) textures.push([k, t]); }
   for (const k of WALL_KINDS) if (looks[walls[k]] || builtOf(walls[k])) materials[k] = walls[k];
@@ -121,10 +127,10 @@ export async function decodeEdits(file) {
   for (const q of all) {
     if (typeof q.id != 'string') throw new Error('object without an id'); const landmark = landmarkOf(q.id);
     if (q.kind == 'model') { if (typeof q.model != 'string' || !shapes.has(q.model) && !SITES[landmarkOf(q.model)] || ![q.x, q.z, q.rot].every(Number.isFinite)) throw new Error('damaged model ' + q.id); models.push([q.id.replace(/^u:/, ''), { model: q.model, x: q.x, z: q.z, y: q.y ?? null, rot: q.rot, ...poseOf(q) }]); }
-    else if (q.gone && landmark && SITES[landmark] && !SITES[landmark].added) sites.push(landmark); else if (q.gone && q.id.startsWith('fence@')) fences.push(fenceId(...q.id.slice(6).split(',').map(Number))); else objects.push(q);
+    else if (q.kind == 'tunnel') { if (![q.a, q.b].every(p => Array.isArray(p) && p.every(Number.isFinite)) || ![q.x, q.z, q.ya, q.yb, q.depth].every(Number.isFinite) || !(q.width > 0 && q.height > 0)) throw new Error('damaged tunnel ' + q.id); objects.push(q); } else if (q.gone && landmark && SITES[landmark] && !SITES[landmark].added) sites.push(landmark); else if (q.gone && q.id.startsWith('fence@')) fences.push(fenceId(...q.id.slice(6).split(',').map(Number))); else objects.push(q);
   }
-  for (const k in cuts || {}) if (/^\d+_\d+$/.test(k) && k.split('_').every(n => n < 36)) masks.push([k, unpackMask(cuts[k])]);
+  for (const k in cuts || {}) if (/^\d+_\d+$/.test(k) && k.split('_').every(n => n < 36)) masks.push([k, unpackMask(cuts[k])]); for (const k in partial || {}) if (/^\d+_\d+$/.test(k) && k.split('_').every(n => n < 36)) gates.push([k, unpackMask(partial[k], SIDE * SIDE, Uint16Array)]);
   const relief = [], covers = [], CHUNKS = 360, place = k => { if (!/^\d+_\d+$/.test(k) || k.split('_').some(n => n > CHUNKS)) throw new Error('damaged terrain ' + k); return keyOf(k); };
   for (const k in terrain || {}) { const c = chunkFromBytes(await unpack(terrain[k])); packed.set(c, terrain[k]); relief.push([place(k), c]); } const palette = (ground?.palette || []).filter(k => typeof k == 'string'); for (const k in ground?.spots || {}) covers.push([place(k), unpackMask(ground.spots[k], SPOTS * SPOTS)]);
-  return { edit: { relief, covers, palette, shapes: [...shapes], models, masks, gone: { sites, fences }, objects, kept, textures, materials, folders }, pictures: Object.entries(images) };
+  return { edit: { relief, covers, palette, shapes: [...shapes], models, masks, gates, gone: { sites, fences }, objects, kept, textures, materials, folders }, pictures: Object.entries(images) };
 }

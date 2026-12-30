@@ -1,4 +1,4 @@
-import { gone, folders, masks, models, objects, fencePlace, landmarkOf, materials, textures, packMask } from '../edits.js';
+import { gone, folders, masks, gates, models, objects, fencePlace, landmarkOf, materials, textures, packMask } from '../edits.js';
 import { SITES } from '../landmarks.js';
 import { WALLS } from '../world.js';
 import { WALL, ROOF } from '../tile.js';
@@ -82,6 +82,14 @@ export function createPanels(app) {
     else if (type == 'textures') { put('width', number(q.width)); put('rough', q.rough); put('glow', q.glow); $('tint').checked = q.tint; for (const i of $('suits').querySelectorAll('input')) i.checked = (q.uses || ['wall']).includes(i.name); $('info').textContent = `${q.px.join(' × ')} px, piksel ma ${number(q.width / q.px[0] * 100)} cm. Pojedyncze budynki: ${n}.`; } else $('info').textContent = `${q.n}. Kształt pochodzi z kodu mapy. Dodatkowe kopie na mapie: ${n}.`;
   }
 
+  /* ---- tunnels ---- */
+  for (const [id, k] of [['boreWidth', 'width'], ['boreHeight', 'height'], ['boreDepth', 'depth']]) field(id, v => app.bore.set({ [k]: v })); $('boreShape').onchange = e => { e.target.blur(); app.bore.set({ shape: e.target.value }); }; $('boreLamps').onchange = e => { e.target.blur(); app.bore.set({ lamps: e.target.checked }); }; $('boreBare').onclick = () => { app.bore.set({ texture: null }, 'Zdjęcie tekstury'); refresh(); }; $('boreDelete').onclick = () => app.bore.remove();
+  $('boreShow').onclick = () => { const o = app.bore.picked; if (o) app.goToChange(o.id); };
+  function refreshBore() {
+    if (!app.boring) return; const { bore } = app, o = bore.picked, q = bore.look; $('boreTitle').textContent = o ? 'Tunel' : 'Nowy tunel'; $('boreDelete').hidden = $('boreShow').hidden = !o; if (o) { const m = bore.measure(o); $('boreAbout').textContent = `Długość ${number(m.L)} m, w tym pod ziemią ${number(m.under)} m. Największe nachylenie ${number(m.slope)}%. Przeciągnij koniec, żeby go przesunąć.`; } else $('boreAbout').textContent = bore.from ? 'Kliknij drugi wlot, po przeciwnej stronie pagórka.' : 'Kliknij jedno zbocze, potem drugie. Kliknięcie w gotowy tunel zaznacza go.';
+    put('boreWidth', number(q.width)); put('boreHeight', number(q.height)); put('boreDepth', number(q.depth)); $('boreShape').value = q.shape; $('boreLamps').checked = q.lamps; $('boreTexture').textContent = q.texture ? `Ściany: ${textureName(q.texture)}` : 'Kliknij teksturę w bibliotece, żeby nałożyć ją na ściany'; $('boreBare').hidden = !q.texture;
+  }
+
   /* ---- list of what is in view ---- */
   $('groups').append(...Object.entries(GROUPS).map(([g, name]) => { const b = node('button', { textContent: name, title: 'Kliknij, żeby zablokować albo odblokować zaznaczanie' }); b.setAttribute('aria-pressed', 'true'); b.dataset.group = g; b.onclick = () => { const on = app.locked.has(g); on ? app.locked.delete(g) : app.locked.add(g); b.setAttribute('aria-pressed', on); refreshList(); }; return b; }));
   for (const i of document.querySelectorAll('[data-show]')) i.onchange = () => { app.see(i.dataset.show, i.checked); i.blur(); }; $('filter').oninput = () => refreshList();
@@ -94,7 +102,8 @@ export function createPanels(app) {
   /* ---- changes ---- */
   /* { id, name, what, undo } of everything that differs from the published map as it comes from the import */
   function changes() {
-    const l = [], cuts = [...masks].filter(([, m]) => m.some(v => v)); for (const q of objects.values()) {
+    const l = [], cuts = [...new Set([...masks.keys(), ...gates.keys()])].flatMap(k => { const m = [masks.get(k), gates.get(k)].find(m => m?.some(v => v)); return m ? [[k, m]] : []; }); for (const q of objects.values()) {
+      if (q.kind == 'tunnel') { l.push({ id: q.id, at: [q.x, q.z], name: 'Tunel', what: 'okolica: ' + (app.streetAt(q.x, q.z) || 'bez nazwy'), undo: () => app.bore.remove(q.id) }); continue; }
       const k = landmarkOf(q.id), was = things.original(q), set = q.set || {}, what = q.gone ? 'usunięto' : q.kind ? 'dodano' : [('x' in set || 'z' in set) && 'przesunięto', ['rot', 'pitch', 'roll'].some(p => p in set) && 'obrócono', 'scale' in set && 'zmieniono wielkość', 'y' in set && 'zmieniono wysokość położenia', ('texture' in set || 'faces' in set) && 'nałożono teksturę', ('wallColor' in set || 'roofColor' in set) && 'zmieniono kolor', ['height', 'floors', 'wall', 'roof', 'cover'].some(p => p in set) && 'zmieniono wygląd'].filter(Boolean).join(', ') || 'zmieniono';
       const kind = q.kind || was?.kind || (q.id.includes('@') ? q.id.split('@')[0] : null); l.push({ id: q.id, name: k ? SITES[k]?.n || k : KIND_NAMES[(kind == 'fence' && (was || q).type) || kind] || 'Obiekt', what, undo: () => things.revert([q.id], 'Cofnięcie zmiany') });
     }
@@ -110,8 +119,8 @@ export function createPanels(app) {
   }
   for (const b of $('tabs').children) b.onclick = () => open(b.dataset.tab); $('count').onclick = () => open('changes'); function open(t) { tab = t; refresh(); }
   function refresh() {
-    const page = tab != 'props' ? tab : { cuts: 'brush', terrain: 'terrain' }[app.mode] || tab; for (const b of $('tabs').children) { b.setAttribute('aria-selected', b.dataset.tab == tab); if (b.dataset.tab == 'props') b.textContent = app.mode != 'objects' ? 'Pędzel' : 'Właściwości'; } for (const b of document.querySelectorAll('[data-page]')) b.hidden = b.dataset.page != page;
-    refreshSurface(); refreshHues(); refreshObject(); refreshEntry(); refreshList(); refreshChanges();
+    const page = tab != 'props' ? tab : (app.mode == 'cuts' && app.boring ? 'bore' : { cuts: 'brush', terrain: 'terrain' }[app.mode]) || tab; for (const b of $('tabs').children) { b.setAttribute('aria-selected', b.dataset.tab == tab); if (b.dataset.tab == 'props') b.textContent = app.mode == 'cuts' && app.boring ? 'Tunel' : app.mode != 'objects' ? 'Pędzel' : 'Właściwości'; } for (const b of document.querySelectorAll('[data-page]')) b.hidden = b.dataset.page != page;
+    refreshSurface(); refreshHues(); refreshObject(); refreshEntry(); refreshBore(); refreshList(); refreshChanges();
   }
   return { refresh, refreshSurface, refreshHues, refreshShelf: shelf.refresh, paintNext: shelf.paintNext, shelf, refreshList, refreshObject, open, changes, ask, get tab() { return tab; }, get chosen() { return chosen; }, choose(e) { chosen = e; if (e) shelf.show(e.type == 'textures' ? 'textures' : 'models'); shelf.refresh(); refresh(); } };
 }
