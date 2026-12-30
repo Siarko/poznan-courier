@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createViewer } from '../viewer.js';
+import { builtOf } from '../built-textures.js';
 import { createHighlight } from '../highlight.js';
 import { hits, polyIn } from '../solids.js';
 import { gone, models, masks, objects as edits, shapes, textures, pictures, materials, siteHome, landmarkOf, packProject, encodeEdits, decodeEdits } from '../edits.js';
@@ -22,6 +23,7 @@ let noteTimer = 0; const note = (text, stay = false) => { $('note').textContent 
 const saved = await draft.read(); let looking = null;
 const view = createViewer({ canvas, traffic: false, stencil: true, edits: saved?.file || null, flying: code => looking?.fly || code != 'Space' && !transform.op, level: () => !looking?.fly, pace: () => pace(), wheel }), { map, cam, free, scene } = view, { city } = map; view.setTime(1);
 
+const GROUND_LATER = 'Nawierzchnie będzie można nakładać w etapach terenu i dróg.';
 /* ---- state shared by the tools ---- */
 let mode = 'objects', tool = 'move', brushTool = 'cut', selection = [], records = [], axes = 'world', press = null, hover = null, carried = null, clipboard = [], facing = 0; const locked = new Set();
 let saveTimer = 0; async function store() { clearTimeout(saveTimer); try { await draft.write({ file: await encodeEdits(models, masks) }); return true; } catch (e) { note('Nie udało się zapisać zmian w przeglądarce: ' + e.message + '. Zapisz plik.', true); return false; } }
@@ -44,9 +46,9 @@ const panels = createPanels(app);
 function clearUnder() { const l = inTheWay(records[0], { city, objects }); if (l.length) { objects.remove(l, 'Usunięcie tego, co pod spodem'); note('Usunięto: ' + counted(l.length, 'obiekt', 'obiekty', 'obiektów') + '.'); } }
 function duplicate() { if (busy()) return null; const l = records.map(o => objects.template(o)).filter(Boolean); if (!l.length) return null; const ids = objects.add(l, 'Powielenie'); select(ids); return ids; }
 function pickEntry(e) {
-  if (e.type == 'textures' && records.some(o => o.kind == 'building')) { dress(records.filter(o => o.kind == 'building'), e.key); return; } if (records.length) { selection = []; look(); } panels.choose(e); setMode('objects'); setTool(e.type == 'textures' ? 'paint' : 'insert'); panels.open('props');
+  if (e.type == 'textures' && records.some(o => o.kind == 'building')) { dress(records.filter(o => o.kind == 'building'), e.key); return; } if (records.length) { selection = []; look(); } panels.choose(e); setMode('objects'); setTool(e.type != 'textures' ? 'insert' : builtOf(e.key)?.use == 'ground' ? 'select' : 'paint'); panels.open('props');
 }
-function dress(list, key) { objects.set(list, { texture: key }, 'Nałożenie tekstury'); }
+function dress(list, key) { const { use, cover } = builtOf(key) || {}; if (use == 'ground') return note(GROUND_LATER); use == 'roof' ? objects.set(list, { cover }, 'Zmiana dachu') : objects.set(list, { texture: key }, 'Nałożenie tekstury'); }
 /* model: a key of shapes or landmark:key; returns the id of the new object */
 function insert(model, x, z) { const [id] = objects.add([{ kind: 'model', model, x, z, y: null, rot: facing }]); return id; }
 

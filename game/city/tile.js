@@ -4,12 +4,12 @@ import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
 import { applyCuts, gone, fenceId, objectsAt, makerOf, textures, materials } from './edits.js';
-import { readBase, compileTile, WALLS } from './world.js';
+import { readBase, compileTile, WALLS } from './world.js'; import { builtOf } from './built-textures.js';
 import { terrainLevels, levelIndex } from './terrain-mesh.js';
 export const T = 500, R = 9000, NT = 36, REG = 4;   // tile edge, data radius, ground level, tile count, tiles per file
 const hex = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), pal = a => a.map(hex);
-const WALL = [pal(['#ead9bd', '#e2c9a0', '#d9b98c', '#e8dccb', '#d3c8b4', '#dcb7a0', '#cdd1bd', '#e6cf9a', '#d8c3b0', '#f2e9da']), pal(['#ebe7dd', '#dcd6ca', '#e9dfc8', '#d6dbd8', '#efe3cf', '#ddc9b0']), pal(['#ffffff', '#e8d6cc', '#ffe6d6', '#dccac4']), pal(['#ffffff', '#dfe9f2', '#f2e6d8']), pal(['#d3d6d6', '#bcc5c9', '#dcd7cb', '#aab6b0']), pal(['#cfc8ba', '#b9b1a3', '#d8cfbd', '#a99f90'])];
-const ROOF = [pal(['#8a8782', '#77746f', '#98938b', '#a29c92']), pal(['#a5533a', '#93462f', '#b0614a']), pal(['#5b5855', '#504f51']), pal(['#7a5645', '#6b4c3e'])];
+export const WALL = [pal(['#ead9bd', '#e2c9a0', '#d9b98c', '#e8dccb', '#d3c8b4', '#dcb7a0', '#cdd1bd', '#e6cf9a', '#d8c3b0', '#f2e9da']), pal(['#ebe7dd', '#dcd6ca', '#e9dfc8', '#d6dbd8', '#efe3cf', '#ddc9b0']), pal(['#ffffff', '#e8d6cc', '#ffe6d6', '#dccac4']), pal(['#ffffff', '#dfe9f2', '#f2e6d8']), pal(['#d3d6d6', '#bcc5c9', '#dcd7cb', '#aab6b0']), pal(['#cfc8ba', '#b9b1a3', '#d8cfbd', '#a99f90'])];
+export const ROOF = [pal(['#8a8782', '#77746f', '#98938b', '#a29c92']), pal(['#a5533a', '#93462f', '#b0614a']), pal(['#5b5855', '#504f51']), pal(['#7a5645', '#6b4c3e'])];
 const MARKET_COLORS = pal(['#b98650', '#a2574a', '#7b9279', '#c9ae66', '#c2a184', '#a5767a', '#8797a5', '#cdbd92', '#9a5a4b', '#959a6c', '#c8a578', '#b7b1a2']), onMarketSquare = (r, ox, oz) => { const x = r[0] / 10 + ox, z = r[1] / 10 + oz; return x > -112 && x < 98 && z > -100 && z < 112; };
 /* lane lines, metres: length and gap; 0 middle of the road, 1 between lanes, 2 double solid */
 const DASH = [[4, 5], [3, 6], [1e3, 0]];
@@ -56,7 +56,7 @@ export function buildTile(D, HM, hi = false) {
   const WHITE = [255, 255, 255], rng = new Int32Array(DB.length * 2); let bi = -1;
   const ox = D.i * T - R, oz = D.j * T - R, sol = [], BRICK = hex('#8d5a48'), UNIT = hex('#b4b2ac'), LEDGE = hex('#e9e0cf'), RAIL = [hex('#c98f52'), hex('#8fa7a0'), hex('#d3cbbb'), hex('#a9b7c4')], DARK = hex('#3c4046');
   for (const b of DB) {
-    const [H, m0, sd, rt, rh, mn, rf, geo, bs] = b, of = b.own?.look.map(v => v * 10) || b[9], [fx, fz] = b.own?.from || [ox, oz], ry = onMarketSquare(of, fx, fz) && (rf >> 2) > 2, m = ry ? 0 : m0, gd = bs[0] / 10, gm = bs[1] / 10, rc = rf & 3, h = gd + H / 10, plint = !mn && gd - gm > .3, y0 = gd + (mn ? mn / 10 : plint ? 0 : -.4), own = textures.get(bs[2] || (ry ? null : materials[WALLS[m]])), wc = own && !own.tint ? hex(own.mean) : ry ? MARKET_COLORS[Math.abs(Math.round(of[0] * 3 + of[1] * 7)) % MARKET_COLORS.length] : WALL[m][sd % WALL[m].length], floors = rf >> 2, lay = own ? OWN + own.slot : LV(m, sd, floors), wu = own ? 1 / own.width : 1 / 26, wh = own && own.width * own.px[1] / own.px[0], paint = own && !own.tint ? WHITE : wc, fh = (h - gd - mn / 10) / floors, uo = (sd % 8) / 8, rings = [], old = (m == 0 || m == 2) && floors >= 3; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; rng[++bi * 2] = ni;
+    const [H, m0, sd, rt, rh, mn, rf, geo, bs] = b, of = b.own?.look.map(v => v * 10) || b[9], [fx, fz] = b.own?.from || [ox, oz], market = onMarketSquare(of, fx, fz) && (rf >> 2) > 2, key = bs[2] || (market ? null : materials[WALLS[m0]]), built = builtOf(key), ry = market && !built?.m, m = built ? built.m : ry ? 0 : m0, gd = bs[0] / 10, gm = bs[1] / 10, rc = rf & 3, h = gd + H / 10, plint = !mn && gd - gm > .3, y0 = gd + (mn ? mn / 10 : plint ? 0 : -.4), own = textures.get(key), wc = own && !own.tint ? hex(own.mean) : ry ? MARKET_COLORS[Math.abs(Math.round(of[0] * 3 + of[1] * 7)) % MARKET_COLORS.length] : WALL[m][sd % WALL[m].length], floors = rf >> 2, lay = own ? OWN + own.slot : built ? built.layer : LV(m, sd, floors), wu = own ? 1 / own.width : 1 / 26, wh = own && own.width * own.px[1] / own.px[0], paint = own && !own.tint ? WHITE : wc, fh = (h - gd - mn / 10) / floors, uo = (sd % 8) / 8, rings = [], old = (m == 0 || m == 2) && floors >= 3; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; rng[++bi * 2] = ni;
     const par = !rt && m != 5 && !mn ? (old ? .5 : .8) : 0, ht = h + par;
     for (let k = 9; k < b.length; k++) {
       const r = b[k], n = r.length / 2, w = new Float32Array(n * 2); let u = own ? 0 : uo;
@@ -245,7 +245,7 @@ export function buildTile(D, HM, hi = false) {
   return out;
 }
 
-const LAND = ['#7d9a48', '#58763a', '#b8a55a', '#a09a7e', '#a29a8f', '#5c9455', '#85934f', '#cdb68a', '#a9a298', '#73874e', '#8a7f74'], ROAD = ['#57545b', '#57545b', '#57545b', '#57545b', '#78736f', '#b3a28e', '#9d8862', '#bab09e'];
+export const LAND = ['#7d9a48', '#58763a', '#b8a55a', '#a09a7e', '#a29a8f', '#5c9455', '#85934f', '#cdb68a', '#a9a298', '#73874e', '#8a7f74'], ROAD = ['#57545b', '#57545b', '#57545b', '#57545b', '#78736f', '#b3a28e', '#9d8862', '#bab09e'];
 export function drawGround(g, S, D) {
   const k = S / (T * 10); g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = '#94966a'; g.fillRect(0, 0, T * 10, T * 10); g.lineJoin = g.lineCap = 'round'; if (!D) return;
   const path = (r, close) => { g.moveTo(r[0], r[1]); for (let i = 2; i < r.length; i += 2) g.lineTo(r[i], r[i + 1]); if (close) g.closePath(); };

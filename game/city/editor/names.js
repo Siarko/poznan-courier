@@ -15,3 +15,9 @@ export const number = (v, digits = 1) => { const t = v.toFixed(digits); return (
 export const parseNumber = text => { const v = parseFloat(String(text).replace(',', '.').replace(/[^\d.+-]/g, '')); return Number.isFinite(v) ? v : null; };
 export const counted = (n, one, few, many) => n + ' ' + (n == 1 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? few : many);
 export const newId = () => [...crypto.getRandomValues(new Uint8Array(4))].map(v => v.toString(16).padStart(2, '0')).join('');
+export const BUILT_NAMES = {
+  tenement: 'Kamienica', rusticated: 'Kamienica z boniowaniem', bays: 'Kamienica z szerokimi oknami', cottage: 'Niski dom', slab: 'Wielka płyta', 'slab-painted': 'Wielka płyta malowana', 'slab-modern': 'Nowy blok', brick: 'Cegła', glass: 'Szkło', 'glass-bands': 'Szklane pasy', metal: 'Blacha', smooth: 'Gładka ściana',
+  'roof-felt': 'Papa', 'roof-tiles': 'Dachówka czerwona', 'roof-dark-tiles': 'Dachówka ciemna', 'roof-brown-tiles': 'Dachówka brązowa',
+  grass: 'Trawa', forest: 'Las', farmland: 'Pole', residential: 'Teren osiedla', industrial: 'Teren przemysłowy', pitch: 'Boisko', allotments: 'Ogródki działkowe', sand: 'Piasek', paved: 'Plac', cemetery: 'Cmentarz', railway: 'Teren kolejowy',
+  asphalt: 'Asfalt', service: 'Droga dojazdowa', promenade: 'Deptak', track: 'Droga gruntowa', pavement: 'Chodnik',
+};
