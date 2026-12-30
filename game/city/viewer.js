@@ -8,8 +8,8 @@ import { createFreeCam, parsePlace } from './freecam.js';
 import { createWireframe } from './wireframe.js';
 const START = '-60,75,190,15,-22';
 
-/* The map in a page with a free camera: keys fly, the wheel changes speed; what the pointer does is up to the page. */
-export function createViewer({ canvas, traffic = true, garages = true, edits = null, stencil = false }) {
+/* The map in a page with a free camera: keys fly while flying() is true, the wheel changes speed unless the page has its own use for it; what the pointer does is up to the page. */
+export function createViewer({ canvas, traffic = true, garages = true, edits = null, stencil = false, flying = () => true, wheel = null }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil, powerPreference: 'high-performance' }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(62, 1, .6, 7000), coarse = matchMedia('(pointer:coarse)').matches; scene.fog = new THREE.Fog(0, 300, coarse ? 1900 : 3300); cam.layers.enable(1);
   const fit = () => { renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; addEventListener('resize', fit); fit();
@@ -17,9 +17,9 @@ export function createViewer({ canvas, traffic = true, garages = true, edits = n
   const debris = createDebris({ scene, max: 1500, ground: (x, z, y) => city.H(x, z, y) }), map = createMap({ scene, coarse, water: water.mesh, traffic, garages, edits, effects: { debris } }), { city, cars } = map; for (const g of map.groups) g.visible = true;
   const free = createFreeCam({ cam, scale: () => city.scale, floor: (x, z, y) => city.at(x, z)?.ok ? Math.max(city.H(x, z, y), city.W(x, z)) + .5 : -20 }), fromHash = () => parsePlace(decodeURI(location.hash)); free.enter(); free.goTo(fromHash() || parsePlace(START)); addEventListener('hashchange', () => { const q = fromHash(); if (q) free.goTo(q); });
 
-  const keys = {}, dir = new THREE.Vector3(), on = (...codes) => codes.some(c => keys[c]) ? 1 : 0, typing = e => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type != 'checkbox' && e.target.type != 'radio'; let last = 0, time = 0, frames = 0;
+  const keys = {}, dir = new THREE.Vector3(), on = (...codes) => codes.some(c => keys[c] && (flying() || c.startsWith('Arrow'))) ? 1 : 0, typing = e => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && e.target.type != 'checkbox' && e.target.type != 'radio'; let last = 0, time = 0, frames = 0;
   addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || typing(e)) return; if (/^(Arrow|Space)/.test(e.code)) e.preventDefault(); keys[e.code] = true; }); addEventListener('keyup', e => keys[e.code] = false); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-  canvas.addEventListener('wheel', e => { e.preventDefault(); free.faster(-Math.sign(e.deltaY)); }, { passive: false });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); wheel ? wheel(e) : free.faster(-Math.sign(e.deltaY)); }, { passive: false });
 
   const solidAt = p => p.y < city.H(p.x, p.z, p.y) || city.near(p.x, p.z).some(b => hits(b, p.x, p.y, p.z, 0, city.lm));
   function step(dt) {

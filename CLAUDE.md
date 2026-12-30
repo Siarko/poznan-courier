@@ -54,7 +54,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 |---|---|
 | `map.js` | wejście: `createMap` łączy miasto, ruch i garaże |
 | `index.html` | demo: pory dnia, warstwy, siatka, wybuch pod X |
-| `editor.html`, `editor.js` | edytor: atlas (modele z Blockbench, tekstury ścian, zabytki), otwory, cofanie, wersja robocza w IndexedDB, plik `edits.json` |
+| `editor.html`, `editor/` | edytor świata, podział na pliki niżej |
 | `atlas-worker.js`, `thumb.js` | miniatury modeli do atlasu, rysowane bez karty graficznej |
 | `wall-textures.js` | tekstury ścian z atlasu na karcie graficznej: warstwa na teksturę, 256 × 256 px |
 | `viewer.js` | wspólna podstawa dema i edytora: scena, wolna kamera, szukanie punktu pod kursorem |
@@ -111,11 +111,28 @@ Te trzy dopisuje `map/junctions.mjs`:
 - Ustawiony model: klucz z atlasu (`model`), położenie `x`, `z` w metrach mapy, `y` = `null` stawia na ziemi, `rot` w stopniach zgodnie z zegarem.
 - W Blockbench 16 jednostek to 1 m, północ to -z, poziom 0 to ziemia. Obroty liczymy w kolejności ZYX.
 - Otwór w budynku wycina go na całej wysokości. Budynek zakryty maską w całości worker usuwa z danych, przecięty dostaje ściany z `cap`.
-- „Usuń obiekt”: pojedyncze drzewo albo drobiazg (`city.pick`) to jedna komórka maski z bitem 2, więc znika też to, co stoi w tej samej połówce metra. Zabytki i odcinki płotów są w `objects` jako `landmark:klucz z SITES` i `fence@x,z` (środek odcinka).
-- Zmiana podziału płotów na odcinki w `tile.js` albo przeliczenie mapy, które je przesunie, unieważnia wpisy `fence@…`.
+- Każdy obiekt (budynek, zabytek, drzewo, drobiazg, płot, model) ma to samo położenie: `x`, `z`, `rot`, `y` (`null` = na ziemi). Dla budynku i płotu `x`, `z` to środek obrysu, a `settle` w `world.js` przelicza je na obrys. Usunięty obiekt to `gone`, nie maska. Zabytek: `{ id: 'landmark:klucz z SITES', set, was }`. Rzeczy postawione ręcznie są odporne na maski.
+- `look: [x, z]` w kopii to miejsce, którego wygląd ma ta kopia, bo wygląd drzew, aut i krzaków jest losowany z położenia.
+- Kawałek płotu ma identyfikator `osm:w…/x,z` (pierwszy punkt kawałka). Stare wpisy `fence@x,z` nadal działają.
+- Zmiana podziału płotów na odcinki albo przeliczenie mapy, które je przesunie, unieważnia wpisy płotów.
 - Po usuniętym zabytku zostaje pusty plac: jego listy `skip`, `NODECK`, `NOFENCE` i `NOTREE` w kodzie nadal działają. Mostów i torów edytor nie usuwa.
 - Ruch uliczny nie wie o modelach ani dołach.
 - `city.H` w dole daje jego dno, `city.ground` zawsze teren sprzed kopania.
+
+### Pliki edytora (`game/city/editor/`)
+| Plik | Rola |
+|---|---|
+| `main.js` | wejście: tryby, narzędzia, mysz i klawisze |
+| `objects.js` | obiekty pod kursorem i w ramce, zapis ich zmian do `edits` |
+| `bodies.js`, `outline.js` | bryły zaznaczonych obiektów i podgląd w ruchu; obrys widoczny przez ściany |
+| `gizmo.js`, `transform.js` | strzałki i pierścień obrotu; przesuwanie, obrót, skoki i wpisywane liczby |
+| `brush.js` | malowanie i zamalowywanie otworów |
+| `library.js`, `panels.js`, `names.js` | biblioteka modeli i tekstur; panele; polskie nazwy rodzajów |
+| `history.js`, `draft.js` | wspólne cofanie; wersja robocza w IndexedDB |
+| `collisions.js`, `places.js` | co stoi w tym samym miejscu; szukanie ulic i zabytków (`data/places.json`) |
+
+- Edytor pokazuje osie jak w Blenderze: X na wschód, Y na północ (`-z` mapy), Z w górę.
+- „Zagraj tutaj” otwiera grę z `?draft`: gra bierze wtedy zmiany z wersji roboczej w przeglądarce zamiast z `edits.json` i stawia auto w miejscu z adresu.
 
 ### Atlas
 - `atlas.models`: kostki, nazwa, autor, licencja i `source` (projekt Blockbench, skala, bok kostki), dzięki któremu kostki można przeliczyć na nowo. Klucz jest stały, nie zależy od treści: podmiana pliku zmienia wszystkie kopie. `landmark:klucz` zamiast klucza z atlasu to kopia zabytku, którego kształt bierze się z kodu.
@@ -124,13 +141,12 @@ Te trzy dopisuje `map/junctions.mjs`:
 - Kopie jednego modelu mają wspólne kostki i jeden `Pool` na poziom szczegółów (`shapes` w `landmark-view.js`). Trafiona kopia dostaje własne kostki i siatkę (`detach`). `SITES[…].shape` to `klucz@numer`, numer rośnie przy zmianie kształtu.
 
 ### Świat: baza, zmiany, kwadraty
-Projekt formatu i etapy (zatwierdzone przez M 2026-12-29): https://claude.ai/artifact/XJ4PbNtLA6GayFXcLihKL7. Zrobione są etapy 1 i 2.
+Projekt formatu i etapy (zatwierdzone przez M 2026-12-29): https://claude.ai/artifact/XJ4PbNtLA6GayFXcLihKL7. Kolejność etapów i wygląd edytora ustala nowszy projekt, zatwierdzony przez M 2026-12-30: https://claude.ai/artifact/KRzh3oEhLbWp7rBvYYo8vL. Zrobiony jest jego etap 1 (obiekty). Następny etap zaczynamy, gdy M oceni poprzedni.
 - `data/base/I_J.json` to baza: obiekty z importu, których nikt nie edytuje ręcznie. Budynki, płoty, obszary i krzywe są w tabelach (`columns`, `rows`), rzeczy (drzewa, latarnie, detale) w listach liczb z identyfikatorami tam, gdzie zna je OpenStreetMap. `ground` to teren bez dróg, zapisany jak `h`. `base/world.json` ma punkt zero, datę danych i trasy.
 - Czytaj bazę tylko przez `readBase`. Krzywa ma tam punkty (identyfikator punktu jest wspólny dla ulic, które się w nim łączą) i odcinki z pasami od lewej do prawej.
-- Identyfikator: `osm:w…`/`r…`/`n…`, `u:…` dodane ręcznie, `rodzaj@x,z` dla rzeczy bez własnego numeru (krzaki, auta), `landmark:klucz` dla zabytków, `fence@x,z` dla kawałka płotu.
+- Identyfikator: `osm:w…`/`r…`/`n…`, `u:…` dodane ręcznie, `rodzaj@x,z` dla rzeczy bez własnego numeru (krzaki, auta), `landmark:klucz` dla zabytków, `osm:w…/x,z` dla kawałka płotu.
 - Zmiana: `{ id, gone: true }`, `{ id, set, was }` (`was` = wartości z mapy w chwili edycji, potrzebne przy nowym imporcie) albo cały nowy obiekt z `kind`. Zmiana obiektu z bazy ma też `home`, czyli kwadrat, w którego pliku on leży.
 - `compileTile` przelicza na wiersze: `b`, `f`, `t`, `o`, `s`, `u`, `c`, `x`, `p`, `z`. Pozostałe klucze (teren, ulice, tory, mosty, tunele, linie, zieleń) przechodzą z kwadratu bez zmian, dopóki nie powstaną ich etapy. Worker robi to tylko dla kwadratów, w których są zmiany obiektów, reszta gry nie pobiera bazy.
-- Edytor nie ma jeszcze narzędzi, które zapisują `set`; budynki i drzewa nadal usuwa maską.
 
 ### Poziomy szczegółów
 - Najwięcej kosztuje procesor, czyli liczba wywołań rysowania i obiektów w scenie, a nie trójkąty. Nowy drobiazg dopisuj do `PROPS`, nie twórz dla niego osobnej siatki w kwadracie.
@@ -184,7 +200,7 @@ Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, 
 7. W `map/`: `node junctions.mjs out` porządkuje skrzyżowania i mosty: linie, barierki, płoty, sygnalizację i słupy na jezdni, wjazdy. Uruchamiaj raz, na świeżych danych.
 8. W `map/`: `node signals.mjs out` (ok. 10 s) tworzy `out/signals.json`.
 9. Skopiuj `map/out` do `game/city/data`, ale nie kasuj tam `edits.json` ani `atlas/`: to zmiany z edytora, `map/` ich nie tworzy.
-10. W `map/`: `node base.mjs ../game/city/data ../game/city/data/base` tworzy bazę z gotowych kwadratów i pliku `source.json`, który zapisuje `prep.py` (`source.py`). Potem `node world.mjs` w `tests/`. Datę danych popraw w `base.mjs`.
+10. W `map/`: `node base.mjs ../game/city/data ../game/city/data/base` tworzy bazę z gotowych kwadratów i pliku `source.json`, który zapisuje `prep.py` (`source.py`). Potem `node places.mjs ../game/city/data` (nazwy ulic do szukania w edytorze) i `node world.mjs` w `tests/`. Datę danych popraw w `base.mjs`.
 
 Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań drzewa mogą stanąć w modelu. Sprawdza to `pr.mjs`, a wyjątki są w `NOTREE`.
 
@@ -208,7 +224,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
 - `spot`: zrzuty dowolnych miejsc z pliku `F=widoki.json`, `{nazwa: [x, y, z, cel x, y, z]}`
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
-- `node editor.mjs` (ok. 2 min, `PART=edit|remove|atlas` = jedna część): edytor mapy: zamiana modelu na kostki, ustawianie, otwory, usuwanie, atlas ze stu kopiami i teksturami, cofanie, zapis, odczyt i `publish.mjs`, zrzuty `output/editor_*.jpg`
+- `node editor.mjs` (ok. 10 min, `PART=select|kinds|cuts|library|play` = jedna część, `KINDS=tree,bench` = wybrane rodzaje; najwyżej dwie części naraz, bo inaczej miasto nie zdąży się wczytać): edytor świata: zaznaczanie, przesuwanie, obrót, powielanie, usuwanie i przywracanie każdego rodzaju obiektu, otwory, atlas ze stu kopiami i teksturami, zapis, odczyt i `publish.mjs`, „Zagraj tutaj”, zrzuty `output/editor_*`
 - `node city.mjs` (ok. 1 min): mapa bez gry: granica importów, demo z warstwami i bez, zrzuty `output/city_*.jpg`
 - bez przeglądarki: `node world.mjs` (ok. 5 s) baza przeliczona na kwadraty ma dać dokładnie te same wiersze, do tego zmiany obiektów i odczyt `edits.json` w wersji 1, `node jn.mjs ../game/city/data` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node lights.mjs [minuty] [miejsce]` skrzyżowania: pojazdy wjeżdżające w siebie, przejazdy na czerwonym, przepustowość, czekanie i czas procesora (`WHERE=5` = najgorsze miejsca, `PAIRS=1` = opis par, `SEED=1` = powtarzalny przebieg; zatory widać dopiero po ok. 10 minutach ruchu na Kaponierze), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node smooth.mjs ../game/city/data [-v]` równość dróg i torów: odstępstwo nawierzchni od profilu, zmiana nachylenia na 8 m, spadki (`-v` = 30 najgorszych miejsc; przy tunelach bywają fałszywe trafienia), `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/city/data/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/city/data/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 

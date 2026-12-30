@@ -1,61 +1,48 @@
 <!DOCTYPE html>
 <html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Edytor mapy Poznania</title>
-<style>
-html,body{margin:0;height:100%;overflow:hidden;background:#8fb3c4;font:15px/1.4 system-ui,sans-serif;color:#fff6e6}
-canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
-aside{position:fixed;left:16px;top:16px;width:20rem;max-height:calc(100% - 32px);box-sizing:border-box;overflow:auto;padding:14px 16px;background:#1b1220e6;border-radius:6px;scrollbar-width:thin}
-h1{margin:0 0 4px;font-size:17px}h2{margin:16px 0 6px;padding-top:12px;border-top:1px solid #ffffff2b;font-size:15px}p{margin:6px 0}label{display:block;margin:6px 0}
-button,input,select{font:inherit}button{padding:5px 10px;border:1px solid #fff6e680;border-radius:4px;background:none;color:inherit;cursor:pointer}button:hover:not(:disabled){background:#fff6e624}button:disabled{opacity:.45;cursor:default}
-:focus-visible{outline:2px solid #ffc36b;outline-offset:2px}.row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.pair{display:grid;grid-template-columns:1fr 5.5rem;align-items:center;gap:8px}.pair input{width:100%;box-sizing:border-box}input[type=range]{width:100%;accent-color:#ffc36b}input[type=checkbox],input[type=radio]{accent-color:#ffc36b}
-.atlas{left:auto;right:16px;max-height:calc(100% - 56px)}#atlas{list-style:none;margin:8px 0;padding:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-height:19rem;overflow:auto;scrollbar-width:thin}#atlas button{width:100%;padding:3px;font-size:12.5px;line-height:1.25;overflow-wrap:anywhere;border-color:transparent;background:#fff6e614}#atlas img,#atlas i{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;margin-bottom:3px;image-rendering:pixelated}#atlas button[aria-pressed=true],.tabs button[aria-pressed=true]{background:#ffc36b;color:#1b1220}.pair.wide{grid-template-columns:4.5rem 1fr}#kinds{display:grid;grid-template-columns:1fr 1fr}#kinds label{margin:2px 0}
-.tools label{margin:0;padding:3px 0}.hint{opacity:.8;font-size:13.5px}a{color:inherit}#note{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);max-width:34rem;padding:9px 14px;background:#1b1220f2;border-radius:6px}#note:empty{display:none}
-dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:6px 0 0;font-size:13.5px}dt{font-weight:600}dd{margin:0}[hidden]{display:none!important}
-footer{position:fixed;right:12px;bottom:6px;font-size:13px;text-shadow:0 1px 2px #000}
-</style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script></head><body>
-<canvas id="c"></canvas>
-<aside>
-<h1>Edytor mapy</h1><p class="hint"><a id="demo" href="index.html">Wróć do mapy</a> · <span id="place"></span></p>
-<div class="row"><button id="undo" disabled>Cofnij</button><button id="save">Pobierz zmiany</button><button id="open">Wczytaj zmiany</button></div>
-<p class="hint">Zmiany zapisują się same w tej przeglądarce. Na mapę dla wszystkich trafiają dopiero wtedy, gdy pobrany plik <b>edits.json</b> zostanie wgrany do repozytorium.</p>
-<h2>Narzędzie</h2>
-<div class="tools">
-<label><input type="radio" name="tool" value="move" checked> 1. Wybierz i przesuń model</label>
-<label><input type="radio" name="tool" value="cut"> 2. Maluj otwór</label>
-<label><input type="radio" name="tool" value="remove"> 3. Usuń obiekt</label>
-<label><input type="radio" name="tool" value="mend"> 4. Zamaluj otwór z powrotem</label>
-<label><input type="radio" name="tool" value="place"> 5. Ustaw model z atlasu</label>
-<label><input type="radio" name="tool" value="dress"> 6. Nałóż teksturę na budynek</label></div>
-<p id="target" class="hint" hidden></p>
-<label id="bareRow" hidden><input type="checkbox" id="bare"> zdejmij teksturę zamiast nakładać</label>
-<div id="brush" hidden>
-<div id="layers"><label><input type="checkbox" id="walls" checked> budynki, mosty i płoty</label><label><input type="checkbox" id="things" checked> drzewa, auta, latarnie i drobiazgi</label><label><input type="checkbox" id="earth"> ziemia</label><label class="pair" id="depthRow" hidden>głębokość dołu (m)<input type="number" id="depth" min="0.5" max="31.5" step="0.5" value="2"></label></div>
-<label id="sizeRow">szerokość pędzla: <output id="sizeText"></output><input type="range" id="size" min="1" max="40" step="0.5" value="6"></label></div>
-<div id="model" hidden><h2>Wybrany model na mapie</h2>
-<label class="pair">obrót w prawo (°)<input type="number" id="rot" step="5"></label><input type="range" id="rotRange" min="0" max="355" step="5" aria-label="Obrót">
-<label><input type="checkbox" id="onGround"> stoi na ziemi</label><label class="pair" id="yRow">wysokość (m)<input type="number" id="y" step="0.25"></label>
-<div class="row"><button id="under">Wytnij otwór pod modelem</button><button id="remove">Usuń z mapy</button></div></div>
-<h2>Sterowanie</h2>
-<dl><dt>W S A D</dt><dd>lot, E Q: góra i dół, Shift: szybciej</dd><dt>Prawy</dt><dd>przytrzymaj i rozejrzyj się</dd><dt>Kółko</dt><dd>prędkość lotu</dd><dt>1–6</dt><dd>narzędzia, R: obrót o 15°</dd><dt>[ ]</dt><dd>szerokość pędzla</dd><dt>Ctrl+Z</dt><dd>cofnij</dd></dl>
-<p><button id="reset">Porzuć moje zmiany</button></p>
+<title>Edytor świata</title><link rel="stylesheet" href="./editor/editor.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script></head><body class="shelf">
+<canvas id="c" tabindex="-1"></canvas>
+<header id="top" class="panel"><b>Edytor świata</b><button id="undo" disabled>Cofnij</button><button id="redo" disabled>Ponów</button>
+<div id="modes"><button data-mode="objects">Obiekty</button><button data-mode="terrain" disabled title="Kolejny etap prac">Teren</button><button data-mode="cuts">Otwory i tunele</button><button data-mode="roads" disabled title="Kolejny etap prac">Drogi i tory</button></div><span class="gap"></span>
+<div id="find"><input id="search" type="text" placeholder="Szukaj miejsca" aria-label="Szukaj ulicy, zabytku albo współrzędnych" autocomplete="off"><ul id="found" hidden></ul></div>
+<button id="count">Zmiany: 0</button><button id="open">Otwórz plik</button><button id="save">Zapisz plik</button><button id="play">Zagraj tutaj</button></header>
+<nav id="tools" class="panel" aria-label="Narzędzia">
+<button data-tool="select" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l11 7-5 1-2 5z"/></svg>Wybierz</button>
+<button data-tool="move" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v16M2 10h16M10 2l-3 3M10 2l3 3M10 18l-3-3M10 18l3-3M2 10l3-3M2 10l3 3M18 10l-3-3M18 10l-3 3"/></svg>Przesuń</button>
+<button data-tool="turn" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 6a7 7 0 1 0 1 6M17 3v4h-4"/></svg>Obróć</button>
+<button data-tool="scale" data-of="objects" disabled title="Kolejny etap prac"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17L17 3M11 3h6v6M3 11v6h6"/></svg>Skaluj</button>
+<button data-tool="insert" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>Wstaw</button>
+<button data-tool="paint" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 14l8-8 3 3-8 8H3zM12 4l2-2 4 4-2 2"/></svg>Maluj</button>
+<button data-tool="remove" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V3h4v3M6 6l1 11h6l1-11"/></svg>Usuń</button>
+<button data-tool="cut" data-of="cuts"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14v10H3zM7 8h6v4H7z"/></svg>Wytnij</button>
+<button data-tool="mend" data-of="cuts"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10a6 6 0 1 1 2 4M4 6v4h4"/></svg>Zamaluj</button>
+</nav>
+<aside id="side" class="panel"><div id="tabs" role="tablist"><button role="tab" data-tab="props">Właściwości</button><button role="tab" data-tab="list">Lista</button><button role="tab" data-tab="changes">Zmiany</button></div>
+<div class="body" data-page="props">
+<div id="nothing"><h2>Nic nie zaznaczono</h2><p class="hint">Kliknij na mapie budynek, zabytek, drzewo, ławkę, płot albo model. Shift dodaje kolejne, a przeciągnięcie po pustym miejscu zaznacza ramką.</p></div>
+<div id="object" hidden><h2><span id="title"></span><span id="tag" class="tag"></span></h2><p id="about" class="hint"></p>
+<div class="xyz"><span>Położenie</span><label><i class="ax">X</i><input id="px" type="text" inputmode="decimal" aria-label="Położenie X, na wschód"></label><label><i class="ay">Y</i><input id="py" type="text" inputmode="decimal" aria-label="Położenie Y, na północ"></label><label><i class="az">Z</i><input id="pz" type="text" inputmode="decimal" aria-label="Wysokość"></label></div>
+<div class="xyz"><span>Obrót</span><label><i class="az">Z</i><input id="rot" type="text" inputmode="decimal" aria-label="Obrót wokół osi pionowej"></label></div>
+<label class="line"><span>Stoi na ziemi</span><span><input type="checkbox" id="grounded">tak</span></label>
+<label class="line"><span>Osie strzałek</span><select id="axes"><option value="world">świata</option><option value="object">obiektu</option></select></label>
+<div id="house"><h3>Budynek</h3><label class="line"><span>Wysokość (m)</span><input id="height" type="text" inputmode="decimal"></label><label class="line"><span>Kondygnacje</span><input id="floors" type="text" inputmode="numeric"></label><label class="line"><span>Ściany</span><select id="wall"></select></label><div class="line"><span id="textured"></span><button id="bare">Zdejmij</button></div></div></div>
+<div id="many" hidden><h2 id="manyTitle"></h2><p id="manyAbout" class="hint"></p></div>
+<div id="actions" hidden><div id="collision" class="collide" hidden><span id="collides"></span><div class="row"><button id="clear">Usuń to, co pod spodem</button><button id="under">Wytnij otwór</button></div></div>
+<div class="row"><button id="copy">Powiel</button><button id="show">Pokaż</button><button id="delete">Usuń</button><button id="revert">Przywróć z mapy</button></div></div>
+<div id="entry" hidden><h3>Z biblioteki</h3><div id="described"><label class="line"><span>Nazwa</span><input id="name" type="text" maxlength="60"></label><label class="line"><span>Autor</span><input id="author" type="text" maxlength="80"></label><label class="line"><span>Licencja</span><input id="licence" type="text" maxlength="80" list="licences"></label><datalist id="licences"><option>własna praca<option>CC0<option>CC BY 4.0<option>CC BY-SA 4.0</datalist></div>
+<div id="shape"><label class="line"><span>Skala</span><input id="scale" type="text" inputmode="decimal"></label><label class="line"><span>Bok kostki (cm)</span><input id="voxel" type="text" inputmode="decimal"></label></div>
+<div id="look"><label class="line"><span>Szerokość na ścianie (m)</span><input id="width" type="text" inputmode="decimal"></label><label>Szorstkość<input type="range" id="rough" min="0" max="1" step="0.05"></label><label>Świecenie w nocy<input type="range" id="glow" min="0" max="1" step="0.05"></label><label><input type="checkbox" id="tint">zabarwiaj kolorem budynku</label><p>W całym mieście zamiast:</p><div id="kinds"></div></div>
+<p id="info" class="hint"></p><div class="row"><button id="use">Ustaw na mapie</button><button id="where">Pokaż na mapie</button><button id="replace">Podmień plik</button><button id="discard">Usuń z biblioteki</button></div></div>
+</div>
+<div class="body" data-page="brush" hidden><h2 id="brushTitle"></h2><label>Szerokość pędzla: <output id="sizeText"></output><input type="range" id="size" min="1" max="40" step="0.5" value="6"></label>
+<div id="layers"><h3>Co wycina</h3><p><label><input type="checkbox" id="walls" checked>budynki, mosty i płoty</label></p><p><label><input type="checkbox" id="things" checked>drzewa, auta, latarnie i drobiazgi</label></p><p><label><input type="checkbox" id="earth">ziemia</label></p><label class="line" id="depthRow" hidden><span>Głębokość dołu (m)</span><input id="depth" type="text" inputmode="decimal" value="2"></label></div>
+<p class="hint">Tunel w górce i otwory z zakresem wysokości dojdą w kolejnym etapie.</p></div>
+<div class="body" data-page="list" hidden><input id="filter" type="text" placeholder="Szukaj na liście" aria-label="Szukaj na liście"><h3>Co można zaznaczać</h3><div id="groups" class="chips"></div><h3>Co widać</h3><p><label><input type="checkbox" data-show="trees" checked>drzewa</label></p><p><label><input type="checkbox" data-show="buildings" checked>budynki i płoty</label></p><p><label><input type="checkbox" data-show="props" checked>drobiazgi i auta</label></p><h3 id="listTitle"></h3><ul id="list" class="items"></ul></div>
+<div class="body" data-page="changes" hidden><p id="noChanges" class="hint">Nie ma jeszcze żadnych zmian.</p><ul id="changes" class="items"></ul><p class="hint">Zmiany zapisują się same w tej przeglądarce. Na mapę dla wszystkich trafiają po wgraniu zapisanego pliku <b>edits.json</b> do repozytorium.</p><button id="reset">Porzuć wszystkie zmiany</button></div>
 </aside>
-<aside class="atlas" aria-label="Atlas">
-<h1>Atlas</h1>
-<div class="row tabs" id="tabs"><button data-tab="models">Modele</button><button data-tab="textures">Tekstury</button><button data-tab="landmarks">Zabytki</button></div>
-<div class="row" id="addModel"><button id="load">Wczytaj .bbmodel</button><button id="sample">Dodaj przykład</button></div>
-<div class="row" id="addTexture"><button id="loadPicture">Wczytaj obraz</button><button id="samplePicture">Dodaj przykład</button></div>
-<p id="empty" class="hint"></p>
-<ul id="atlas"></ul>
-<div id="entry" hidden>
-<div id="about"><label class="pair wide">nazwa<input id="name" maxlength="60"></label><label class="pair wide">autor<input id="author" maxlength="80"></label><label class="pair wide">licencja<input id="licence" maxlength="80" list="licences"></label><datalist id="licences"><option>własna praca<option>CC0<option>CC BY 4.0<option>CC BY-SA 4.0</datalist></div>
-<div id="shape"><label class="pair">skala<input type="number" id="scale" min="0.05" max="50" step="0.1"></label><label class="pair">bok kostki (cm)<input type="number" id="voxel" min="5" max="100" step="5"></label></div>
-<div id="look"><label class="pair">szerokość obrazu na ścianie (m)<input type="number" id="width" min="0.2" max="200" step="0.5"></label><label>szorstkość<input type="range" id="rough" min="0" max="1" step="0.05"></label><label>świecenie w nocy<input type="range" id="glow" min="0" max="1" step="0.05"></label><label><input type="checkbox" id="tint"> zabarwiaj kolorem budynku</label>
-<p>W całym mieście zamiast:</p><div id="kinds"></div></div>
-<p id="info" class="hint"></p>
-<div class="row"><button id="use">Ustaw na mapie</button><button id="find">Pokaż na mapie</button><button id="replace">Podmień plik</button><button id="discard">Usuń z atlasu</button></div></div>
-</aside>
-<div id="note" role="status"></div>
-<input type="file" id="file" hidden>
-<footer><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Mapa © autorzy OpenStreetMap (26.12.2026), wysokości EU-DEM © Copernicus</a></footer>
-<script type="module" src="./editor.js"></script></body></html>
+<section id="shelf" class="panel" aria-label="Biblioteka"><div id="shelfSide"><div id="kind"><button data-kind="models">Modele</button><button data-kind="textures">Tekstury</button></div><p id="shelfHint" class="hint"></p></div>
+<div id="shelfMain"><div id="shelfBar"><input id="shelfSearch" type="text" placeholder="Szukaj w bibliotece" aria-label="Szukaj w bibliotece"><div class="chips" id="origin"><button data-origin="all">wszystkie</button><button data-origin="built">wbudowane</button><button data-origin="own">moje</button></div><span class="gap"></span><button id="sample">Dodaj przykład</button><button id="load">Dodaj z pliku</button></div><ul id="library"></ul></div></section>
+<footer id="status" class="panel"><button id="shelfToggle" aria-pressed="true">Biblioteka</button><span id="keys"></span><span class="gap"></span><span id="place"></span><a href="index.html" id="demo">Mapa</a><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© autorzy OpenStreetMap, EU-DEM © Copernicus</a></footer>
+<div id="note" role="status"></div><div id="box" hidden></div><div id="value" hidden></div><img id="carry" alt="" hidden><input type="file" id="file" hidden>
+<script type="module" src="./editor/main.js"></script></body></html>
