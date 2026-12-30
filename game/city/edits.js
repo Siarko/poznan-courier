@@ -3,7 +3,7 @@
    (trees, cars, benches, lamps), the rest is the depth of a pit in the ground in half metres. */
 import { SITES, Vol } from './landmarks.js';
 import { overGarage } from './garages.js';
-import { FORMAT, tilesOf, WALLS as WALL_KINDS } from './world.js';
+import { FORMAT, tilesOf, WALLS as WALL_KINDS } from './world.js'; import { builtOf } from './built-textures.js';
 export const CELL = .5, WALLS = 1, THINGS = 2, DEEPEST = 31.5, SIDE = 1000;
 const TILE = SIDE * CELL, R = 9000;
 /* the map asks about single points very often, hence the plain array next to the keys */
@@ -112,7 +112,7 @@ export async function decodeEdits(file) {
   const { version, atlas = {}, objects: all, cuts, ...kept } = o, { models: known = {}, textures: looks = {}, pictures: images = {}, materials: walls = {}, ...others } = atlas, shapes = new Map(), models = [], masks = [], sites = [], fences = [], objects = [], textures = [], materials = {}; if (Object.keys(others).length) kept.atlas = others;
   for (const [k, m] of Object.entries(known)) { const cells = await unpack(m.cells); if (cells.length != m.N[0] * m.N[1] * m.N[2] || !Number.isFinite(m.S)) throw new Error('damaged model ' + k); packed.set(cells, m.cells); shapes.set(k, { ...m, cells }); }
   for (const [k, t] of Object.entries(looks)) { if (!PICTURE.test(images[t.picture] || '') || !(t.width > 0) || !(t.px?.[0] > 0 && t.px[1] > 0) || !/^#[\da-f]{6}$/i.test(t.mean)) throw new Error('damaged texture ' + k); if (textures.length < MOST_TEXTURES) textures.push([k, t]); }
-  for (const k of WALL_KINDS) if (looks[walls[k]]) materials[k] = walls[k];
+  for (const k of WALL_KINDS) if (looks[walls[k]] || builtOf(walls[k])?.use == 'wall') materials[k] = walls[k];
   for (const q of all) {
     if (typeof q.id != 'string') throw new Error('object without an id'); const landmark = landmarkOf(q.id);
     if (q.kind == 'model') { if (typeof q.model != 'string' || !shapes.has(q.model) && !SITES[landmarkOf(q.model)] || ![q.x, q.z, q.rot].every(Number.isFinite)) throw new Error('damaged model ' + q.id); models.push([q.id.replace(/^u:/, ''), { model: q.model, x: q.x, z: q.z, y: q.y ?? null, rot: q.rot }]); }

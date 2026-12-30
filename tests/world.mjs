@@ -36,6 +36,7 @@ const added = run([{ id: 'u:1', kind: 'bench', x: 151, z: 152, rot: 90 }, { id: 
   ok('textures, materials and copies of landmarks survive', near(d.atlas.textures.wall) == near(look) && near(d.atlas.pictures) == near({ p: url }) && near(d.atlas.materials) == near({ brick: 'wall' }) && d.objects.some(q => q.model == 'landmark:townHall') && near(await load(d)) == near(d));
   const many = await load({ ...a, objects: [...a.objects, ...Array.from({ length: 100 }, (_, i) => ({ id: 'u:c' + i, kind: 'model', model, x: i, z: 0, y: null, rot: 0 }))] }); ok('a hundred copies cost only their places', near(many).length - near(a).length < 100 * 90, near(many).length - near(a).length);
   const dressed = run([{ id: house.id, home: key, set: { texture: 'wall' }, was: { texture: null } }]).b[at]; ok('a building with its own texture', dressed[8][2] == 'wall' && near(dressed[8].slice(0, 2)) == near(D.b[at][8]));
+  { const { WALLS } = await import('../game/city/world.js'), { BUILT, builtOf } = await import('../game/city/built-textures.js'), e = await load({ ...a, atlas: { ...a.atlas, materials: { brick: 'built:glass', glass: 'built:grass' } } }); ok('a built-in wall can stand for another in the whole city, the ground cannot', near(e.atlas.materials) == near({ brick: 'built:glass' }) && Object.values(BUILT).every(q => q.use != 'wall' || WALLS[q.m] == q.kind) && !builtOf('brick')); }
   let said = ''; try { await decodeEdits({ ...b, version: 3 }); } catch (e) { said = e.message; } ok('a newer file is refused', said.includes('newer'));
 }
 process.exit(bad ? 1 : 0);

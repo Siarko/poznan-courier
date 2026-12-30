@@ -2,13 +2,13 @@ import { SITES, isBridge } from '../landmarks.js';
 import { parse, loadTextures, voxelize } from '../bbmodel.js';
 import { SIZE } from '../wall-textures.js';
 import { models, objects, shapes, textures, pictures, materials, MOST_TEXTURES, landmarkOf, keepPicture, packProject, unpackProject } from '../edits.js';
-import { newId } from './names.js';
+import { newId, BUILT_NAMES } from './names.js'; import { builtOf, builtKeys } from '../built-textures.js'; import { WALL, ROOF, LAND, ROAD } from '../tile.js';
 const { min, max, round } = Math, DATA = new URL('../data/', import.meta.url), WRONG = { compressed: 'Ten plik jest skompresowany. Zapisz projekt w Blockbench jeszcze raz bez kompresji.', 'not a model': 'To nie jest projekt Blockbench (.bbmodel).', empty: 'W tym modelu nie ma widocznych części.' };
 export const SITE_KEYS = Object.keys(SITES).filter(k => !isBridge(k) && !SITES[k].added);
 
 /* Models and textures of the library. An entry is { type: models | landmarks | textures, key }. */
 export function createLibrary({ city, history, note, changed }) {
-  const entryOf = ({ type, key }) => type == 'textures' ? textures.get(key) : type == 'models' ? shapes.get(key) : SITES[key], modelOf = ({ type, key }) => type == 'models' ? key : type == 'landmarks' ? 'landmark:' + key : null, copiesOf = e => [...models].filter(([, m]) => m.model == modelOf(e)).map(q => 'u:' + q[0]), dressed = key => [...objects.values()].filter(o => (o.texture ?? o.set?.texture) == key);
+  const entryOf = ({ type, key }) => type == 'textures' ? textures.get(key) || builtOf(key) && { ...builtOf(key), built: true, name: BUILT_NAMES[key.slice(6)] } : type == 'models' ? shapes.get(key) : SITES[key], modelOf = ({ type, key }) => type == 'models' ? key : type == 'landmarks' ? 'landmark:' + key : null, copiesOf = e => [...models].filter(([, m]) => m.model == modelOf(e)).map(q => 'u:' + q[0]), dressed = key => [...objects.values()].filter(o => (o.texture ?? o.set?.texture) == key);
   async function shapeOf(text, { scale, size }) { const model = parse(text), images = await loadTextures(model), v = voxelize(model, images, { size, scale }), missing = (model.textures || []).length - images.filter(Boolean).length; return { shape: { S: v.S, lo: v.lo, N: v.N, pal: v.pal, cells: v.cells }, warn: [missing && `Bez tekstur: ${missing}. Zapisz projekt z osadzonymi teksturami.`, v.skipped && `Pominięte elementy innego rodzaju niż bryły i siatki: ${v.skipped}.`, v.S > size + 1e-6 && `Model jest duży, więc kostka ma ${round(v.S * 100)} cm.`].filter(Boolean).join(' ') }; }
   const attempt = async f => { try { return await f(); } catch (e) { note(WRONG[e.message] || 'Nie udało się wczytać: ' + e.message, true); return null; } };
   /* key: replaces this model everywhere it stands; returns the key of the model */
@@ -33,20 +33,27 @@ export function createLibrary({ city, history, note, changed }) {
   function setMaterial(kind, key) { history.begin('Tekstura w całym mieście'); const next = { ...materials }; if (key) next[kind] = key; else delete next[kind]; city.setTextures([], next); changed(); }
   const bare = q => { const { texture, ...rest } = q; if (q.kind) return rest; const { texture: a, ...set } = q.set, { texture: b, ...was } = q.was || {}; return Object.keys(set).length ? { ...q, set, was } : null; };
   function discard(e) {
-    const { type, key } = e; if (type == 'landmarks') return; history.begin('Usunięcie z biblioteki'); if (type == 'models') { for (const id of copiesOf(e)) city.removeModel(id.slice(2)); city.setShape(key, null); }
+    const { type, key } = e; if (entryOf(e).built || type == 'landmarks') return; history.begin('Usunięcie z biblioteki'); if (type == 'models') { for (const id of copiesOf(e)) city.removeModel(id.slice(2)); city.setShape(key, null); }
     else { const used = new Set(dressed(key)); if (used.size) city.setObjects([...objects.values()].map(q => used.has(q) ? bare(q) : q).filter(Boolean)); city.setTextures([[key, null]], Object.fromEntries(Object.entries(materials).filter(q => q[1] != key))); } changed();
   }
 
   /* ---- pictures of the models ---- */
   const thumbs = new Map(), asked = new Map(), painter = new Worker(new URL('../atlas-worker.js', import.meta.url), { type: 'module' }); let asks = 0, arrived = () => { };
   const pictureKey = e => e.type == 'models' ? shapes.get(e.key).cells : e.key; painter.onmessage = ({ data: { id, blob } }) => { const k = asked.get(id); asked.delete(id); thumbs.set(k, blob ? URL.createObjectURL(blob) : 'data:,'); arrived(k, thumbs.get(k)); };
+  const linear = v => 255 * (v / 255) ** 2.2, seen = v => 255 * (v / 255) ** (1 / 2.2), hex = h => [1, 3, 5].map(i => linear(parseInt(h.slice(i, i + 2), 16)));
+  /* the lower four floors of a wall, or a piece of a roof or of the ground, in one of the colours the city uses */
+  function drawBuilt(key) {
+    if (thumbs.has(key)) return thumbs.get(key); const q = builtOf(key), S = 64, c = document.createElement('canvas'), g = c.getContext('2d'); c.width = c.height = S; const out = g.createImageData(S, S), tint = q.use == 'wall' ? WALL[q.m][0] : q.use == 'roof' ? ROOF[q.roof][0] : hex(q.land != null ? LAND[q.land] : ROAD[q.road]), from = q.layer != null && city.wallPixels(q.layer);
+    for (let i = 0; i < S * S; i++) { const at = from ? ((S - 1 - (i / S | 0)) * from.size + i % S) * 4 : 0; for (let k = 0; k < 3; k++) out.data[i * 4 + k] = seen((from ? linear(from.data[at + k]) / 255 : 1) * tint[k]); out.data[i * 4 + 3] = 255; }
+    g.putImageData(out, 0, 0); thumbs.set(key, c.toDataURL()); return thumbs.get(key);
+  }
   /* address of the picture, if it is ready */
-  const pictureUrl = e => e.type == 'textures' ? pictures.get(textures.get(e.key).picture) : thumbs.get(pictureKey(e));
+  const pictureUrl = e => e.type == 'textures' ? textures.has(e.key) ? pictures.get(textures.get(e.key).picture) : drawBuilt(e.key) : thumbs.get(pictureKey(e));
   function paint(e) { asked.set(++asks, pictureKey(e)); if (e.type == 'models') { const { source, ...shape } = shapes.get(e.key); painter.postMessage({ id: asks, shape }); } else painter.postMessage({ id: asks, landmark: e.key }); }
   return {
     entryOf, modelOf, copiesOf, dressed, importModel, reshape, importTexture, describe, setMaterial, discard, pictureOf: pictureUrl, paint, pictureKey, get painting() { return asked.size > 0; }, set onThumb(f) { arrived = f; },
     ofModel: model => landmarkOf(model) ? { type: 'landmarks', key: landmarkOf(model) } : { type: 'models', key: model },
-    entries: kind => kind == 'textures' ? [...textures.keys()].map(key => ({ type: 'textures', key })) : [...[...shapes.keys()].map(key => ({ type: 'models', key })), ...SITE_KEYS.map(key => ({ type: 'landmarks', key }))],
+    entries: kind => kind == 'textures' ? [...textures.keys(), ...builtKeys].map(key => ({ type: 'textures', key })) : [...[...shapes.keys()].map(key => ({ type: 'models', key })), ...SITE_KEYS.map(key => ({ type: 'landmarks', key }))],
     example: async name => (await fetch(new URL('../examples/' + name, import.meta.url))).blob(),
   };
 }
