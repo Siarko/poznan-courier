@@ -1,11 +1,15 @@
 import { gone, masks, models, objects, fencePlace, landmarkOf, materials, textures, packMask } from '../edits.js';
 import { SITES } from '../landmarks.js';
 import { WALLS } from '../world.js';
+import { WALL, ROOF } from '../tile.js';
 import { groupOf, GROUPS, KIND_NAMES, WALL_NAMES, number, parseNumber, counted } from './names.js';
 const $ = id => document.getElementById(id), MOST = 200;
 const node = (tag, props = {}, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
 const put = (id, v) => { if (document.activeElement != $(id)) $(id).value = v; };
 
+const toHex = c => '#' + c.map(v => Math.round((v / 255) ** (1 / 2.2) * 255).toString(16).padStart(2, '0')).join(''); // from the linear colours of tile.js
+const toHsv = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), v = Math.max(r, g, b), d = v - Math.min(r, g, b), h = !d ? 0 : v == r ? (g - b) / d : v == g ? 2 + (b - r) / d : 4 + (r - g) / d; return [(h * 60 + 360) % 360, v ? d / v : 0, v]; };
+const fromHsv = (h, s, v) => '#' + [5, 3, 1].map(n => { const k = (n + h / 60) % 6; return Math.round((v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255).toString(16).padStart(2, '0'); }).join('');
 /* The panel on the right and the shelf at the bottom. app: what main.js lets them do. */
 export function createPanels(app) {
   const { objects: things, library, note } = app; let tab = 'props', chosen = null, kind = 'models', origin = 'all', use = 'all', give = null; const textureName = key => library.entryOf({ type: 'textures', key })?.name || 'brak w bibliotece';
@@ -29,13 +33,20 @@ export function createPanels(app) {
   $('fitWidth').onclick = () => app.fit('width'); $('fitHeight').onclick = () => app.fit('height'); $('straight').onclick = () => app.adjust({ u: 0, v: 0, rot: 0, size: 1 }); $('strip').onclick = () => app.adjust(null, 'Zdjęcie tekstury'); for (const b of $('scope').children) b.onclick = () => app.scope(b.dataset.scope);
   /* ---- colours by which the textures of a building are multiplied ---- */
   const HUES = { own: 'z mapy', none: 'bez zabarwienia', chosen: 'wybrany kolor' }, NONE = '#ffffff', hued = () => { const l = app.selected().filter(o => o.kind == 'building'), f = l.length ? null : app.tool == 'paint' && app.surface(); return f ? [f.o] : l; };
+  /* our own picker inside the panel: the one of the browser opens to the right and leaves the window */
+  const picker = { part: null, hsv: [0, 0, 1] }, idsOf = l => l.map(o => o.id).join(), swatch = (e, v) => { e.value = v; e.style.background = v; }, closePicker = () => { picker.part = null; $('picker').hidden = true; for (const p of ['wall', 'roof']) $(p + 'Color').setAttribute('aria-expanded', false); };
+  const showPicked = () => { const [h, s, v] = picker.hsv, hex = fromHsv(h, s, v); $('shade').style.backgroundColor = `hsl(${h} 100% 50%)`; Object.assign($('shade').firstChild.style, { left: s * 100 + '%', top: (1 - v) * 100 + '%' }); $('tone').value = h; if (document.activeElement != $('code')) $('code').value = hex; swatch($(picker.part + 'Color'), hex); return hex; };
+  const choose = hex => { if (hex) { const q = toHsv(hex); if (!q[1]) q[0] = picker.hsv[0]; picker.hsv = q; } picker.put(showPicked()); }, shadeAt = e => { const r = $('shade').getBoundingClientRect(), part = (v, n) => Math.min(1, Math.max(0, v / n)); picker.hsv[1] = part(e.clientX - r.left, r.width); picker.hsv[2] = 1 - part(e.clientY - r.top, r.height); showPicked(); };
+  $('shade').onpointerdown = e => { $('shade').setPointerCapture(e.pointerId); picker.held = true; shadeAt(e); }; $('shade').onpointermove = e => { if (picker.held) shadeAt(e); }; $('shade').onpointerup = () => { if (picker.held) { picker.held = false; choose(); } }; $('shade').onpointercancel = () => { picker.held = false; };
+  $('tone').oninput = e => { picker.held = true; picker.hsv[0] = +e.target.value; showPicked(); }; $('tone').onchange = e => { picker.held = false; e.target.blur(); choose(); };
+  $('code').onkeydown = e => { if (e.key == 'Enter') e.target.blur(); }; $('code').onchange = e => { const v = e.target.value.trim().replace(/^#?/, '#').toLowerCase(); e.target.blur(); if (/^#[0-9a-f]{6}$/.test(v)) choose(v); else showPicked(); };
   for (const part of ['wall', 'roof']) {
     const prop = part + 'Color', put = v => { things.set(hued(), { [prop]: v }, part == 'wall' ? 'Kolor ścian' : 'Kolor dachu'); refresh(); }; $(part + 'Hue').append(...Object.entries(HUES).map(([value, textContent]) => node('option', { value, textContent })));
-    $(part + 'Hue').onchange = e => { const v = e.target.value; e.target.blur(); put(v == 'own' ? null : v == 'none' ? NONE : $(prop).value); }; $(prop).onchange = e => { put(e.target.value); e.target.blur(); };
+    $(part + 'Hue').onchange = e => { const v = e.target.value; e.target.blur(); put(v == 'own' ? null : v == 'none' ? NONE : $(prop).value); }; $(prop).onclick = e => { const l = hued(), on = picker.part != part; closePicker(); if (on) { Object.assign(picker, { part, put, of: idsOf(l), hsv: toHsv($(prop).value) }); $(prop).setAttribute('aria-expanded', true); e.target.parentNode.after($('picker')); $('ready').replaceChildren(...[...new Set((part == 'wall' ? [...WALL[0], ...WALL[4]] : ROOF.flat()).map(toHex))].map(v => { const b = node('button', { title: v }); b.style.background = v; b.onclick = () => { b.blur(); choose(v); }; return b; })); $('picker').hidden = false; showPicked(); $('picker').scrollIntoView({ block: 'nearest' }); } e.target.blur(); };
   }
   function refreshHues() {
-    if ($('hues').contains(document.activeElement)) return; const l = app.mode == 'objects' ? hued() : []; $('hues').hidden = !l.length; if (!l.length) return; let kept = false;
-    for (const part of ['wall', 'roof']) { const prop = part + 'Color', all = new Set(l.map(o => o.q[prop] || '')), v = all.size == 1 ? [...all][0] : null; $(part + 'Hue').value = v == null ? '' : !v ? 'own' : v == NONE ? 'none' : 'chosen'; $(prop).value = v || app.colorOf(l[0], part) || NONE; }
+    if (picker.held || $('hues').contains(document.activeElement) && document.activeElement.tagName != 'BUTTON') return; const l = app.mode == 'objects' ? hued() : []; $('hues').hidden = !l.length; if (picker.part && picker.of != idsOf(l)) closePicker(); if (!l.length) return; let kept = false;
+    for (const part of ['wall', 'roof']) { const prop = part + 'Color', all = new Set(l.map(o => o.q[prop] || '')), v = all.size == 1 ? [...all][0] : null; $(part + 'Hue').value = v == null ? '' : !v ? 'own' : v == NONE ? 'none' : 'chosen'; const drawn = !v && app.colorOf(l[0], part); swatch($(prop), v || drawn && toHex(drawn) || NONE); }
     for (const { q } of l) for (const key of [q.texture, ...Object.values(q.faces || {}).map(f => f.texture)]) { const t = key && library.entryOf({ type: 'textures', key }); if (t && (t.built ? t.use == 'ground' : !t.tint)) kept = true; } $('hueless').hidden = !kept;
   }
   function refreshSurface() {
