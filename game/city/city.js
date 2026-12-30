@@ -18,16 +18,21 @@ const KEY = (i, j) => i + ',' + j, CELL = 40, NONE = [], ck = (a, b) => a * 6553
 /* camera distances in world units at which one level fades into the next */
 const FADE = { roofs: [300, 325], trees: [[160, 172], [330, 348], [660, 690], [1750, 1950]], props: [96, 105], propsEnd: 425, cars: [900, 1050] };
 
-export function createCity({ scene, coarse, scale = 1, water = null, garages = true, edits = null }) {
+export function createCity({ scene, coarse, scale = 1, water = null, garages = true, edits = null, eager = false }) {
   let K = scale; // game-world units = metres * K
   if (!garages) dropGarages();
   const HI = 330, RADW = coarse ? 1800 : 3200, MAXS = coarse ? 1024 : 2048, base = new URL('./', import.meta.url).href, group = new THREE.Group(); scene.add(group); group.visible = false;
-  const tiles = new Map(), grid = new Map(), ready = []; let flight = 0, worker = null, seq = 0, tick = 0, bad = 0;
+  const tiles = new Map(), grid = new Map(), ready = []; let flight = 0, workers = [], seq = 0, tick = 0, bad = 0;
   const local = m => job(m).then(o => onDone(o)).catch(x => onDone({ ...m, err: String(x) }));
-  try { worker = new Worker(new URL('./city-worker.js', import.meta.url), { type: 'module' }); worker.onmessage = e => onDone(e.data); worker.onerror = () => { if (!worker) return; worker = null; flight = 0; for (const t of tiles.values()) t.busy = false; }; } catch { worker = null; }
-  const send = m => { flight++; m.base = base; m.garages = garages; m.id = ++seq; worker ? worker.postMessage(m) : local(m); };
+  /* load: how much work each worker has been given; a landmark takes about as long as LONG tiles */
+  const load = [], LONG = 8, BUDGET = eager ? 5 : 0, weight = m => m.op == 'lm' ? LONG : 1; // BUDGET: ms of a frame
+  const fail = () => { if (!workers.length) return; for (const w of workers) w.terminate(); workers = []; flight = 0; for (const t of tiles.values()) t.busy = false; };
+  try { for (let i = 0; i < (eager ? Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) : 1); i++) { const w = new Worker(new URL('./city-worker.js', import.meta.url), { type: 'module' }); w.onmessage = e => { load[i] -= weight(e.data); onDone(e.data); }; w.onerror = fail; workers.push(w); load.push(0); } } catch { workers = []; }
+  /* the tiles of one file go to one worker, unless it falls behind */
+  const choose = m => { const least = load.indexOf(Math.min(...load)), own = m.op == 'lm' ? least : ((m.i >> 2) + (m.j >> 2) * 2) % load.length; return load[own] > load[least] + 2 ? least : own; };
+  const send = m => { flight++; m.base = base; m.garages = garages; m.id = ++seq; if (!workers.length) return local(m); if (workers.length > 1) m.regions = 14; const i = choose(m); load[i] += weight(m); workers[i].postMessage(m); };
   /* the worker needs neither the projects of the models nor the pictures */
-  const tell = e => { applyEdit(e); worker?.postMessage({ op: 'edit', edit: { ...e, shapes: e.shapes?.map(([k, s]) => [k, s && { ...s, source: null }]), textures: e.textures?.map(([k]) => [k, textures.get(k) || null]) } }); };
+  const tell = e => { applyEdit(e); const m = workers.length && { op: 'edit', edit: { ...e, shapes: e.shapes?.map(([k, s]) => [k, s && { ...s, source: null }]), textures: e.textures?.map(([k]) => [k, textures.get(k) || null]) } }; for (const w of workers) w.postMessage(m); };
   /* tiles wait for the edits, so that no tile is built twice */
   let edited = false; const editsReady = (edits ? Promise.resolve(edits) : fetch(base + 'data/edits.json').then(r => r.json())).then(decodeEdits).then(e => { for (const [k, url] of e.pictures) pictures.set(k, url); tell(e.edit); return own.show(e.edit.textures.map(q => q[0])); }).catch(x => { api.err = 'edits.json: ' + x.message; }).finally(() => { edited = true; });
   const onDone = o => { flight = Math.max(0, flight - 1); ready.push(o); };
@@ -240,9 +245,9 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   const rectD = (i, j, x, z) => { const a = i * T - R, b = j * T - R; return Math.hypot(Math.max(a - x, 0, x - a - T), Math.max(b - z, 0, z - b - T)); };
   /* tiles ahead along the velocity (vx, vz) load first */
   function update(x, z, vx = 0, vz = 0, all = false) {
-    lm.update(x, z, RADW * 1.15); x /= K; z /= K; vx /= K; vz /= K; const RAD = RADW / K; for (let n = all ? 99 : 1; n > 0 && ready.length; n--) { const o = ready.shift(); api.probe?.(o); if (o.op == 'lm') { if (o.k in stale) { if (--stale[o.k] < 1) delete stale[o.k]; } else if (o.lm) lm.put(o.lm); else if (o.k || o.err) { bad++; api.err = o.err; } continue; } const t = tiles.get(KEY(o.i, o.j)); if (!t) { o.bmp?.close?.(); continue; } if (o.err) { bad++; t.busy = false; t.wait = performance.now() + 4000; api.err = o.err; continue; } if (o.swap) { if (t.next) swap(t, o); continue; } put(t, o); if (t.again) refresh(t); }
+    lm.update(x, z, RADW * 1.15); x /= K; z /= K; vx /= K; vz /= K; const RAD = RADW / K; const until = performance.now() + BUDGET; for (let n = all ? 99 : 1; ready.length && (n > 0 || performance.now() < until); n--) { const o = ready.shift(); api.probe?.(o); if (o.op == 'lm') { if (o.k in stale) { if (--stale[o.k] < 1) delete stale[o.k]; } else if (o.lm) lm.put(o.lm); else if (o.k || o.err) { bad++; api.err = o.err; } continue; } const t = tiles.get(KEY(o.i, o.j)); if (!t) { o.bmp?.close?.(); continue; } if (o.err) { bad++; t.busy = false; t.wait = performance.now() + 4000; api.err = o.err; continue; } if (o.swap) { if (t.next) swap(t, o); continue; } put(t, o); if (t.again) refresh(t); }
     if (!edited) return;
-    if ((tick++ & 7) && !all) return; const lim = worker ? 4 : 1, I = Math.floor((x + R) / T), J = Math.floor((z + R) / T), n = Math.ceil(RAD / T) + 1; if (flight >= lim) return; const want = [], now = performance.now();
+    if ((tick++ & (eager ? 1 : 7)) && !all) return; const lim = 4 * workers.length || 1, I = Math.floor((x + R) / T), J = Math.floor((z + R) / T), n = Math.ceil(RAD / T) + 1; if (flight >= lim) return; const want = [], now = performance.now();
     for (const t of [...tiles.values()]) { const d = rectD(t.i, t.j, x, z); if (d > RAD + 500 && !t.busy) drop(t); }
     for (let i = I - n; i <= I + n; i++) for (let j = J - n; j <= J + n; j++) {
       const d = rectD(i, j, x, z); if (d > RAD) continue; let t = tiles.get(KEY(i, j)); if (!t) tiles.set(KEY(i, j), t = { i, j }); if (t.busy || t.wait > now) continue; const p = rectD(i, j, x + vx * 5, z + vz * 5);
@@ -348,7 +353,7 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
     progress(x, z, r) { x /= K; z /= K; r /= K; let a = 0, b = 0; const n = Math.ceil(r / T) + 1, I = Math.floor((x + R) / T), J = Math.floor((z + R) / T); for (let i = I - n; i <= I + n; i++) for (let j = J - n; j <= J + n; j++) if (rectD(i, j, x, z) < r) { b++; if (tiles.get(KEY(i, j))?.ok) a++; } return a / b; },
     radar(g, x, z, r) { for (const t of tiles.values()) if (t.ok && rectD(t.i, t.j, x / K, z / K) * K < r) g.drawImage(t.mini, (t.i * T - R) * K, (t.j * T - R) * K, T * K + 1, T * K + 1); },
     get scale() { return K; }, setScale(k) { if (k == K) return; for (const t of [...tiles.values()]) drop(t); tiles.clear(); lm.rescale(); K = k; },
-    stats: () => ({ detailed: [...tiles.values()].filter(t => t.hi).length, tileCount: [...tiles.values()].filter(t => t.ok).length, queued: ready.length, inFlight: flight, worker: !!worker, errors: bad }),
+    stats: () => ({ detailed: [...tiles.values()].filter(t => t.hi).length, tileCount: [...tiles.values()].filter(t => t.ok).length, queued: ready.length, inFlight: flight, worker: workers.length > 0, errors: bad }),
   };
   return api;
 }

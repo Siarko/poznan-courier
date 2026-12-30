@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createViewer } from '../viewer.js';
+import { createMinimap } from './minimap.js';
 import { builtOf } from '../built-textures.js';
 import { createHighlight } from '../highlight.js';
 import { hits, polyIn } from '../solids.js';
@@ -21,7 +22,7 @@ import { parseNumber, number, counted } from './names.js';
 const $ = id => document.getElementById(id), canvas = $('c'), { abs, cos, sin, PI, min, max, hypot, round } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), MOST = 500; // objects selected at once
 let noteTimer = 0; const note = (text, stay = false) => { $('note').textContent = text; clearTimeout(noteTimer); if (!stay) noteTimer = setTimeout(() => { $('note').textContent = ''; }, 6000); };
 const saved = await draft.read(); let looking = null;
-const view = createViewer({ canvas, traffic: false, stencil: true, edits: saved?.file || null, flying: code => looking?.fly || code != 'Space' && !transform.op, level: () => !looking?.fly, pace: () => pace(), wheel, fog: false }), { map, cam, free, scene } = view, { city } = map; view.setTime(1);
+const view = createViewer({ canvas, traffic: false, stencil: true, edits: saved?.file || null, flying: code => looking?.fly || code != 'Space' && !transform.op, level: () => !looking?.fly, pace: () => pace(), wheel, fog: false, eager: true }), { map, cam, free, scene } = view, { city } = map; view.setTime(1);
 
 const GROUND_LATER = 'Nawierzchnie będzie można nakładać w etapach terenu i dróg.';
 /* ---- state shared by the tools ---- */
@@ -182,15 +183,17 @@ function aimBrush() {
   const p = metres(hit), r = $('size').value / 2 * K, loop = [], flat = stroke || p.y - city.H(hit.x, hit.z) > K; let low = p.y; for (let i = 0; i < 64; i++) { const x = hit.x + cos(i * PI / 32) * r, z = hit.z + sin(i * PI / 32) * r, y = city.H(x, z); low = min(low, y); loop.push(x, (flat ? p.y : y) + .15, z); } glow.disc(hit.x, hit.z, r, low - 2 * K, p.y + ABOVE * K, loop, brushTool == 'mend' ? MEND : CUT, cam); return true;
 }
 function marks() {
-  frames++; brush.show(); if (!aimBrush()) glow.hide(); bodies.tick(records); point(); const l = mode == 'objects' ? movable() : [], op = transform.op, p = op ? transform.at : l.length ? transform.pivotOf(l) : null, arrows = tool == 'move' || tool == 'select' || tool == 'insert';
+  frames++; minimap.draw(); brush.show(); if (!aimBrush()) glow.hide(); bodies.tick(records); point(); const l = mode == 'objects' ? movable() : [], op = transform.op, p = op ? transform.at : l.length ? transform.pivotOf(l) : null, arrows = tool == 'move' || tool == 'select' || tool == 'insert';
   if (p) gizmo.show(transform.world(p), op ? op.rot : onAxis(), { move: op ? op.kind == 'move' : arrows, turn: op ? op.kind == 'turn' : tool == 'turn' || arrows }); else gizmo.hide(); gizmo.mark(op ? op.axis || (op.kind == 'turn' ? 'turn' : 'plane') : hover && !looking && !press ? gizmo.pick(cam.position, wayOf(hover)) : null); if (gizmo.group.visible && !op && hover && gizmo.pick(cam.position, wayOf(hover))) pointed = [];
   $('value').hidden = !op?.moved; if (op?.moved) { $('value').textContent = transform.text() + (op.typed ? '  ⌨' : ''); Object.assign($('value').style, { left: (hover?.clientX ?? innerWidth / 2) + 18 + 'px', top: (hover?.clientY ?? innerHeight / 2) + 16 + 'px' }); }
 }
 const draw = () => { marks(); view.draw(); outline(cam, mode == 'objects' ? bodies.parts(records) : [], pointed); };
 /* object files of the detailed tiles are fetched ahead, so that a click answers at once */
+/* a click on the small map keeps about the same distance from the ground */
+const minimap = createMinimap({ box: $('mini'), canvas: $('miniMap'), label: $('miniName'), place: () => free.place().split(',').map(Number), go: (x, z) => { if (!busy()) goTo(x, groundAt(x, z), z, max(80, min(700, distance(ahead()) / city.scale))); } });
 let listAt = ''; function tick() { panels.paintNext(); $('place').textContent = city.err || free.place(); for (const t of city.tiles.values()) if (t.hi && !objects.ready(t.i + '_' + t.j)) objects.loadTile(t.i + '_' + t.j).catch(() => { }); if (panels.tab == 'list' && !busy() && listAt != free.place()) { listAt = free.place(); panels.refreshList(); } }
 
 await city.editsReady; for (const [id, { text, scale, size }] of saved?.sources || []) { const k = models.get(id)?.model, s = shapes.get(k); if (s && !s.source) city.setShape(k, { ...s, source: { scale, size, packed: await packProject(text) } }); }
 setMode('objects'); panels.refreshShelf(); panels.open('props'); if (city.err) note('Nie udało się wczytać zmian: ' + city.err, true); else if (saved) note('Wczytano Twoje niedokończone zmiany.');
-window.demo = { view, map, cam, free, scene, step: view.step, draw, tick, models, masks, shapes, textures, pictures, materials, edits, gone, objects, history, brush, library, transform, bodies, gizmo, panels, select, selected: () => records, insert, dress, targetAt, wayOf, inView, setTool, setMode, undo, redo, store, app };
+window.demo = { view, map, cam, free, scene, step: view.step, draw, tick, models, masks, shapes, textures, pictures, materials, edits, gone, objects, history, brush, library, transform, bodies, gizmo, panels, minimap, select, selected: () => records, insert, dress, targetAt, wayOf, inView, setTool, setMode, undo, redo, store, app };
 view.run(tick, draw);
