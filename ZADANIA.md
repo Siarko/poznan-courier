@@ -21,6 +21,9 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Uwagi M z 2026-12-30, zrobione: szybsze wczytywanie, mapa 2D w rogu, drzewa, auta i słupy w bibliotece, malowanie teksturami (ściana, wszystkie ściany, cały budynek, rodzaj ścian w całym mieście; przesunięcie, obrót, skala, dopasowanie).
 - Tekstury, zostało: zabytki i modele Blockbench (etap 7). Balkony i gzymsy znikają pod teksturą, która nie jest ścianą z miasta.
 - Otwory i tunele, zostało: tunel jest prosty, bez zakrętów i rozgałęzień; pod budynkiem przechodzi, ale jego fundamentów nie widać; ruch uliczny nim nie jeździ (etap 5); tunel nie omija tuneli drogowych i garaży, na które trafi.
+- Tunel przez budynek (uwaga M z 2026-12-30): zrobiony przejazd. Po zburzeniu budynku obudowa przejazdu zostaje.
+- Tunele od nowa (życzenie M z 2026-12-30): krzywa z punktami przekroju (promień, wysokość nawierzchni), loft między nimi, style segmentów i zakończeń do tworzenia. Najpierw analiza i projekt do oceny M, potem kod.
+- Tryby widoku w edytorze (życzenie M z 2026-12-30): wysokość, siatka trójkątów i inne, kilka włączonych naraz tam, gdzie to ma sens. Siatka jest już w `wireframe.js`.
 - Teren, zostało: nad tunelami drogowymi i garażami nie da się go zmieniać, a mosty nie idą za ziemią (etap 5).
 - Katalogi w bibliotece, zakraplacz (I) i kopia wbudowanej tekstury zrobione 2026-12-30.
 - Przechylanie w każdej osi i skalowanie zrobione 2026-12-30. Skalowanie zabytków dopiero w etapie 7.
