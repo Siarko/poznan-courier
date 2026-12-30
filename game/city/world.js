@@ -2,7 +2,7 @@
    Runs on the page, in the worker and in node. Metres of the map everywhere, heights above 52 m a.s.l.,
    angles in degrees clockwise from north. An id is `osm:…` (OpenStreetMap), `u:…` (added by hand) or `kind@x,z`
    for things without an id of their own, which are known by their place. */
-import earcut from './earcut.js';
+import earcut from './earcut.js'; import { poseOf, leanOf } from './pose.js';
 export const FORMAT = 2, T = 500, R = 9000, NT = 36;
 const { round, floor, min, max, abs, PI } = Math, dm = v => round(v * 10) / 10, near = .15;
 export const homeOf = (x, z) => min(NT - 1, max(0, floor((x + R) / T))) + '_' + min(NT - 1, max(0, floor((z + R) / T)));
@@ -77,19 +77,19 @@ export function expandCurve(q) {
 const merge = (q, e) => { if (!e.set) return q; const r = { ...q, ...e.set }; if (e.set.outline) { if (!e.set.sits) delete r.sits; if (!e.set.ridge) delete r.ridge; } return r; };
 const cm = v => round(v * 100) / 100;
 export function middleOf(q) { const r = q.outline ? q.outline[0] : q.line; if (!r) return { x: q.x, z: q.z }; let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (let i = 0; i < r.length; i += 2) { a = min(a, r[i]); b = max(b, r[i]); c = min(c, r[i + 1]); d = max(d, r[i + 1]); } return { x: cm((a + b) / 2), z: cm((c + d) / 2) }; }
-const shaped = q => q.outline || q.line, moved = q => shaped(q) && (Number.isFinite(q.x) || q.y != null);
+const shaped = q => q.outline || q.line, moved = q => shaped(q) && (Number.isFinite(q.x) || q.y != null || q.outline && (q.scale ?? 1) != 1), leaning = q => !shaped(q) && Object.keys(poseOf(q)).length > 0;
 /* a building or a fence with its shape moved to where it stands */
 export function settle(q) {
-  if (!moved(q)) return q; const m = middleOf(q), x = q.x ?? m.x, z = q.z ?? m.z, a = (q.rot || 0) * PI / 180, c = Math.cos(a), s = Math.sin(a), r = { ...q }, put = l => { const o = []; for (let i = 0; i < l.length; i += 2) { const u = l[i] - m.x, v = l[i + 1] - m.z; o.push(cm(x + u * c - v * s), cm(z + u * s + v * c)); } return o; }, still = x == m.x && z == m.z && !a;
-  if (q.line) { if (!still) r.line = put(q.line); return r; } if (!still) { r.outline = q.outline.map(put); if (q.ridge) r.ridge = [...put(q.ridge.slice(0, 2)), q.ridge[2], q.ridge[3], q.ridge[4] + a]; }
+  if (!moved(q)) return q; const m = middleOf(q), x = q.x ?? m.x, z = q.z ?? m.z, a = (q.rot || 0) * PI / 180, c = Math.cos(a), s = Math.sin(a), size = q.outline ? q.scale ?? 1 : 1, r = { ...q }, put = l => { const o = []; for (let i = 0; i < l.length; i += 2) { const u = (l[i] - m.x) * size, v = (l[i + 1] - m.z) * size; o.push(cm(x + u * c - v * s), cm(z + u * s + v * c)); } return o; }, still = x == m.x && z == m.z && !a && size == 1;
+  if (q.line) { if (!still) r.line = put(q.line); return r; } if (!still) { r.outline = q.outline.map(put); if (q.ridge) r.ridge = [...put(q.ridge.slice(0, 2)), q.ridge[2] * size, q.ridge[3] * size, q.ridge[4] + a]; if (q.roofHeight) r.roofHeight = q.roofHeight * size; }
   if (q.y != null) r.sits = [q.y, q.y - (q.sits ? q.sits[0] - q.sits[1] : 0)]; else if (!still) delete r.sits; return r;
 }
 /* a place whose look a thing has, as the rows of tiles know it: metres from the corner of its tile */
 export const lookAt = (x, z) => { const from = corner(homeOf(x, z)); return [x, z].map((v, i) => Math.fround(round((v - from[i]) * 10) / 10)); };
-/* what the row of a placed object cannot say: { y, look: place in its first tile, from: corner of that tile, rot, up: metres above the ground } */
+/* what the row of a placed object cannot say: { y, look: place in its first tile, from: corner of that tile, rot, up: metres above the ground, lean: matrix of pose.js for tilt and size } */
 function ownOf(q, was, H) {
-  if (q.line) return q.y != null ? { up: q.y - H((q.x ?? middleOf(q).x), (q.z ?? middleOf(q).z)) } : null; const place = q.outline ? (moved(q) ? q.outline[0] : null) : q.look || (q !== was && was.x != null ? [was.x, was.z] : null); if (!place && q.y == null) return null;
-  const from = corner(tileOf(q.outline ? { outline: q.outline } : { x: (place || [q.x])[0], z: (place || [0, q.z])[1] })), own = { from, look: (place || [q.x, q.z]).map((v, i) => Math.fround(round((v - from[i]) * 10) / 10)) }; if (q.y != null && !q.outline) own.y = q.y; if (q.kind == 'tree' && q.rot) own.rot = -q.rot * PI / 180; return own;
+  if (q.line) return q.y != null ? { up: q.y - H((q.x ?? middleOf(q).x), (q.z ?? middleOf(q).z)) } : null; const place = q.outline ? (moved(q) ? q.outline[0] : null) : q.look || (q !== was && was.x != null ? [was.x, was.z] : null); if (!place && q.y == null && !leaning(q)) return null;
+  const from = corner(tileOf(q.outline ? { outline: q.outline } : { x: (place || [q.x])[0], z: (place || [0, q.z])[1] })), own = { from, look: (place || [q.x, q.z]).map((v, i) => Math.fround(round((v - from[i]) * 10) / 10)) }; if (q.y != null && !q.outline) own.y = q.y; if (q.kind == 'tree' && q.rot) own.rot = -q.rot * PI / 180; if (leaning(q)) own.lean = leanOf(q); return own;
 }
 export function tileOf(q) { if (Number.isFinite(q.x) && Number.isFinite(q.z)) return homeOf(q.x, q.z); if (q.outline) { const r = q.outline[0]; let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (let i = 0; i < r.length; i += 2) { a = min(a, r[i]); b = max(b, r[i]); c = min(c, r[i + 1]); d = max(d, r[i + 1]); } return homeOf((a + b) / 2, (c + d) / 2); } return q.line ? homeOf(q.line[0], q.line[1]) : homeOf(q.x, q.z); }
 export const known = k => k == 'building' || k == 'fence' || KEY_OF.has(k);
@@ -101,7 +101,7 @@ export function tilesOf(e) { if (e.id.startsWith('landmark:')) return []; const 
    H: ground height, needed only by objects that were moved or added. Rows of other kinds pass through unchanged. */
 export function compileTile(key, D, bases, edits, H) {
   const o = corner(key), out = { ...D }, list = { b: [], f: [] }; for (const k in THINGS) list[k] = [];
-  eachObject(key, bases, edits, (q, was) => { const k = keyOf(q), s = settle(q), row = k == 'b' ? buildingRow(s, o, H) : k == 'f' ? fenceRow(s, o) : rowOf(q, o), own = q !== was || q.look || q.x != null && shaped(q) || q.y != null ? ownOf(q, was, H) : null; if (own) row.own = own; list[k].push(row); });
+  eachObject(key, bases, edits, (q, was) => { const k = keyOf(q), s = settle(q), row = k == 'b' ? buildingRow(s, o, H) : k == 'f' ? fenceRow(s, o) : rowOf(q, o), own = q !== was || q.look || q.x != null && shaped(q) || q.y != null || leaning(q) || moved(q) ? ownOf(q, was, H) : null; if (own) row.own = own; list[k].push(row); });
   const trees = list.t.filter(r => r.own); if (trees.length) out.ownTrees = new Map(trees.map(r => [r.join(), r.own])); for (const k in list) if (k in D || list[k].length) out[k] = k == 't' ? list[k].flat() : list[k]; return out;
 }
 const keyOf = q => q.kind == 'building' ? 'b' : q.kind == 'fence' ? 'f' : KEY_OF.get(q.kind)[0];

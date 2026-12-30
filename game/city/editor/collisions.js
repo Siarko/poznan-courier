@@ -1,10 +1,16 @@
 import { settle, tileOf } from '../world.js';
 import { inside } from '../edits.js';
+import { matrixOf, put, tilted } from '../pose.js';
 const { cos, sin, PI, min, max } = Math;
 
+/* outline of the box of a tilted model seen from above */
+function shadowOf(o, l) {
+  const m = matrixOf(o), p = [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const [x, , z] = put(m, ...[0, 1, 2].map(k => (l.lo[k] + (i >> k & 1 ? l.N[k] - 1 : 1)) * l.V)); return [o.x + x, o.z + z]; }).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = q => { const h = []; for (const c of q) { while (h.length > 1) { const [a, b] = h.slice(-2); if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) > 0) break; h.pop(); } h.push(c); } return h.slice(0, -1); }; return [...half(p), ...half([...p].reverse())].flat();
+}
 /* the ground plan of an object as rings, metres */
 function planOf(o, city) {
-  if (o.kind == 'building') return settle(o.q).outline; const l = o.k && city.lm.L[o.k]; if (!l?.ready) return null; const a = o.rot * PI / 180, c = cos(a), s = sin(a), [x0, z0] = [l.lo[0] + 1, l.lo[2] + 1].map(v => v * l.S), x1 = x0 + (l.N[0] - 2) * l.S, z1 = z0 + (l.N[2] - 2) * l.S;
+  if (o.kind == 'building') return settle(o.q).outline; const l = o.k && city.lm.L[o.k]; if (!l?.ready) return null; if (tilted(o)) return [shadowOf(o, l)]; const a = o.rot * PI / 180, c = cos(a), s = sin(a), [x0, z0] = [l.lo[0] + 1, l.lo[2] + 1].map(v => v * l.V), x1 = x0 + (l.N[0] - 2) * l.V, z1 = z0 + (l.N[2] - 2) * l.V;
   return [[x0, z0, x1, z0, x1, z1, x0, z1].map((v, i, r) => i & 1 ? o.z + r[i - 1] * s + v * c : o.x + v * c - r[i + 1] * s)];
 }
 const boundsOf = r => { const b = [1e9, 1e9, -1e9, -1e9]; for (let i = 0; i < r.length; i += 2) { b[0] = min(b[0], r[i]); b[1] = min(b[1], r[i + 1]); b[2] = max(b[2], r[i]); b[3] = max(b[3], r[i + 1]); } return b; };

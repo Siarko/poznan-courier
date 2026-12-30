@@ -6,7 +6,7 @@ import { furnish, overGarage, dropGarages } from './garages.js';
 import { faceOf, mapper, repeatOf, roofFrame, onRoof, plain, ROOF_FACE } from './surface.js';
 import { applyCuts, gone, fenceId, objectsAt, makerOf, textures, materials } from './edits.js';
 import { readBase, compileTile, WALLS } from './world.js'; import { builtOf } from './built-textures.js';
-import { terrainLevels, levelIndex } from './terrain-mesh.js';
+import { terrainLevels, levelIndex } from './terrain-mesh.js'; import { boxAround } from './pose.js';
 export const T = 500, R = 9000, NT = 36, REG = 4;   // tile edge, data radius, ground level, tile count, tiles per file
 const hex = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), pal = a => a.map(hex);
 export const WALL = [pal(['#ead9bd', '#e2c9a0', '#d9b98c', '#e8dccb', '#d3c8b4', '#dcb7a0', '#cdd1bd', '#e6cf9a', '#d8c3b0', '#f2e9da']), pal(['#ebe7dd', '#dcd6ca', '#e9dfc8', '#d6dbd8', '#efe3cf', '#ddc9b0']), pal(['#ffffff', '#e8d6cc', '#ffe6d6', '#dccac4']), pal(['#ffffff', '#dfe9f2', '#f2e6d8']), pal(['#d3d6d6', '#bcc5c9', '#dcd7cb', '#aab6b0']), pal(['#cfc8ba', '#b9b1a3', '#d8cfbd', '#a99f90'])];
@@ -25,6 +25,7 @@ export async function terrain(D) {
 export const sampler = h => (x, z) => { const u = Math.min(GN - 1e-4, Math.max(0, x / T * GN)), v = Math.min(GN - 1e-4, Math.max(0, z / T * GN)), i = u | 0, j = v | 0, f = u - i, g = v - j, k = j * (GN + 1) + i, a = h[k], b = h[k + 1], c = h[k + GN + 1], d = h[k + GN + 2]; return f + g <= 1 ? a + (b - a) * f + (c - a) * g : d + (c - d) * (1 - f) + (b - d) * (1 - g); };
 
 /* first layer of the textures from the atlas, see city.js */
+export const FH = [1.5, 1.8, 1.4, 1.4, .8, 4.5, .9]; // metres, usual heights of FENCES
 export const OWN = 24;
 const LV = (m, sd, lev) => m == 0 ? (lev <= 2 ? 12 : [0, 8, 9][sd % 3]) : m == 1 ? [1, 10, 1, 11][sd % 4] : m == 3 ? [3, 13][sd % 2] : m;
 
@@ -207,7 +208,7 @@ export function buildTile(D, HM, hi = false) {
       }
     }
     for (const [c, X0, Z0, Y0, X1, Z1, Y1] of D.rt || []) { const x0 = X0 / 10, z0 = Z0 / 10, x1 = X1 / 10, z1 = Z1 / 10, y0 = Y0 / 100, y1 = Y1 / 100, k = .12 / (Math.hypot(x1 - x0, z1 - z0) || 1), ex = (x1 - x0) * k, ey = (y1 - y0) * k, ez = (z1 - z0) * k, P = [x0 - ex, y0 - ey, z0 - ez, x1 + ex, y1 + ey, z1 + ez]; if (c == 8) beam(...P, 1.5, -.3, .1, BALL, 6, BALL, 14, false, .125); rails(...P, c == 8 ? .1 : .05, c == 9); }
-    const FC = [hex('#8f9a94'), hex('#c9c0b0'), hex('#b3aca0'), GREEN, hex('#c3c8cb'), hex('#a5674e'), hex('#b9b5ad')], FH = [1.5, 1.8, 1.4, 1.4, .8, 4.5, .9], FW = [.05, .14, .2, .4, .08, .5, .22];
+    const FC = [hex('#8f9a94'), hex('#c9c0b0'), hex('#b3aca0'), GREEN, hex('#c3c8cb'), hex('#a5674e'), hex('#b9b5ad')], FW = [.05, .14, .2, .4, .08, .5, .22];
     for (const [fo, f] of (D.f || []).entries()) { const up = f.own?.up || 0, hF = (x, z) => hAt(x, z) + up; if (!f.own && f.some((q, i) => i > 3 && i % 2 && NOFENCE.some(([x, z, r]) => Math.hypot(f[i - 1] / 10 + ox - x, q / 10 + oz - z) < r))) continue; const t = f[0], H = f[1] > 3 ? Math.min(6, f[1] / 10) : FH[t], w = FW[t], dark = t == 0 && (f[2] + f[3]) % 3;
       for (let i = 4; i < f.length; i += 2) { const ax = f[i - 2] / 10, az = f[i - 1] / 10, bx = f[i] / 10, bz = f[i + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < .4) continue; const n = Math.ceil(L / 6), ux = (bx - ax) / L, uz = (bz - az) / L;
         for (let q = 0; q < n; q++) { const x0 = ax + (bx - ax) * q / n, z0 = az + (bz - az) * q / n, x1 = ax + (bx - ax) * (q + 1) / n, z1 = az + (bz - az) * (q + 1) / n, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, st = ni, id = fenceId(mx + ox, mz + oz); if (gone.fences.has(id)) continue; let y0 = hF(x0, z0), y1 = hF(x1, z1), bot = -.4, tp = H;
@@ -226,12 +227,13 @@ export function buildTile(D, HM, hi = false) {
   const F = (a, n, d) => { const o = new Float32Array((a || []).length * n); (a || []).forEach((r, i) => { for (let k = 0; k < n; k++) o[i * n + k] = r[k] / d[k]; }); return o; };
   const DK = new Map(); for (let i = 0; i < (D.d || []).length; i += 3) DK.set(D.d[i] + ',' + D.d[i + 1], D.d[i + 2] / 100);
   const Y = (rows = [], turn = 0) => { const n = 3, a = F(turn ? rows.map(q => [q[0], q[1], q[2] + turn]) : rows, 3, [10, 10, 100]), m = a.length / n, o = new Float32Array(m * 4); for (let i = 0; i < m; i++) { const x = a[i * n], z = a[i * n + 1]; o.set([x, z, a[i * n + 2], rows[i].own?.y ?? (DK.size ? DK.get(Math.round(x * 10) + ',' + Math.round(z * 10)) ?? hAt(x, z) : hAt(x, z))], i * 4); } return o; }; // x, z, angle, height
+  const leans = rows => { const o = {}; rows?.forEach((q, i) => { if (q.own?.lean) o[i] = q.own.lean; }); return o; }; out.lean = { c: leans(D.c), t: {} };
   const from = (q, a) => { a.own = q.own; return a; }, looks = rows => { const o = {}; rows?.forEach((q, i) => { if (q.own?.look) o[i] = q.own.look; }); return o; }; out.look = { c: looks(D.c), t: {} };
   out.c = Y(D.c); out.hole = D.hole;
   if (hi) {
-    out.fr = Int32Array.from(fr); out.o = Y(D.o); out.s = Y(D.s); out.u = Y(D.u, 157); out.p = [0, 1, 2, 3].map(k => Y((D.p || []).filter(q => q[0] == k).map(q => from(q, q.slice(1, 4)))));
-    { const zb = []; for (const q of D.z || []) (zb[q[0]] ||= []).push(from(q, q.slice(1, 4))); out.z = []; zb.forEach((a, k) => { out.z.push([k, Y(a)]); out.look['z' + k] = looks(a); }); }
-    for (let i = 0; i < out.c.length; i += 4) { const [x, z, a, y] = out.c.subarray(i, i + 4); sol.push({ x: x + ox, z: z + oz, y0: y, y1: y + 1.45, hx: .92, hz: 2.15, s: Math.sin(a), c: Math.cos(a), ci: i / 4, brk: 7 }); } return out;
+    out.fr = Int32Array.from(fr); out.o = Y(D.o); out.s = Y(D.s); out.u = Y(D.u, 157); out.p = [0, 1, 2, 3].map(k => { const l = (D.p || []).filter(q => q[0] == k).map(q => from(q, q.slice(1, 4))); out.lean['bklx'[k]] = leans(l); return Y(l); }); for (const k of 'ou') out.lean[k] = leans(D[k]);
+    { const zb = []; for (const q of D.z || []) (zb[q[0]] ||= []).push(from(q, q.slice(1, 4))); out.z = []; zb.forEach((a, k) => { out.z.push([k, Y(a)]); out.look['z' + k] = looks(a); out.lean['z' + k] = leans(a); }); }
+    for (let i = 0; i < out.c.length; i += 4) { const [x, z, a, y] = out.c.subarray(i, i + 4), lean = out.lean.c[i / 4], { half: [hx, hy, hz], middle: [mx, my, mz] } = lean ? boxAround(lean, a, { x: .92, y: .725, z: 2.15 }) : { half: [.92, .725, 2.15], middle: [0, .725, 0] }; sol.push({ x: x + ox + mx, z: z + oz + mz, y0: y + my - hy, y1: y + my + hy, hx, hz, s: Math.sin(a), c: Math.cos(a), ci: i / 4, brk: 7 }); } return out;
   }
   /* 5 m cells; the terrain at the bank hides their jagged edge */
   const wm = new Uint8Array(GN * GN), wl = [], wp = []; for (const w of D.w) { const lv = w[0] / 100; if (lv < .05) continue; let id = wl.indexOf(lv); if (id < 0) id = wl.push(lv) - 1; const C = T / GN, inn = new Uint8Array((GN + 1) ** 2);
@@ -245,7 +247,7 @@ export function buildTile(D, HM, hi = false) {
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) put(i, j, 0); for (let i = 0; i < n; i++) put(i, 0, 7); for (let i = 0; i < n; i++) put(i, GN, 7); for (let i = 0; i < n; i++) put(0, i, 7); for (let i = 0; i < n; i++) put(GN, i, 7); out.gp = gp; out.gn = gn; let shade = gn; if (D.v) { const S = (i, j) => SURF[Math.min(GN, Math.max(0, j)) * n + Math.min(GN, Math.max(0, i))]; shade = gn.slice(); for (let q = 0; q < D.v.length; q += 2) for (const e of [0, 1, -1, n, -n]) { const p = D.v[q] + e; if (p < 0 || p >= n * n) continue; const i = p % n, j = p / n | 0, a = (S(i - 1, j) - S(i + 1, j)) / 10, b = (S(i, j - 1) - S(i, j + 1)) / 10, l = 127 / Math.hypot(a, 1, b); shade[p * 4] = a * l; shade[p * 4 + 1] = l; shade[p * 4 + 2] = b * l; } } out.normalMap = Uint8Array.from(shade.subarray(0, n * n * 4), v => Math.round((v / 127 + 1) * 127.5));
     const levels = terrainLevels(HM, n), { index, ranges } = levelIndex(levels); out.gi = index; out.ranges = ranges; out.levels = levels.map(t => ({ tri: Uint16Array.from(t.tri), half: Int32Array.from(t.half) })); }
   D.t = D.t.filter((v, i) => { i &= ~1; const x = D.t[i] + D.i * T - R, z = D.t[i + 1] + D.j * T - R; return D.ownTrees?.has(D.t[i] + ',' + D.t[i + 1]) || !NOTREE.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2]); });
-  out.trees = new Float32Array(D.t.length / 2 * 3); for (let i = 0; i < D.t.length / 2; i++) { const x = D.t[i * 2], z = D.t[i * 2 + 1], own = D.ownTrees?.get(x + ',' + z); if (own) out.look.t[i] = [...own.look, own.rot || 0]; out.trees.set([x, z, own?.y ?? hAt(x, z)], i * 3); } out.h = HM; out.names = D.n; out.rs = [];
+  out.trees = new Float32Array(D.t.length / 2 * 3); for (let i = 0; i < D.t.length / 2; i++) { const x = D.t[i * 2], z = D.t[i * 2 + 1], own = D.ownTrees?.get(x + ',' + z); if (own) { out.look.t[i] = [...own.look, own.rot || 0]; if (own.lean) out.lean.t[i] = own.lean; } out.trees.set([x, z, own?.y ?? hAt(x, z)], i * 3); } out.h = HM; out.names = D.n; out.rs = [];
   for (const r of D.r) if (r[0] < 5) { const c = new Float32Array(r.length - 4); for (let i = 4; i < r.length; i += 2) { c[i - 4] = r[i] / 10 + ox; c[i - 3] = r[i + 1] / 10 + oz; } out.rs.push([r[0], r[2], c]); }
   return out;
 }
