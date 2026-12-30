@@ -61,11 +61,12 @@ export const covered = (q, u) => near(q, q.cover, u);
 export function floorAt(q, u, v, ground) {
   let y = lineAt(q, u); if (q.from && u < SOFT) y += (ground(...place(q, 0, v)) - q.Y[0]) * (1 - max(0, u) / SOFT); if (q.to && q.L - u < SOFT) y += (ground(...place(q, q.L, v)) - q.Y[q.n]) * (1 - max(0, q.L - u) / SOFT); return near(q, q.forced, u) ? y : min(y, ground(...place(q, u, v)));
 }
-/* finds what is where, for every frame: q.cover: under the ground, q.house: in a building, q.forced: a tube with little or no ground above, because its part is always 'under'; house(x, z): does a building stand there */
+/* finds what is where, for every frame: q.cover: under the ground, q.house: in a building, q.gap: metres from the last frame of a passage to the wall it comes out of, along the tunnel, q.forced: a tube with little or no ground above, because its part is always 'under'; house(x, z): does a building stand there */
 export function survey(q, ground, house) {
   const { n } = q, c = new Uint8Array(n + 1), U = k => min(q.L, k * STEP), mode = k => q.modes[q.partAt(U(k))], F = [-1, -.5, 0, .5, 1]; q.forced = null; for (let k = 0; k <= n; k++) { if (mode(k) == 'open') continue; const u = U(k), w = wideHalf(q, u); let least = 1e9; for (const f of F) least = min(least, ground(...place(q, u, w * f)) - floorAt(q, u, w * f, ground)); c[k] = least > q.H[k] + ROOF ? 1 : 0; }
   for (let k = 0; k <= n;) { let e = k; while (e <= n && c[e] == c[k]) e++; if (c[k] && e - k < 4) c.fill(0, k, e); k = e; } q.cover = c;
-  const l = house && Array.from(c, (v, k) => !v && F.some(f => house(...place(q, U(k), q.W[k] * f)))); q.house = Uint8Array.from(c, (v, k) => l && !v && (l[k] || l[k - 1] || l[k + 1]) ? 1 : 0); q.forced = Uint8Array.from(c, (v, k) => !v && !q.house[k] && mode(k) == 'under' ? 1 : 0); return q;
+  const l = house && Array.from(c, (v, k) => !v && F.some(f => house(...place(q, U(k), q.W[k] * f)))); q.house = Uint8Array.from(c, (v, k) => l && !v && (l[k] || l[k - 1] || l[k + 1]) ? 1 : 0); q.forced = Uint8Array.from(c, (v, k) => !v && !q.house[k] && mode(k) == 'under' ? 1 : 0);
+  q.gap = new Map(); if (l) for (let k = 0; k <= n; k++) if (q.house[k] && !l[k]) { const to = l[k + 1] ? 1 : -1; let s = 0; while (s < STEP && !F.some(f => { const [x, z] = place(q, U(k), q.W[k] * f); return house(x + q.AX[k] * s * to, z + q.AZ[k] * s * to); })) s += .05; q.gap.set(k, s * to); } return q;
 }
 export const roofed = (q, k) => !!(q.cover[k] || q.house[k] || q.forced[k]);
 /* calls f(x, z, height of the opening over the ground) for the half-metre cells of the passages through buildings */

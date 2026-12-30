@@ -10,7 +10,7 @@ import { Batch, M4, CYL } from './batch.js';
 import { floorUnder, overGarage, dropGarages } from './garages.js';
 import { SITES } from './landmarks.js';
 import { tilesOf, middleOf, lookAt, FENCES, KEY_OF, WALLS as WALL_KINDS } from './world.js';
-import { GROUND_LAYERS } from './built-textures.js';
+import { GROUND_LAYERS, LINING_LAYERS } from './built-textures.js';
 import { createWallTextures } from './wall-textures.js';
 import { usesOf } from './surface.js';
 import { isBridge } from './decks.js'; import { gone, razed, objectsAt, fencePlace, WALLS, THINGS, masks, gates, doors, tileKey, cutAt, gateAt, setMask, placeSite, siteHome, landmarkOf, MOST_TEXTURES, applyEdit, decodeEdits, siteOf, models, shapes, textures, materials, pictures, objects } from './edits.js';
@@ -67,6 +67,8 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   paint(G.sand, () => { }, b => { noise(3200, 1, 1, .07)(b); noise(120, 5, 1, .05)(b); });
   paint(G.slabs, () => { }, b => { for (let y = 0; y < N; y += 4) for (let x = 0; x < N; x += 4) b(x, y, 4, 4, `rgba(${rnd() > .5 ? '255,255,255' : '0,0,0'},${rnd() * .12})`); for (let q = 0; q < N; q += 4) { b(0, q, N, 1, '#00000026'); b(q, 0, 1, N, '#00000026'); } });
   paint(G.asphalt, () => { }, noise(4200, 1, 1, .1)); paint(G.gravel, () => { }, b => { noise(3600, 2, 1, .13)(b); noise(1600, 1, 1, .2)(b); });
+  paint(LINING_LAYERS.masonry, () => { }, b => { b(0, 0, N, N, '#b9b2a6'); for (let y = 0; y < N; y += 2) for (let x = -(y & 2); x < N; x += 4) { const k = .72 + rnd() * .28; b(x, y, 3, 1, `rgb(${255 * k | 0},${250 * k | 0},${246 * k | 0})`); b(x + 3, y, 1, 1, '#d6cfc4'); } noise(500, 1, 1, .08)(b); });
+  paint(LINING_LAYERS.glazed, () => { }, b => { for (let y = 0; y < N; y += 4) for (let x = 0; x < N; x += 4) b(x, y, 4, 4, `rgba(0,0,0,${rnd() * .07})`); for (let q = 0; q < N; q += 4) { b(0, q, N, 1, '#00000024'); b(q, 0, 1, N, '#00000024'); } });
   /* lamps in tunnels, lit all day */
   paint(15, () => { }); emi.fill(255, 15 * N * N * 4);
   const arr = d => { const t = new THREE.DataArrayTexture(d, N, N, LAY); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; }, U = { fac: { value: arr(col) }, emt: { value: arr(emi) }, emk: { value: 0 }, own: { value: null }, ownLook: { value: Array.from({ length: MOST_TEXTURES }, () => new THREE.Vector4()) } }, own = createWallTextures(U);
