@@ -289,7 +289,7 @@ async function edited(base, D) {
   const key = D.i + '_' + D.j, l = objectsAt.get(key); if (!l) return D; const files = new Map(); for (const k of new Set([key, ...l.map(e => e.home).filter(Boolean)])) files.set(k, await baseOf(base, k));
   const h = sampler(surfaceOf(D, await terrain(D))), ox = D.i * T - R, oz = D.j * T - R; return compileTile(key, D, files, l, (x, z) => h(x - ox, z - oz));
 }
-const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
+export const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
 export async function job(m) {
   if (m.garages === false) dropGarages();
   if (m.op == 'lm') return { id: m.id, op: 'lm', k: m.k, i: -1, j: -1, lm: build(m.k, m.k.includes('@') ? makerOf(m.k) : undefined) };

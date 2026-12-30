@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createViewer } from '../viewer.js';
+import { createSnap } from './snap.js';
 import { createMinimap } from './minimap.js';
 import { builtOf } from '../built-textures.js';
 import { createHighlight } from '../highlight.js';
@@ -30,7 +31,7 @@ let mode = 'objects', tool = 'move', brushTool = 'cut', selection = [], records 
 let saveTimer = 0; async function store() { clearTimeout(saveTimer); try { await draft.write({ file: await encodeEdits(models, masks) }); return true; } catch (e) { note('Nie udało się zapisać zmian w przeglądarce: ' + e.message + '. Zapisz plik.', true); return false; } }
 function changed() { clearTimeout(saveTimer); saveTimer = setTimeout(store, 700); look(); aimed = null; panels.refreshShelf(); refresh(); }
 const history = createHistory({ city, changed: () => changed() }), objects = createObjects({ city, history, changed: () => changed() }), bodies = createBodies({ scene, city, objects }), outline = createOutline(view), gizmo = createGizmo({ scene, cam }), glow = createHighlight(scene), transform = createTransform({ city, cam, objects, bodies });
-const settings = () => ({ size: +$('size').value, walls: $('walls').checked, things: $('things').checked, depth: $('earth').checked ? parseNumber($('depth').value) || 0 : 0 }), brush = createBrush({ city, history, settings, changed: () => changed() }), library = createLibrary({ city, history, note, changed: () => changed() });
+const settings = () => ({ size: +$('size').value, walls: $('walls').checked, things: $('things').checked, depth: $('earth').checked ? parseNumber($('depth').value) || 0 : 0 }), brush = createBrush({ city, history, settings, changed: () => changed() }), library = createLibrary({ city, history, note, changed: () => changed(), snap: createSnap(view.renderer) });
 /* records are read again after every change; what is gone leaves the selection */
 function look() { records = selection.map(objects.get).filter(Boolean); selection = records.map(o => o.id); }
 function select(ids, more = false) { if (transform.op) return; const was = more ? selection : [], next = more ? [...was.filter(id => !ids.includes(id)), ...ids.filter(id => !was.includes(id))] : ids; if (next.length > MOST) note(`Naraz można zaznaczyć najwyżej ${MOST} obiektów.`); selection = next.slice(0, MOST); look(); if (selection.length && panels.chosen && tool != 'insert' && tool != 'paint') panels.choose(null); refresh(); }
@@ -41,6 +42,7 @@ const app = { pointAt: way => pointAt(way),
   streetAt(x, z) { const K = city.scale, q = city.road(x * K, z * K, 4, true); return q && q.d < 150 * K ? q.name : ''; },
   removeSelected() { if (!records.length || busy()) return; const n = records.length, { name } = records[0]; objects.remove(records); note(n > 1 ? 'Usunięto: ' + counted(n, 'obiekt', 'obiekty', 'obiektów') + '.' : `Usunięto: ${name}.`); },
   idle: () => { const s = city.stats(); return !s.inFlight && !s.queued && s.tileCount > 0; }, collisions: o => inTheWay(o, { city, objects }).length, cutUnder(o) { const n = brush.cutUnder(o.id.slice(2)); note(n == null ? 'Model jeszcze się wczytuje.' : n ? 'Wycięto to, co kolidowało z modelem.' : 'Pod tym modelem wszystko jest już wycięte.'); },
+  relook() { objects.relook(records, library.lot); },
   returnFence(id) { history.begin('Cofnięcie zmiany'); city.setGone({ ...gone, fences: [...gone.fences].filter(q => q != id) }); changed(); }, fill: brush.fill,
 };
 const panels = createPanels(app);
@@ -50,8 +52,14 @@ function pickEntry(e) {
   if (e.type == 'textures' && records.some(o => o.kind == 'building')) { dress(records.filter(o => o.kind == 'building'), e.key); return; } if (records.length) { selection = []; look(); } panels.choose(e); setMode('objects'); setTool(e.type != 'textures' ? 'insert' : builtOf(e.key)?.use == 'ground' ? 'select' : 'paint'); panels.open('props');
 }
 function dress(list, key) { const { use, cover } = builtOf(key) || {}; if (use == 'ground') return note(GROUND_LATER); use == 'roof' ? objects.set(list, { cover }, 'Zmiana dachu') : objects.set(list, { texture: key }, 'Nałożenie tekstury'); }
-/* model: a key of shapes or landmark:key; returns the id of the new object */
-function insert(model, x, z) { const [id] = objects.add([{ kind: 'model', model, x, z, y: null, rot: facing }]); return id; }
+/* the thing that a click would put on the map, as it will look */
+const ghost = {
+  key: null, q: null, body: null, drop() { if (this.body) { scene.remove(this.body.mesh); this.body.dispose(); } this.key = this.q = this.body = null; },
+  take(e) { const q = this.key == e.key && this.q || library.templateOf(e); this.drop(); return q; },
+  show(e, p) { if (this.key != e.key) { this.drop(); this.key = e.key; this.q = library.templateOf(e); this.body = city.sample(this.q); this.at = this.body.mesh.matrix.clone(); scene.add(this.body.mesh); } this.body.mesh.matrix.makeRotationY(-facing * PI / 180).setPosition(p.x, city.ground(p.x, p.z), p.z).multiply(this.at); this.body.mesh.matrixWorldNeedsUpdate = true; },
+};
+/* what: a key of shapes, landmark:key or an entry of the library; returns the id of the new object */
+function insert(what, x, z) { const [id] = objects.add([{ ...(typeof what == 'string' ? { kind: 'model', model: what } : ghost.take(what)), x, z, y: null, rot: facing }]); return id; }
 
 /* ---- what the pointer points at ---- */
 const ray = new THREE.Raycaster(), wayOf = e => { ray.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), cam); return ray.ray.direction.clone(); }, metres = p => { const K = city.scale; return { x: p.x / K, z: p.z / K, y: p.y }; };
@@ -89,7 +97,7 @@ canvas.onpointerdown = async e => {
   document.activeElement?.blur(); canvas.setPointerCapture(e.pointerId); const at = { x: e.clientX, y: e.clientY }; if (e.button == 2 && transform.op) return cancelMove();
   if (e.button == 2) { looking = { ...at, fly: true }; status(); return; } if (gripping && !e.button || e.button == 1 && e.shiftKey) { e.preventDefault(); free.glide.set(0, 0, 0); const p = pointAt(wayOf(e)); looking = { ...at, pan: p.sub(cam.position).dot(ahead()) }; showCursor(); return; } if (e.button == 1 || e.altKey) { e.preventDefault(); looking = { ...at, around: orbitPoint() }; return; } if (e.button) return; if (transform.op) return finishMove(); const way = wayOf(e);
   if (mode == 'cuts') { const p = view.trace(way); if (p) brush.begin(metres(p), p.y, brushTool == 'mend'); return; }
-  if (tool == 'insert') { const model = panels.chosen && library.modelOf(panels.chosen), p = view.trace(way); if (!model) return note('Najpierw wybierz model w bibliotece.'); if (p) { const q = metres(p); select([insert(model, q.x, q.z)]); } return; }
+  if (tool == 'insert') { const e = panels.chosen, p = view.trace(way); if (!e || e.type == 'textures') return note('Najpierw wybierz model w bibliotece.'); if (p) { const q = metres(p); select([insert(e, q.x, q.z)]); } return; }
   const grip = gizmo.pick(cam.position, way); if (grip) { if (!movable().length) return; transform.begin(grip == 'turn' ? 'turn' : 'move', records, { axis: grip == 'plane' || grip == 'turn' ? null : grip, rot: onAxis(), way, at }); press = { ...at, drag: true }; status(); return; }
   press = { ...at, way, shift: e.shiftKey || e.ctrlKey, box: tool == 'select' }; const mine = press; if (tool != 'move') return; const q = targetAt(way); if (press == mine && q?.o && !q.o.fixed) press.on = q.o; else press.box = true;
 };
@@ -106,7 +114,7 @@ canvas.onpointerup = canvas.onpointercancel = async e => {
   const q = await known(p.way); if (q?.blocked) return note(`${q.name}. ${q.blocked}.`); if (tool == 'remove') return q?.o ? (objects.remove([q.o]), note(`Usunięto: ${q.o.name}. Ctrl+Z cofa.`)) : note('Tu nie ma obiektu do usunięcia. Ulice i trawniki są częścią terenu.');
   if (tool == 'paint') { if (q?.o?.kind != 'building') return note('Kliknij budynek.'); const key = panels.chosen?.type == 'textures' ? panels.chosen.key : null; return key ? dress([q.o], key) : note('Najpierw wybierz teksturę w bibliotece.'); } select(q?.o ? [q.o.id] : p.shift ? selection : [], p.shift && !!q?.o);
 };
-canvas.onpointerleave = () => { hover = null; aimed = null; }
+canvas.onpointerleave = () => { hover = null; ghost.drop(); aimed = null; }
 /* moving is one step together with the insertion or duplication that began it */
 let joined = null; function finishMove() { press = null; const p = history.past, n = p.length, done = transform.finish(); if (done && joined && p[n - 1] == joined) p.length = n; joined = null; look(); refresh(); status(); }
 function cancelMove() { press = null; transform.cancel(); if (joined && history.past.at(-1) == joined) { history.undo(); history.future.pop(); } joined = null; refresh(); status(); }
@@ -115,7 +123,7 @@ function grab(kind, axis = null) { if (busy() || !movable().length) return; cons
 /* a model dragged from the library: a picture until it reaches the map, then the model itself */
 function carry(entry, src, e) { carried = { entry, x: e.clientX, y: e.clientY, src }; }
 addEventListener('pointermove', e => {
-  if (!carried || !e.buttons) { if (carried && !e.buttons) dropCarried(); return; } if (!carried.id && hypot(e.clientX - carried.x, e.clientY - carried.y) < 6) return; const over = document.elementFromPoint(e.clientX, e.clientY) == canvas; if (!carried.id) { $('carry').hidden = over || !carried.src; if (carried.src) $('carry').src = carried.src; Object.assign($('carry').style, { left: e.clientX - 36 + 'px', top: e.clientY - 30 + 'px' }); if (!over) return; const p = view.trace(wayOf(e)); if (!p) return; const q = metres(p); setMode('objects'); setTool('move'); carried.id = insert(library.modelOf(carried.entry), q.x, q.z); select([carried.id]); joined = history.past.at(-1); hover = e; transform.begin('move', records, { way: wayOf(e), at: carried }); status(); }
+  if (!carried || !e.buttons) { if (carried && !e.buttons) dropCarried(); return; } if (!carried.id && hypot(e.clientX - carried.x, e.clientY - carried.y) < 6) return; const over = document.elementFromPoint(e.clientX, e.clientY) == canvas; if (!carried.id) { $('carry').hidden = over || !carried.src; if (carried.src) $('carry').src = carried.src; Object.assign($('carry').style, { left: e.clientX - 36 + 'px', top: e.clientY - 30 + 'px' }); if (!over) return; const p = view.trace(wayOf(e)); if (!p) return; const q = metres(p); setMode('objects'); setTool('move'); carried.id = insert(carried.entry, q.x, q.z); select([carried.id]); joined = history.past.at(-1); hover = e; transform.begin('move', records, { way: wayOf(e), at: carried }); status(); }
   else if (over || carried.id) { hover = e; transform.follow(wayOf(e), { x: e.clientX, y: e.clientY }, { fine: false, snap: e.ctrlKey }); }
 });
 function dropCarried() { const c = carried; carried = null; $('carry').hidden = true; if (c?.id && transform.op) finishMove(); } addEventListener('pointerup', dropCarried);
@@ -178,7 +186,7 @@ function point() {
   pointedBody?.copy?.dispose(); pointedBody = null; pointed = []; canvas.title = ''; if (!o || tool == 'paint' && o.kind != 'building') return; if (o.k || bodies.lifted(id) || selection.includes(id)) pointed = bodies.parts([o]); else { const raw = objects.drawn(o); if (raw) { const copy = city.bodyOf(raw); pointedBody = { id, o, copy }; pointed = [[copy.mesh.geometry, copy.mesh.matrix]]; } }
 }
 function aimBrush() {
-  if (mode == 'objects' && tool == 'insert') { const e = panels.chosen, q = e && library.modelOf(e) && library.entryOf(e), p = q && hover && !busy() && !looking && view.trace(wayOf(hover)); if (!p) return false; const K = city.scale, r = max(1, q.N ? max(q.N[0], q.N[2]) * q.S / 2 : q.r) * K, loop = []; for (let i = 0; i < 48; i++) { const x = p.x + cos(i * PI / 24) * r, z = p.z + sin(i * PI / 24) * r; loop.push(x, city.H(x, z) + .15, z); } glow.disc(p.x, p.z, r, p.y - 2 * K, p.y + 2 * K, loop, MEND, cam, .3); return true; }
+  const e = mode == 'objects' && tool == 'insert' && panels.chosen; if (e?.type != 'things') ghost.drop(); if (mode == 'objects' && tool == 'insert') { const q = e && e.type != 'textures' && library.entryOf(e), p = q && hover && !busy() && !looking && view.trace(wayOf(hover)); if (!p) { ghost.drop(); return false; } if (e.type == 'things') { ghost.show(e, p); return false; } const K = city.scale, r = max(1, q.N ? max(q.N[0], q.N[2]) * q.S / 2 : q.r) * K, loop = []; for (let i = 0; i < 48; i++) { const x = p.x + cos(i * PI / 24) * r, z = p.z + sin(i * PI / 24) * r; loop.push(x, city.H(x, z) + .15, z); } glow.disc(p.x, p.z, r, p.y - 2 * K, p.y + 2 * K, loop, MEND, cam, .3); return true; }
   if (mode != 'cuts' || !hover || looking) return false; const K = city.scale, { stroke } = brush, d = wayOf(hover), t = stroke && (stroke.y - cam.position.y) / d.y, hit = stroke ? t > 0 && t < 3000 && cam.position.clone().addScaledVector(d, t) : view.trace(d); if (!hit) return false;
   const p = metres(hit), r = $('size').value / 2 * K, loop = [], flat = stroke || p.y - city.H(hit.x, hit.z) > K; let low = p.y; for (let i = 0; i < 64; i++) { const x = hit.x + cos(i * PI / 32) * r, z = hit.z + sin(i * PI / 32) * r, y = city.H(x, z); low = min(low, y); loop.push(x, (flat ? p.y : y) + .15, z); } glow.disc(hit.x, hit.z, r, low - 2 * K, p.y + ABOVE * K, loop, brushTool == 'mend' ? MEND : CUT, cam); return true;
 }
