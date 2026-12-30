@@ -101,7 +101,7 @@
 {"kind":"area","columns":["id","cover","rings"],"rows":[
 ["osm:w132149887","residential",[[3318.8,6011.4,3404.6,6041.5,3412.9,5972.7,3408.7,5965.6,3343,5942.6]]]
 ]},
-{"kind":"curve","columns":["id","type","name","service","nodes","xz","section","footway"],"rows":[
+{"kind":"curve","columns":["id","type","name","service","nodes","xz","section","footway","y"],"rows":[
 ["osm:w257351476","service","Strzyżowska","driveway",[2629100672,2629100674],[3409.58,6046.22,3337.83,6020.94],{"on":"ground","width":4}],
 ["osm:w357873366","service",null,null,[3629793380,3629793383,3629793387,3629793597],[3006.52,6080.83,3016.67,6051.49,3031.47,6013.91,3039.61,5989.32],{"on":"ground","width":4}],
 ["osm:w775541904","service",null,"driveway",[7235054064,7235054063,7235054062],[3109.91,6387.13,3241.85,6432.79,3273.08,6425.15],{"on":"ground","width":4}],

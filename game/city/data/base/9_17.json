@@ -300,7 +300,7 @@
 ["osm:w723558629","grass",[[-4408,-8.4,-4401,-6.7,-4398.9,-16.3,-4405.6,-17.9]]],
 ["osm:w342450713","paved",[[-4453.8,-236.9,-4452,-235,-4443.9,-268,-4446.1,-267.4]]]
 ]},
-{"kind":"curve","columns":["id","type","name","nodes","xz","section","service","footway"],"rows":[
+{"kind":"curve","columns":["id","type","name","nodes","xz","section","service","footway","y"],"rows":[
 ["osm:w16429966","tertiary","Polska",[169581481,247477932],[-4380.45,-427.13,-4377.47,-441.83],{"on":"ground","width":6.5,"forward":2,"back":0,"marked":true,"oneway":true}],
 ["osm:w18651831","tertiary","Bułgarska",[169583482,2872938612,6597071051,306421714],[-4393.51,-429.28,-4395.27,-419.63,-4396.11,-415.86,-4400.63,-396.23],{"on":"ground","width":6.5,"forward":2,"back":0,"marked":true,"oneway":true}],
 ["osm:w27914554","residential","Płomienna",[306431477,10583043316,10292344064,306431480],[-4231.83,-178.07,-4225.86,-176.74,-4196.09,-170.07,-4187.18,-168.07],{"on":"ground","width":5.5,"forward":1,"back":1}],

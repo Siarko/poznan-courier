@@ -324,7 +324,7 @@
 ["osm:w943218275","grass",[[563.1,4635.9,580,4638.8,582.6,4630.4,566.3,4625.4]]],
 ["osm:w1037189287","grass",[[514.6,4630.2,560.8,4644.3,562.6,4638.4]]]
 ]},
-{"kind":"curve","columns":["id","type","name","nodes","xz","section","service"],"rows":[
+{"kind":"curve","columns":["id","type","name","nodes","xz","section","service","y"],"rows":[
 ["osm:w157470956","residential","Bystra",[311646990,311646954],[751.61,4503.92,782.69,4430.4],{"on":"ground","width":3.5,"forward":1,"back":0,"oneway":true}],
 ["osm:w157470961","living_street",null,[1696882302,1700770614,8733722042,1696882300],[658.11,4590.69,535.32,4554.83,490.09,4541.22,481.01,4538.48],{"on":"ground","width":3.5,"forward":1,"back":0,"oneway":true}],
 ["osm:w157829015","living_street",null,[1696882302,8205244862,1700770383],[658.11,4590.69,666.62,4593.22,739.82,4615],{"on":"ground","width":5,"forward":1,"back":1}],

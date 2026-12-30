@@ -239,7 +239,7 @@
 ["osm:w703059319","forest",[[-6313.4,7068.4,-6296.1,7088.6,-6161.1,6942.7,-6194.5,6925,-6305.5,7046.5]]],
 ["osm:w703084585","forest",[[-6432.9,7095.2,-6425.4,7104.5,-6370,7057.8,-6377.3,7047.7]]]
 ]},
-{"kind":"curve","columns":["id","type","name","nodes","xz","section","service","footway"],"rows":[
+{"kind":"curve","columns":["id","type","name","nodes","xz","section","service","footway","y"],"rows":[
 ["osm:w131572383","tertiary","Żabikowska",[2117513287,1832636248],[-6223.88,7354.09,-6122.75,7291.76],{"on":"ground","width":6.5,"forward":1,"back":1,"marked":true}],
 ["osm:w172351947","residential","Studzienna",[1832636224,6347341299],[-6090.44,7272.29,-6087.26,7277.28],{"on":"ground","width":5.5,"forward":1,"back":1}],
 ["osm:w172351960","residential","Krucza",[299788732,299788730],[-6191.31,7207.58,-6123.04,7149.96],{"on":"ground","width":5.5,"forward":1,"back":1}],

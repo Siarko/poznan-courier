@@ -56,7 +56,7 @@
 {"kind":"area","columns":[],"rows":[
 
 ]},
-{"kind":"curve","columns":["id","type","name","nodes","xz","section"],"rows":[
+{"kind":"curve","columns":["id","type","name","nodes","xz","section","y"],"rows":[
 ["osm:w186154385","residential","Wawrzyńca Żuławskiego",[4470466950,4470466949,4470466944,1968491774,1968491768],[8392.58,-3355.9,8399.35,-3347.71,8434.62,-3298.96,8484.88,-3227.6,8528.54,-3165.05],{"on":"ground","width":5.5,"forward":1,"back":1}],
 ["osm:w200258193","service",null,[2102560128,2102560052],[8017.77,-3476.44,7955.78,-3619.07],{"on":"ground","width":4}],
 ["osm:w264538952","residential","Henryka Wieniawskiego",[4470466937,1968491767,1968491761],[8327.34,-3264.77,8395.2,-3166.86,8495.01,-3030.02],{"on":"ground","width":5.5,"forward":1,"back":1}],

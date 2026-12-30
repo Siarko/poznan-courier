@@ -2,7 +2,7 @@
    Runs on the page, in the worker and in node. Metres of the map everywhere, heights above 52 m a.s.l.,
    angles in degrees clockwise from north. An id is `osm:…` (OpenStreetMap), `u:…` (added by hand) or `kind@x,z`
    for things without an id of their own, which are known by their place. */
-import earcut from './earcut.js'; import { poseOf, leanOf } from './pose.js'; import { TYPES, isCurve, tilesOfCurve } from './roads.js';
+import earcut from './earcut.js'; import { poseOf, leanOf } from './pose.js'; import { TYPES, isCurve, tilesOfCurve } from './roads.js'; import { isBridge, tilesOfBridge } from './decks.js';
 export const FORMAT = 2, T = 500, R = 9000, NT = 36;
 const { round, floor, min, max, abs, PI } = Math, dm = v => round(v * 10) / 10, near = .15;
 export const homeOf = (x, z) => min(NT - 1, max(0, floor((x + R) / T))) + '_' + min(NT - 1, max(0, floor((z + R) / T)));
@@ -95,7 +95,7 @@ export function tileOf(q) { if (Number.isFinite(q.x) && Number.isFinite(q.z)) re
 export const known = k => k == 'building' || k == 'fence' || KEY_OF.has(k);
 const isPlace = id => id.includes('@');
 /* tiles that an edit changes, from the edit alone */
-export function tilesOf(e) { if (e.id.startsWith('landmark:')) return []; if (isCurve(e)) return tilesOfCurve(e); const s = new Set(); if (e.home) s.add(e.home); else if (isPlace(e.id)) s.add(homeOf(...e.id.split('@')[1].split(',').map(Number))); const q = e.kind ? e : e.set; if (q && (q.outline || q.line || Number.isFinite(q.x) && Number.isFinite(q.z)) && (!e.kind || known(e.kind))) s.add(tileOf(q)); return [...s]; }
+export function tilesOf(e) { if (e.id.startsWith('landmark:')) return []; if (isCurve(e)) return tilesOfCurve(e); if (isBridge(e)) return tilesOfBridge(e); const s = new Set(); if (e.home) s.add(e.home); else if (isPlace(e.id)) s.add(homeOf(...e.id.split('@')[1].split(',').map(Number))); const q = e.kind ? e : e.set; if (q && (q.outline || q.line || Number.isFinite(q.x) && Number.isFinite(q.z)) && (!e.kind || known(e.kind))) s.add(tileOf(q)); return [...s]; }
 
 /* D: rows of a tile; bases: files of the base by tile, for this one and the homes of objects moved here;
    H: ground height, needed only by objects that were moved or added. Rows of other kinds pass through unchanged. */

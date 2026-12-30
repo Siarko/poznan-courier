@@ -10,7 +10,7 @@
 {"kind":"area","columns":[],"rows":[
 
 ]},
-{"kind":"curve","columns":[],"rows":[
+{"kind":"curve","columns":["y"],"rows":[
 
 ]}
 ],"things":[

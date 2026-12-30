@@ -73,7 +73,7 @@
 ["osm:w1213954165","paved",[[-8057.2,-529.6,-8056.1,-525.2,-8035.7,-530.3,-8036.8,-534.7]]],
 ["osm:w1213954164","paved",[[-8032,-535.9,-8030.9,-531.5,-8010.5,-536.6,-8011.5,-541]]]
 ]},
-{"kind":"curve","columns":["id","type","name","nodes","xz","section","service"],"rows":[
+{"kind":"curve","columns":["id","type","name","nodes","xz","section","service","y"],"rows":[
 ["osm:w37896081","secondary","Bukowska",[835986819,2930843015],[-8360.92,-626.17,-8083.31,-608.1],{"on":"ground","width":7,"forward":2,"back":0,"marked":true,"oneway":true}],
 ["osm:w98439985","secondary","Bukowska",[835986830,2930843037,4088152630,2930843041],[-8285.39,-633.22,-8353.76,-637.67,-8408.5,-641.37,-8570.88,-651.92],{"on":"ground","width":7,"forward":2,"back":0,"marked":true,"oneway":true}],
 ["osm:w117941083","secondary","Bukowska",[10206554460,4088152628,3072584224,835986830],[-8049.26,-617.81,-8127.03,-622.88,-8236.16,-629.99,-8285.39,-633.22],{"on":"ground","width":7,"forward":2,"back":0,"marked":true,"oneway":true}],

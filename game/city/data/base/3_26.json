@@ -312,7 +312,7 @@
 ["osm:w1337320004","grass",[[-7254.7,4314.9,-7244.1,4324.7,-7240.8,4321.4,-7251.7,4311.6]]],
 ["osm:w1337319904","grass",[[-7096.4,4086.9,-7053,4124.4,-7052.4,4123.5,-7095.5,4086]]]
 ]},
-{"kind":"curve","columns":["id","type","name","nodes","xz","section","service"],"rows":[
+{"kind":"curve","columns":["id","type","name","nodes","xz","section","service","y"],"rows":[
 ["osm:w27314672","residential","Wschodnia",[1870246034,299825218],[-7312.16,4426.58,-7400.08,4502.3],{"on":"ground","width":5.5,"forward":1,"back":1}],
 ["osm:w270614275","living_street","Spokojna",[2756348096,3471238179],[-7044.46,4479.63,-6945.9,4599.09],{"on":"ground","width":5,"forward":1,"back":1}],
 ["osm:w339923164","service",null,[3471231310,3471231329],[-7014.07,4267.48,-7051.35,4222.91],{"on":"ground","width":4},"driveway"],

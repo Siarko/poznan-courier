@@ -2,7 +2,7 @@
 // Data and meshes are in metres; city.js applies the city scale.
 import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
-import { clearMouths } from './tunnels.js'; import { isCurve, layStreets, stripName } from './roads.js';
+import { clearMouths } from './tunnels.js'; import { isCurve, layStreets, stripName } from './roads.js'; import { isBridge } from './decks.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
 import { faceOf, mapper, repeatOf, roofFrame, onRoof, plain, ROOF_FACE } from './surface.js';
 import { applyCuts, gone, fenceId, objectsAt, makerOf, textures, materials } from './edits.js';
@@ -154,8 +154,9 @@ export function buildTile(D, HM, hi = false, TOP = null) {
     }
   }
   for (const [k, X, Z, Y, nx_, nz_, hw, ...cs] of D.q || []) { const x = X / 10, z = Z / 10, y = Y / 100, nx = nx_ / 1000, nz = nz_ / 1000, w = hw / 10, f = k == 1, cap = f ? .35 : .9, r = f ? .24 : k == 2 ? .7 : .52; if (cs.length > 3 || f) box(x, z, nx, nz, w * (f ? .8 : .9), f ? .3 : .6, y - cap, y + .06, side, 5, side, 5, true); for (let i = 0; i < cs.length; i += 3) { const a = cs[i] / 10, b = cs[i + 1] / 10, g = cs[i + 2] / 100; box(a, b, nx, nz, cs.length > 3 || f ? r : Math.min(2.6, w * .7), r, g - 1, y - (cs.length > 3 || f ? cap : 0) + .06, side, 5); if (hi && cs.length > 3) box(a, b, (nx - nz) * .7071, (nz + nx) * .7071, r, r, g - 1, y - cap, side, 5); if (!hi) sol.push({ x: a + ox, z: b + oz, y0: g - 1, y1: y, hx: r, hz: r, s: 0, c: 1 }); } }
-  D.k.forEach(([c, hw, ax, az, ay, bx, bz, by, hm, inn, edges = [], marks], n) => {
-    ax /= 10; az /= 10; bx /= 10; bz /= 10; ay /= 100; by /= 100; const w = hw / 10, dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, e = .25 + w * .06, foot = c > 4 && c < 8, th = foot ? .5 : c == 8 ? 1.3 : 1, sl = (by - ay) / L; const A = [ax - ux * e, ay - sl * e, az - uz * e], B = [bx + ux * e, by + sl * e, bz + uz * e];
+  D.k.forEach(([c, hw, ax, az, ay, bx, bz, by, hm, inn, edges, marks, deep], n_, all) => {
+    const n = all[n_].n ?? n_; edges ||= [];
+    ax /= 10; az /= 10; bx /= 10; bz /= 10; ay /= 100; by /= 100; const w = hw / 10, dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, e = .25 + w * .06, foot = c > 4 && c < 8, th = deep ? deep / 10 : foot ? .5 : c == 8 ? 1.3 : 1, sl = (by - ay) / L; const A = [ax - ux * e, ay - sl * e, az - uz * e], B = [bx + ux * e, by + sl * e, bz + uz * e];
     beam(...A, ...B, w, inn ? -.05 : -th, foot ? .06 : c == 4 ? .01 : c == 9 ? .02 : .03, side, 5, c == 8 ? BED : foot ? PAVE : c == 4 ? SERVICE : ASPHALT, c == 8 || foot ? 6 : 5, !inn);
     const on = (t, o, h = 0) => [ax + ux * t - uz * o, ay + sl * t + h, az + uz * t + ux * o];
     for (let i = 0; i < edges.length; i += 4) { // side, 1 = kerb, 2 = parapet with a railing, from, to; runs that reach the end of a span overlap the next one
@@ -165,7 +166,7 @@ export function buildTile(D, HM, hi = false, TOP = null) {
     }
     if (c == 8) { beam(...A, ...B, 1.5, .02, .1, BALL, 6, BALL, 14, false, .125); rails(...A, ...B, .1, false); } else if (c == 9) rails(...A, ...B, .03, true);
     if (hi && marks) for (let i = 1; i < marks.length; i += 4) { const [style, off, m0, m1] = marks.slice(i, i + 4), [dash, gap] = DASH[style], P = dash + gap, a = style == 2 ? .08 : .13, f = marks[0] / 10; for (const o of style == 2 ? [-.17, .17] : [0]) for (let t = style == 2 ? m0 / 10 : Math.floor((m0 / 10 + f) / P) * P - f; t < m1 / 10; t += P) { const t0 = Math.max(t, m0 / 10), t1 = Math.min(t + dash, m1 / 10, L), q = off / 10 + o; if (t1 - t0 > 1.5) quad(on(t0, q + a, .045), on(t1, q + a, .045), on(t1, q - a, .045), on(t0, q - a, .045), [0, 1, 0], LINE); } }
-    const mx = (ax + bx) / 2, mz = (az + bz) / 2, my = (ay + by) / 2, g0 = hAt(mx, mz); if (!inn && my - g0 > 3 && (n % 3 == 1 || foot && n % 2)) {
+    const mx = (ax + bx) / 2, mz = (az + bz) / 2, my = (ay + by) / 2, g0 = hAt(mx, mz); if (!inn && !deep && my - g0 > 3 && (n % 3 == 1 || foot && n % 2)) {
       let ok = true; for (const q of segs) if ((q[5] < 7 || q[5] > 7) && sd2(q, mx, mz) < q[4] + 1.1) { ok = false; break; } if (ok) { const pw = foot ? .3 : Math.min(w * .62, 3.2); box(mx, mz, -uz, ux, pw, foot ? .3 : .55, g0 - 1, my - th + .05, side, 5); if (!foot) box(mx, mz, -uz, ux, Math.min(w * .92, 5.5), .7, my - th - .8, my - th + .02, side, 5, side, 5, true); } }
     if (!hi) sol.push({ x: mx + ox, z: mz + oz, y0: Math.min(ay, by) - th, y1: Math.max(ay, by) + .03, ya: A[1] + .03, yb: B[1] + .03, hx: w, hz: L / 2 + e, s: ux, c: uz });
   });
@@ -315,8 +316,8 @@ export async function tileData(base, i, j) { const D = (await region(base, i, j)
 /* rows of a tile with the edits of its objects; only edited tiles need the base */
 const bases = new Map(), baseOf = (base, key) => { let p = bases.get(key); if (!p) { bases.set(key, p = fetch(`${base}data/base/${key}.json`).then(r => { if (!r.ok) throw new Error('missing base ' + key); return r.json(); }).then(readBase)); p.catch(() => bases.delete(key)); if (bases.size > 12) bases.delete(bases.keys().next().value); } return p; };
 async function edited(base, D, { top }) {
-  const key = D.i + '_' + D.j, every = objectsAt.get(key); if (!every) return D; const l = every.filter(e => !isCurve(e)), h = sampler(top), ox = D.i * T - R, oz = D.j * T - R, H = (x, z) => h(x - ox, z - oz); if (!l.length) return layStreets(D, every, H); const files = new Map(); for (const k of new Set([key, ...l.map(e => e.home).filter(Boolean)])) files.set(k, await baseOf(base, k));
-  return layStreets(compileTile(key, D, files, l, H), every, H);
+  const key = D.i + '_' + D.j, every = objectsAt.get(key); if (!every) return D; const l = every.filter(e => !isCurve(e) && !isBridge(e)), near = l.length == every.length ? [] : (await Promise.all([-1, 0, 1].flatMap(a => [-1, 0, 1].map(async b => a || b ? (await region(base, D.i + a, D.j + b))?.get(`${D.i + a},${D.j + b}`) : null)))).filter(Boolean), h = sampler(top), ox = D.i * T - R, oz = D.j * T - R, H = (x, z) => h(x - ox, z - oz); if (!l.length) return layStreets(D, every, H, near); const files = new Map(); for (const k of new Set([key, ...l.map(e => e.home).filter(Boolean)])) files.set(k, await baseOf(base, k));
+  return layStreets(compileTile(key, D, files, l, H), every, H, near);
 }
 export const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
 const withoutMouths = (D, G) => G ? clearMouths(D, sampler(G.top)) : D;
