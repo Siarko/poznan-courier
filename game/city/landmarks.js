@@ -173,7 +173,7 @@ function half(V) {
   }
   return { S: V.S * 2, lo, N: M, cells: out, pal: V.pal, ty: V.ty };
 }
-export function build(k) { const V = SITES[k].f(), { big, rg } = pack(V), V2 = half(V), far = [V2, half(V2)].map(v => ({ S: v.S, lo: v.lo, N: v.N, ...pack(v) }));
+export function build(k, make = SITES[k].f) { const V = make(), { big, rg } = pack(V), V2 = half(V), far = [V2, half(V2)].map(v => ({ S: v.S, lo: v.lo, N: v.N, ...pack(v) }));
   const C = V.N.map(q => ceil(q / 4)), cnt = new Uint8Array(C[0] * C[1] * C[2]); for (let z = 0, i = 0; z < V.N[2]; z++) for (let y = 0; y < V.N[1]; y++) { const b = ((z >> 2) * C[1] + (y >> 2)) * C[0]; for (let x = 0; x < V.N[0]; x++, i++) if (V.cells[i] > 1) cnt[b + (x >> 2)]++; } return { k, S: V.S, lo: V.lo, N: V.N, cells: V.cells, pal: V.pal, ty: V.ty, big, rg, cnt, far }; }
 
 /* map bridge spans replaced by a model: x, z, radius */

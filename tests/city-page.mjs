@@ -5,7 +5,7 @@ export async function open(query = '', page = '', edits = null) {
   p.on('pageerror', e => errors.push(e.message)); p.on('console', m => m.type() == 'error' && errors.push(m.text().slice(0, 300)));
   await p.route('**/*', r => {
     const u = new URL(r.request().url()); if (u.pathname.includes('three.module')) return r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync('node_modules/three/build/three.module.min.js') }); if (u.host != 'map.test') return r.abort();
-    if (edits && u.pathname == '/data/edits.json') return r.fulfill({ contentType: 'application/json', body: edits }); const n = u.pathname.slice(1) || 'index.html', file = '../game/city/' + n; if (!fs.existsSync(file)) return r.fulfill({ status: n == 'favicon.ico' ? 204 : 404 }); return r.fulfill({ contentType: n.endsWith('.js') ? 'text/javascript' : n.endsWith('.json') ? 'application/json' : 'text/html', body: fs.readFileSync(file) });
+    if (edits && u.pathname == '/data/edits.json') return r.fulfill({ contentType: 'application/json', body: edits }); const n = u.pathname.slice(1) || 'index.html', file = '../game/city/' + n; if (!fs.existsSync(file)) return r.fulfill({ status: n == 'favicon.ico' ? 204 : 404 }); return r.fulfill({ contentType: n.endsWith('.js') ? 'text/javascript' : n.endsWith('.json') ? 'application/json' : n.endsWith('.png') ? 'image/png' : 'text/html', body: fs.readFileSync(file) });
   });
   await p.addInitScript(() => {
     window.__test = 1;

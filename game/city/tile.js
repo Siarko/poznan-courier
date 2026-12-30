@@ -3,8 +3,8 @@
 import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
-import { applyCuts, gone, fenceId, objectsAt } from './edits.js';
-import { readBase, compileTile } from './world.js';
+import { applyCuts, gone, fenceId, objectsAt, makerOf, textures, materials } from './edits.js';
+import { readBase, compileTile, WALLS } from './world.js';
 import { terrainLevels, levelIndex } from './terrain-mesh.js';
 export const T = 500, R = 9000, NT = 36, REG = 4;   // tile edge, data radius, ground level, tile count, tiles per file
 const hex = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), pal = a => a.map(hex);
@@ -23,6 +23,8 @@ export async function terrain(D) {
 }
 export const sampler = h => (x, z) => { const u = Math.min(GN - 1e-4, Math.max(0, x / T * GN)), v = Math.min(GN - 1e-4, Math.max(0, z / T * GN)), i = u | 0, j = v | 0, f = u - i, g = v - j, k = j * (GN + 1) + i, a = h[k], b = h[k + 1], c = h[k + GN + 1], d = h[k + GN + 2]; return f + g <= 1 ? a + (b - a) * f + (c - a) * g : d + (c - d) * (1 - f) + (b - d) * (1 - g); };
 
+/* first layer of the textures from the atlas, see city.js */
+export const OWN = 16;
 const LV = (m, sd, lev) => m == 0 ? (lev <= 2 ? 12 : [0, 8, 9][sd % 3]) : m == 1 ? [1, 10, 1, 11][sd % 4] : m == 3 ? [3, 13][sd % 2] : m;
 
 /* HM has the trenches of tunnels cut in it, D.v holds the ground lying above them: [grid point, cm, ...] */
@@ -51,17 +53,17 @@ export function buildTile(D, HM, hi = false) {
     let s = nv; const W = uvw || 2 * a * k, V0 = uvw ? L * 5 / 128 : L * k; for (const [e, t, g, h] of [[0, a, 0, 0], [1, a, 0, V0], [1, -a, W, V0], [0, -a, W, 0]]) v(...P(e, t, y1), 0, 1, 0, g, h, c2, l2); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3);
     if (bot) { s = nv; for (const [e, t] of [[0, -a], [1, -a], [1, a], [0, a]]) v(...P(e, t, y0), 0, -1, 0, 0, 0, c, l); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); }
   };
-  const rng = new Int32Array(DB.length * 2); let bi = -1;
+  const WHITE = [255, 255, 255], rng = new Int32Array(DB.length * 2); let bi = -1;
   const ox = D.i * T - R, oz = D.j * T - R, sol = [], BRICK = hex('#8d5a48'), UNIT = hex('#b4b2ac'), LEDGE = hex('#e9e0cf'), RAIL = [hex('#c98f52'), hex('#8fa7a0'), hex('#d3cbbb'), hex('#a9b7c4')], DARK = hex('#3c4046');
   for (const b of DB) {
-    const [H, m0, sd, rt, rh, mn, rf, geo, bs] = b, ry = onMarketSquare(b[9], D.i * T - R, D.j * T - R) && (rf >> 2) > 2, m = ry ? 0 : m0, gd = bs[0] / 10, gm = bs[1] / 10, rc = rf & 3, h = gd + H / 10, plint = !mn && gd - gm > .3, y0 = gd + (mn ? mn / 10 : plint ? 0 : -.4), wc = ry ? MARKET_COLORS[Math.abs(b[9][0] * 3 + b[9][1] * 7) % MARKET_COLORS.length] : WALL[m][sd % WALL[m].length], floors = rf >> 2, lay = LV(m, sd, floors), fh = (h - gd - mn / 10) / floors, uo = (sd % 8) / 8, rings = [], old = (m == 0 || m == 2) && floors >= 3; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; rng[++bi * 2] = ni;
+    const [H, m0, sd, rt, rh, mn, rf, geo, bs] = b, ry = onMarketSquare(b[9], D.i * T - R, D.j * T - R) && (rf >> 2) > 2, m = ry ? 0 : m0, gd = bs[0] / 10, gm = bs[1] / 10, rc = rf & 3, h = gd + H / 10, plint = !mn && gd - gm > .3, y0 = gd + (mn ? mn / 10 : plint ? 0 : -.4), own = textures.get(bs[2] || (ry ? null : materials[WALLS[m]])), wc = own && !own.tint ? hex(own.mean) : ry ? MARKET_COLORS[Math.abs(b[9][0] * 3 + b[9][1] * 7) % MARKET_COLORS.length] : WALL[m][sd % WALL[m].length], floors = rf >> 2, lay = own ? OWN + own.slot : LV(m, sd, floors), wu = own ? 1 / own.width : 1 / 26, wh = own && own.width * own.px[1] / own.px[0], paint = own && !own.tint ? WHITE : wc, fh = (h - gd - mn / 10) / floors, uo = (sd % 8) / 8, rings = [], old = (m == 0 || m == 2) && floors >= 3; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; rng[++bi * 2] = ni;
     const par = !rt && m != 5 && !mn ? (old ? .5 : .8) : 0, ht = h + par;
     for (let k = 9; k < b.length; k++) {
-      const r = b[k], n = r.length / 2, w = new Float32Array(n * 2); let u = uo;
+      const r = b[k], n = r.length / 2, w = new Float32Array(n * 2); let u = own ? 0 : uo;
       for (let i = 0; i < n; i++) {
-        const ax = r[i * 2] / 10, az = r[i * 2 + 1] / 10, q = (i + 1) % n, bx = r[q * 2] / 10, bz = r[q * 2 + 1] / 10, dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, nx = dz / L, nz = -dx / L, win = L > 2.3 ? Math.max(1, Math.round(L / 3.25)) : 0, l = win ? lay : 5, u1 = u + (win ? win / 8 : L / 26), v1 = floors / 8;
+        const ax = r[i * 2] / 10, az = r[i * 2 + 1] / 10, q = (i + 1) % n, bx = r[q * 2] / 10, bz = r[q * 2 + 1] / 10, dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, nx = dz / L, nz = -dx / L, win = L > 2.3 ? Math.max(1, Math.round(L / 3.25)) : 0, l = win || own ? lay : 5, u1 = u + (own ? L * wu : win ? win / 8 : L / 26), v1 = own ? (h - gd) / wh : floors / 8, low = own ? (y0 - gd) / wh : 0;
         w[i * 2] = ax + ox; w[i * 2 + 1] = az + oz; if (ax < x0) x0 = ax; if (ax > x1) x1 = ax; if (az < z0) z0 = az; if (az > z1) z1 = az;
-        const a = v(bx, y0, bz, nx, 0, nz, u1, 0, wc, l); v(ax, y0, az, nx, 0, nz, u, 0, wc, l); v(ax, h, az, nx, 0, nz, u, v1, wc, l); v(bx, h, bz, nx, 0, nz, u1, v1, wc, l); tri(a, a + 1, a + 2); tri(a, a + 2, a + 3);
+        const a = v(bx, y0, bz, nx, 0, nz, u1, low, paint, l); v(ax, y0, az, nx, 0, nz, u, low, paint, l); v(ax, h, az, nx, 0, nz, u, v1, paint, l); v(bx, h, bz, nx, 0, nz, u1, v1, paint, l); tri(a, a + 1, a + 2); tri(a, a + 2, a + 3);
         if (plint) { const s = nv; v(bx, gm - .5, bz, nx, 0, nz, L / 26, 0, wc, 5); v(ax, gm - .5, az, nx, 0, nz, 0, 0, wc, 5); v(ax, gd, az, nx, 0, nz, 0, .1, wc, 5); v(bx, gd, bz, nx, 0, nz, L / 26, .1, wc, 5); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); }
         if (par && !hi) { // from afar the parapet is one sloping strip, bright from the street and from above
           const s = nv, e = nx * .6, f = nz * .6; v(bx, h - .1, bz, nx * .8, .6, nz * .8, 0, 0, wc, 5); v(ax, h - .1, az, nx * .8, .6, nz * .8, L / 26, 0, wc, 5); v(ax - e, ht, az - f, nx * .8, .6, nz * .8, L / 26, .03, wc, 5); v(bx - e, ht, bz - f, nx * .8, .6, nz * .8, 0, .03, wc, 5); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3);
@@ -69,13 +71,13 @@ export function buildTile(D, HM, hi = false) {
         if (hi) {
           const ux = dx / L, uz = dz / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
           if (par) box(mx - nx * .2, mz - nz * .2, ux, uz, L / 2, .2, h - .02, ht, wc, 5);
-          if (old && win && !mn) { box(mx + nx * .2, mz + nz * .2, ux, uz, L / 2 + .2, .25, h - .55, h - .05, LEDGE, 5, LEDGE, 5, true); box(mx + nx * .08, mz + nz * .08, ux, uz, L / 2, .1, gd + fh - .2, gd + fh + .12, LEDGE, 5, LEDGE, 5, true); }
-          if (win && !mn && k == 9 && (lay == 1 || lay == 10 || lay == 11 || old && sd % 4 == 1)) for (let c = 0; c < win; c++) { // same columns as the balconies on the texture
+          if (old && win && !mn && !own) { box(mx + nx * .2, mz + nz * .2, ux, uz, L / 2 + .2, .25, h - .55, h - .05, LEDGE, 5, LEDGE, 5, true); box(mx + nx * .08, mz + nz * .08, ux, uz, L / 2, .1, gd + fh - .2, gd + fh + .12, LEDGE, 5, LEDGE, 5, true); }
+          if (win && !own && !mn && k == 9 && (lay == 1 || lay == 10 || lay == 11 || old && sd % 4 == 1)) for (let c = 0; c < win; c++) { // same columns as the balconies on the texture
             const g = (Math.round(u * 8) + c) % 8; if (old ? g % 4 != 2 || win < 4 : g % 4 != 2) continue; const t = (c + .5) / win * L, px = ax + ux * t, pz = az + uz * t, bw = L / win * .46, ra = RAIL[(sd + (g >> 2)) % 4];
             for (let f = 1; f < (old ? Math.min(floors, 4) : floors); f++) { const y = gd + f * fh; box(px + nx * .55, pz + nz * .55, ux, uz, bw, .55, y - .12, y + .08, UNIT, 5, UNIT, 5, true); box(px + nx * 1.05, pz + nz * 1.05, ux, uz, bw, .07, y + .08, y + 1, old ? DARK : ra, 5); }
           }
         }
-        if (win) u = u1;
+        if (win || own) u = u1;
       }
       rings.push(w);
     }
@@ -285,7 +287,7 @@ async function edited(base, D) {
 const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
 export async function job(m) {
   if (m.garages === false) dropGarages();
-  if (m.op == 'lm') return { id: m.id, op: 'lm', k: m.k, i: -1, j: -1, lm: build(m.k) };
+  if (m.op == 'lm') return { id: m.id, op: 'lm', k: m.k, i: -1, j: -1, lm: build(m.k, m.k.includes('@') ? makerOf(m.k) : undefined) };
   const data = await tileData(m.base, m.i, m.j), D = data && applyCuts(await edited(m.base, data)), out = { id: m.id, op: m.op, i: m.i, j: m.j, S: m.S, swap: m.swap }; if (m.op == 'hi') { out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D), true); return out; }
   const cv = typeof OffscreenCanvas == 'function' ? new OffscreenCanvas(m.S, m.S) : Object.assign(document.createElement('canvas'), { width: m.S, height: m.S });
   if (m.op == 'tile') out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D));
