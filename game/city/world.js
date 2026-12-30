@@ -42,7 +42,7 @@ function sitsOn(outline, H) { const r = outline[0], h = []; for (let i = 0; i <=
 function buildingRow(q, o, H) {
   const rings = q.outline.map((r, i) => wound(ringFrom(r, o), i == 0)), roof = q.ridge ? max(0, ROOFS.indexOf(q.roof)) : 0, sits = q.sits || sitsOn(q.outline, H); let top;
   if (roof) { const [x, z, u, v, a] = q.ridge; top = [round((x - o[0]) * 10), round((z - o[1]) * 10), round(u * 10), round(v * 10), round(a * 1000)]; } else { const holes = []; let n = 0; for (const r of rings) { if (n) holes.push(n); n += r.length / 2; } top = earcut(rings.flat(), holes); }
-  return [round(q.height * 10), max(0, WALLS.indexOf(q.wall)), q.seed ?? seedOf(q.id), roof, roof ? round((q.roofHeight || 0) * 10) : 0, round((q.from || 0) * 10), max(0, COVERS.indexOf(q.cover)) + 4 * (q.floors || max(1, round(q.height / 3.2))), top, [...sits.map(v => round(v * 10)), ...(q.texture ? [q.texture] : [])], ...rings];
+  return [round(q.height * 10), max(0, WALLS.indexOf(q.wall)), q.seed ?? seedOf(q.id), roof, roof ? round((q.roofHeight || 0) * 10) : 0, round((q.from || 0) * 10), max(0, COVERS.indexOf(q.cover)) + 4 * (q.floors || max(1, round(q.height / 3.2))), top, [...sits.map(v => round(v * 10)), ...(q.texture || q.faces ? [q.texture || ''] : []), ...(q.faces ? [q.faces] : [])], ...rings];
 }
 /* looks that are drawn by lot depend on the id alone */
 export function seedOf(id) { let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); return (h >>> 0) % 997; }

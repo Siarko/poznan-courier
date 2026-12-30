@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { createViewer } from '../viewer.js';
+import { createSurfaces } from './surfaces.js';
+import { ROOF_FACE } from '../surface.js';
 import { createSnap } from './snap.js';
 import { createMinimap } from './minimap.js';
 import { builtOf } from '../built-textures.js';
@@ -18,14 +20,13 @@ import { createLibrary } from './library.js';
 import { createPanels } from './panels.js';
 import { inTheWay } from './collisions.js';
 import { findPlaces } from './places.js';
-import { parseNumber, number, counted } from './names.js';
+import { parseNumber, number, counted, WALL_NAMES } from './names.js';
 
 const $ = id => document.getElementById(id), canvas = $('c'), { abs, cos, sin, PI, min, max, hypot, round } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), MOST = 500; // objects selected at once
 let noteTimer = 0; const note = (text, stay = false) => { $('note').textContent = text; clearTimeout(noteTimer); if (!stay) noteTimer = setTimeout(() => { $('note').textContent = ''; }, 6000); };
 const saved = await draft.read(); let looking = null;
 const view = createViewer({ canvas, traffic: false, stencil: true, edits: saved?.file || null, flying: code => looking?.fly || code != 'Space' && !transform.op, level: () => !looking?.fly, pace: () => pace(), wheel, fog: false, eager: true }), { map, cam, free, scene } = view, { city } = map; view.setTime(1);
 
-const GROUND_LATER = 'Nawierzchnie będzie można nakładać w etapach terenu i dróg.';
 /* ---- state shared by the tools ---- */
 let mode = 'objects', tool = 'move', brushTool = 'cut', selection = [], records = [], axes = 'world', press = null, hover = null, carried = null, clipboard = [], facing = 0; const locked = new Set();
 let saveTimer = 0; async function store() { clearTimeout(saveTimer); try { await draft.write({ file: await encodeEdits(models, masks) }); return true; } catch (e) { note('Nie udało się zapisać zmian w przeglądarce: ' + e.message + '. Zapisz plik.', true); return false; } }
@@ -35,10 +36,10 @@ const settings = () => ({ size: +$('size').value, walls: $('walls').checked, thi
 /* records are read again after every change; what is gone leaves the selection */
 function look() { records = selection.map(objects.get).filter(Boolean); selection = records.map(o => o.id); }
 function select(ids, more = false) { if (transform.op) return; const was = more ? selection : [], next = more ? [...was.filter(id => !ids.includes(id)), ...ids.filter(id => !was.includes(id))] : ids; if (next.length > MOST) note(`Naraz można zaznaczyć najwyżej ${MOST} obiektów.`); selection = next.slice(0, MOST); look(); if (selection.length && panels.chosen && tool != 'insert' && tool != 'paint') panels.choose(null); refresh(); }
-const undo = () => { if (busy()) return; const n = history.undo(); if (n) note('Cofnięto: ' + n.toLowerCase() + '.'); }, redo = () => { if (busy()) return; const n = history.redo(); if (n) note('Ponowiono: ' + n.toLowerCase() + '.'); }, busy = () => !!(transform.op || brush.stroke || press);
+const undo = () => { if (busy()) return; const n = history.undo(); if (n) note('Cofnięto: ' + n.toLowerCase() + '.'); }, redo = () => { if (busy()) return; const n = history.redo(); if (n) note('Ponowiono: ' + n.toLowerCase() + '.'); }, busy = () => !!(sliding || transform.op || brush.stroke || press);
 
 const app = { pointAt: way => pointAt(way),
-  objects, library, note, locked, select, selected: () => records, get mode() { return mode; }, get axes() { return axes; }, set axes(v) { axes = v; }, setTool, see: (what, on) => city.see(what, on), flyTo, inView, duplicate, pickEntry, carry, clearUnder, goToChange,
+  objects, library, note, locked, select, selected: () => records, get mode() { return mode; }, get tool() { return tool; }, get axes() { return axes; }, set axes(v) { axes = v; }, setTool, see: (what, on) => city.see(what, on), flyTo, inView, duplicate, pickEntry, carry, clearUnder, goToChange,
   streetAt(x, z) { const K = city.scale, q = city.road(x * K, z * K, 4, true); return q && q.d < 150 * K ? q.name : ''; },
   removeSelected() { if (!records.length || busy()) return; const n = records.length, { name } = records[0]; objects.remove(records); note(n > 1 ? 'Usunięto: ' + counted(n, 'obiekt', 'obiekty', 'obiektów') + '.' : `Usunięto: ${name}.`); },
   idle: () => { const s = city.stats(); return !s.inFlight && !s.queued && s.tileCount > 0; }, collisions: o => inTheWay(o, { city, objects }).length, cutUnder(o) { const n = brush.cutUnder(o.id.slice(2)); note(n == null ? 'Model jeszcze się wczytuje.' : n ? 'Wycięto to, co kolidowało z modelem.' : 'Pod tym modelem wszystko jest już wycięte.'); },
@@ -49,9 +50,23 @@ const panels = createPanels(app);
 function clearUnder() { const l = inTheWay(records[0], { city, objects }); if (l.length) { objects.remove(l, 'Usunięcie tego, co pod spodem'); note('Usunięto: ' + counted(l.length, 'obiekt', 'obiekty', 'obiektów') + '.'); } }
 function duplicate() { if (busy()) return null; const l = records.map(o => objects.template(o)).filter(Boolean); if (!l.length) return null; const ids = objects.add(l, 'Powielenie'); select(ids); return ids; }
 function pickEntry(e) {
-  if (e.type == 'textures' && records.some(o => o.kind == 'building')) { dress(records.filter(o => o.kind == 'building'), e.key); return; } if (records.length) { selection = []; look(); } panels.choose(e); setMode('objects'); setTool(e.type != 'textures' ? 'insert' : builtOf(e.key)?.use == 'ground' ? 'select' : 'paint'); panels.open('props');
+  if (e.type == 'textures' && records.some(o => o.kind == 'building')) { dress(records.filter(o => o.kind == 'building'), e.key); return; } if (records.length) { selection = []; look(); } panels.choose(e); setMode('objects'); setTool(e.type != 'textures' ? 'insert' : 'paint'); panels.open('props');
 }
-function dress(list, key) { const { use, cover } = builtOf(key) || {}; if (use == 'ground') return note(GROUND_LATER); use == 'roof' ? objects.set(list, { cover }, 'Zmiana dachu') : objects.set(list, { texture: key }, 'Nałożenie tekstury'); }
+/* what: walls, all (with the roof) or the key of a surface; a cover of roofs keeps its place in the data of the building */
+function dress(list, key, what = builtOf(key)?.use == 'roof' ? ROOF_FACE : 'walls') {
+  const cover = builtOf(key)?.cover, roof = faces => { const { [ROOF_FACE]: old, ...rest } = faces || {}; return cover ? rest : { ...rest, [ROOF_FACE]: { texture: key } }; }, kept = f => Object.keys(f).length ? f : null;
+  if (what == ROOF_FACE) objects.set(list, o => ({ ...(cover && { cover }), faces: kept(roof(o.q.faces)) }), 'Zmiana dachu'); else if (what == 'walls' || what == 'all') objects.set(list, o => { const old = o.q.faces?.[ROOF_FACE], f = what == 'all' ? roof(null) : old ? { [ROOF_FACE]: old } : {}; return { texture: key, faces: kept(f), ...(what == 'all' && cover && { cover }) }; }, 'Nałożenie tekstury'); else surfaces.write(list[0], what, { texture: key }, 'Nałożenie tekstury');
+}
+/* ---- painting: the surface that was clicked last can be adjusted in the panel ---- */
+const surfaces = createSurfaces({ scene, cam, city, objects }); let scope = 'face', active = null, sliding = null, faceShape = null;
+const activeNow = () => { const o = tool == 'paint' && mode == 'objects' && active && objects.get(active.id); return o ? { o, key: active.key } : null; };
+app.surface = () => { const q = activeNow(), f = q && surfaces.frameOf(q.o, q.key); return f ? { ...q, ...f, look: sliding?.now || surfaces.lookOf(q.o, q.key) } : null; };
+app.adjust = (change, name = 'Położenie tekstury') => { const q = activeNow(); if (q) surfaces.write(q.o, q.key, change, name); }; app.fit = what => { const q = activeNow(); if (q) app.adjust(surfaces.fit(q.o, q.key, what)); }; app.scope = v => { if (v) { scope = v; aimed = null; refresh(); } return scope; };
+function surfaceUnder(way) { const q = targetAt(way); if (q?.o?.kind != 'building') return q?.o ? { other: q.o } : null; const hit = view.trace(way, 1500, solidBut); return hit && surfaces.under(q.o, way, hit); }
+function paintAt(f) {
+  const key = panels.chosen?.type == 'textures' ? panels.chosen.key : null; active = { id: f.o.id, key: f.key }; faceShape = null; if (!key) return refresh(); if (scope == 'city') { library.setMaterial(f.o.q.wall, key); return note(`Zmieniono w całym mieście: ${WALL_NAMES[f.o.q.wall]}. Ctrl+Z cofa.`); }
+  dress([f.o], key, scope == 'face' ? f.key : scope);
+}
 /* the thing that a click would put on the map, as it will look */
 const ghost = {
   key: null, q: null, body: null, drop() { if (this.body) { scene.remove(this.body.mesh); this.body.dispose(); } this.key = this.q = this.body = null; },
@@ -99,20 +114,23 @@ canvas.onpointerdown = async e => {
   if (mode == 'cuts') { const p = view.trace(way); if (p) brush.begin(metres(p), p.y, brushTool == 'mend'); return; }
   if (tool == 'insert') { const e = panels.chosen, p = view.trace(way); if (!e || e.type == 'textures') return note('Najpierw wybierz model w bibliotece.'); if (p) { const q = metres(p); select([insert(e, q.x, q.z)]); } return; }
   const grip = gizmo.pick(cam.position, way); if (grip) { if (!movable().length) return; transform.begin(grip == 'turn' ? 'turn' : 'move', records, { axis: grip == 'plane' || grip == 'turn' ? null : grip, rot: onAxis(), way, at }); press = { ...at, drag: true }; status(); return; }
+  if (tool == 'paint') { const mine = press = { ...at, painting: true }; await known(way); if (press != mine) return; const f = surfaceUnder(way); if (f?.other) return note(f.other.k ? 'Zabytki i modele będzie można malować w etapie edycji kostek.' : 'Teksturą można pokryć ściany i dachy budynków.'); press.face = f; return; }
   press = { ...at, way, shift: e.shiftKey || e.ctrlKey, box: tool == 'select' }; const mine = press; if (tool != 'move') return; const q = targetAt(way); if (press == mine && q?.o && !q.o.fixed) press.on = q.o; else press.box = true;
 };
 canvas.onpointermove = e => {
   if (looking) { const dx = e.clientX - looking.x, dy = e.clientY - looking.y; if (looking.pan) free.pan(dx, dy, looking.pan); else if (looking.around) free.orbit(looking.around, dx, dy); else free.look(dx, dy); looking.x = e.clientX; looking.y = e.clientY; return; }
   hover = e; aimed = null; const keys = { fine: e.shiftKey, snap: e.ctrlKey || e.metaKey }; if (transform.op) { transform.follow(wayOf(e), { x: e.clientX, y: e.clientY }, keys); return; }
   if (brush.stroke) { /* the plane of the first touch: what is under the pointer changes while it is being cut away */ const d = wayOf(e), t = (brush.stroke.y - cam.position.y) / d.y; if (t > 0 && t < 3000) brush.to(metres(cam.position.clone().addScaledVector(d, t))); return; }
-  if (!press || press.drag) return; if (!press.boxed && hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
+  if (sliding) { surfaces.drag(sliding, wayOf(e), keys.snap); panels.refreshSurface(); return; }
+  if (!press || press.drag || press.painting && !press.face) return; if (!press.boxed && hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
+  if (press.face) { const { face } = press; press = null; active = { id: face.o.id, key: face.key }; sliding = surfaces.grab(face); refresh(); return; }
   if (press.on) { if (!selection.includes(press.on.id)) select([press.on.id]); const p = view.trace(press.way, 1500); transform.begin('move', records, { way: press.way, at: press, level: p?.y }); press.drag = true; transform.follow(wayOf(e), { x: e.clientX, y: e.clientY }, keys); status(); }
   else if (press.box) { press.boxed = true; const r = [min(press.x, e.clientX), min(press.y, e.clientY), max(press.x, e.clientX), max(press.y, e.clientY)]; press.rect = r; Object.assign($('box').style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] - r[0] + 'px', height: r[3] - r[1] + 'px' }); $('box').hidden = false; }
 };
 canvas.onpointerup = canvas.onpointercancel = async e => {
-  if (looking) { looking = null; showCursor(); status(); return; } if (brush.stroke) return brush.end(); const p = press; press = null; $('box').hidden = true; if (!p) return; if (p.drag) return finishMove(); if (p.boxed) { const l = inView(p.rect, 500).filter(o => !locked.has(o.group)); return select(l.map(o => o.id), p.shift); }
+  if (looking) { looking = null; showCursor(); status(); return; } if (brush.stroke) return brush.end(); if (sliding) { const { f, now, from } = sliding, moved = now != from; sliding = null; surfaces.release(moved); if (moved) surfaces.write(f.o, f.key, { u: now.u, v: now.v }, 'Przesunięcie tekstury'); return; } const p = press; press = null; $('box').hidden = true; if (!p) return; if (p.painting) return p.face && paintAt(p.face); if (p.drag) return finishMove(); if (p.boxed) { const l = inView(p.rect, 500).filter(o => !locked.has(o.group)); return select(l.map(o => o.id), p.shift); }
   const q = await known(p.way); if (q?.blocked) return note(`${q.name}. ${q.blocked}.`); if (tool == 'remove') return q?.o ? (objects.remove([q.o]), note(`Usunięto: ${q.o.name}. Ctrl+Z cofa.`)) : note('Tu nie ma obiektu do usunięcia. Ulice i trawniki są częścią terenu.');
-  if (tool == 'paint') { if (q?.o?.kind != 'building') return note('Kliknij budynek.'); const key = panels.chosen?.type == 'textures' ? panels.chosen.key : null; return key ? dress([q.o], key) : note('Najpierw wybierz teksturę w bibliotece.'); } select(q?.o ? [q.o.id] : p.shift ? selection : [], p.shift && !!q?.o);
+  select(q?.o ? [q.o.id] : p.shift ? selection : [], p.shift && !!q?.o);
 };
 canvas.onpointerleave = () => { hover = null; ghost.drop(); aimed = null; }
 /* moving is one step together with the insertion or duplication that began it */
@@ -137,7 +155,7 @@ addEventListener('keydown', e => {
   if (op) { const axis = { KeyX: 'x', KeyY: 'y', KeyZ: 'z' }[code]; if (axis && op.kind == 'move') transform.lock(axis); else if (/^[\d.,-]$/.test(e.key)) transform.type(e.key); else if (code == 'Backspace') transform.type('⌫'); else if (code == 'Enter' || code == 'NumpadEnter') finishMove(); else if (code == 'Escape') cancelMove(); else return; e.preventDefault(); return; }
   if (ctrl) { const f = { KeyZ: () => e.shiftKey ? redo() : undo(), KeyY: redo, KeyC: () => { clipboard = records.map(o => objects.template(o)).filter(Boolean); if (clipboard.length) note('Skopiowano: ' + counted(clipboard.length, 'obiekt', 'obiekty', 'obiektów') + '.'); }, KeyV: paste, KeyD: () => { duplicate(); }, KeyS: () => $('save').click() }[code]; if (f) { e.preventDefault(); f(); } return; }
   if (looking?.fly) return; const digit = ['objects', null, 'cuts', null][+code.slice(5) - 1]; if (code.startsWith('Digit') && digit) return setMode(digit); if (code == 'BracketLeft' || code == 'BracketRight') { $('size').value = +$('size').value * (code == 'BracketLeft' ? .8 : 1.25); sizeText(); return; } if (mode != 'objects') return;
-  const f = { KeyG: () => grab('move'), KeyR: () => { if (tool == 'insert') { facing = (facing + 15) % 360; note(`Następny model będzie obrócony o ${facing}°.`); } else grab('turn'); }, KeyF: () => flyTo(records), Delete: () => app.removeSelected(), KeyX: () => app.removeSelected(), KeyD: () => { if (e.shiftKey && !free.v.lengthSq() && duplicate()) { joined = history.past.at(-1); grab('move'); } }, Escape: () => { if (tool == 'insert' || tool == 'paint') { panels.choose(null); setTool('move'); } else select([]); } }[code]; if (f && !e.repeat) { e.preventDefault(); f(); }
+  const f = { KeyG: () => grab('move'), KeyR: () => { if (tool == 'insert') { facing = (facing + 15) % 360; note(`Następny model będzie obrócony o ${facing}°.`); } else grab('turn'); }, KeyF: () => flyTo(records), Delete: () => app.removeSelected(), KeyX: () => app.removeSelected(), KeyD: () => { if (e.shiftKey && !free.v.lengthSq() && duplicate()) { joined = history.past.at(-1); grab('move'); } }, Escape: () => { if (tool == 'paint' && panels.chosen) { panels.choose(null); refresh(); } else if (tool == 'insert' || tool == 'paint') { panels.choose(null); setTool('move'); } else select([]); } }[code]; if (f && !e.repeat) { e.preventDefault(); f(); }
 });
 function paste() { if (busy() || !clipboard.length) return; const p = view.trace(wayOf(hover || { clientX: innerWidth / 2, clientY: innerHeight / 2 })); if (!p) return; const q = metres(p), n = clipboard.length, x = clipboard.reduce((s, o) => s + o.x, 0) / n, z = clipboard.reduce((s, o) => s + o.z, 0) / n; select(objects.add(clipboard.map(o => ({ ...o, x: o.x - x + q.x, z: o.z - z + q.z })), 'Wklejenie')); }
 
@@ -152,7 +170,7 @@ async function goToChange(id, at) {
 
 /* ---- bars ---- */
 function setMode(m) { if (busy()) return; mode = m; for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.mode == m); for (const b of $('tools').children) b.hidden = b.dataset.of != m; showTool(); refresh(); }
-function setTool(t) { if (busy()) return; if (t == 'cut' || t == 'mend') brushTool = t; else tool = t; showTool(); refresh(); }
+function setTool(t) { if (busy()) return; if (t == 'cut' || t == 'mend') brushTool = t; else tool = t; if (tool == 'paint' && records.length) { selection = []; look(); } if (tool != 'paint') active = null; aimed = null; showTool(); refresh(); }
 function showTool() { const t = mode == 'cuts' ? brushTool : tool; for (const b of $('tools').children) b.setAttribute('aria-pressed', b.dataset.tool == t); $('layers').hidden = t != 'cut'; $('brushTitle').textContent = t == 'mend' ? 'Zamaluj otwór z powrotem' : 'Wytnij otwór'; showCursor(); aimed = null; status(); }
 function showCursor() { canvas.style.cursor = looking?.pan ? 'grabbing' : gripping ? 'grab' : mode == 'cuts' || tool == 'insert' || tool == 'paint' ? 'crosshair' : 'default'; }
 const MOVES = 'editor-moves', showMoves = on => { $('moves').hidden = !on; $('movesToggle').setAttribute('aria-pressed', on); try { localStorage.setItem(MOVES, on ? 1 : 0); } catch { } };
@@ -161,7 +179,7 @@ $('movesToggle').onclick = e => { showMoves($('moves').hidden); e.currentTarget.
 const HELP = {
   objects: [['G', 'przesuń'], ['R', 'obróć'], ['Shift+D', 'powiel'], ['Del', 'usuń'], ['F', 'pokaż']], empty: [['Klik', 'zaznacz'], ['Przeciągnij', 'ramka'], ['Shift', 'dodaj do zaznaczenia']],
   move: [['X Y Z', 'jedna oś'], ['0–9', 'wpisz metry'], ['Ctrl', 'skok co 0,5 m'], ['Shift', 'dokładniej'], ['Enter', 'gotowe'], ['Esc', 'anuluj']], turn: [['0–9', 'wpisz stopnie'], ['Ctrl', 'skok co 15°'], ['Shift', 'dokładniej'], ['Enter', 'gotowe'], ['Esc', 'anuluj']],
-  cuts: [['Przeciągnij', 'maluj'], ['[ ]', 'szerokość pędzla'], ['Ctrl+Z', 'cofnij']], insert: [['Klik', 'postaw'], ['R', 'obróć następny o 15°'], ['Esc', 'zakończ']], paint: [['Klik', 'nałóż na budynek'], ['Esc', 'zakończ']], fly: [['W S A D', 'lot tam, gdzie patrzysz'], ['E Q', 'góra, dół'], ['Shift', 'szybciej'], ['Kółko', 'prędkość']],
+  cuts: [['Przeciągnij', 'maluj'], ['[ ]', 'szerokość pędzla'], ['Ctrl+Z', 'cofnij']], insert: [['Klik', 'postaw'], ['R', 'obróć następny o 15°'], ['Esc', 'zakończ']], paint: [['Klik', 'nałóż'], ['Przeciągnij', 'przesuń teksturę'], ['Ctrl', 'skok co 0,5 m'], ['Esc', 'zakończ']], fly: [['W S A D', 'lot tam, gdzie patrzysz'], ['E Q', 'góra, dół'], ['Shift', 'szybciej'], ['Kółko', 'prędkość']],
 };
 function status() { const op = transform.op, k = looking?.fly ? 'fly' : op ? op.kind : mode == 'cuts' ? 'cuts' : HELP[tool] && tool != 'move' ? tool : records.length ? 'objects' : 'empty'; $('keys').replaceChildren(...HELP[k].map(([a, b]) => { const s = document.createElement("span"), k = document.createElement("b"); k.textContent = a; s.append(k, " " + b); return s; })); }
 function refresh() { $('undo').disabled = !history.past.length; $('redo').disabled = !history.future.length; $('undo').title = history.past.length ? 'Cofnij: ' + history.past.at(-1).name : ''; $('redo').title = history.future.length ? 'Ponów: ' + history.future.at(-1).name : ''; panels.refresh(); status(); }
@@ -180,9 +198,13 @@ $('reset').onclick = async () => { if (!confirm('Wrócić do opublikowanej mapy?
 /* ---- marks in the scene ---- */
 const CUT = '#ff1f8f', MEND = '#19d3ff', ABOVE = 120; // metres the highlight reaches above the pointer
 let aimed = null, pointed = [], camAt = V(), pointedBody = null, frames = 0;
+/* the surface that a click would paint */
+let surfaceMark = null; function pointSurface(still) {
+  if (aimed && still || !still && aimed && frames % 6) return; const f = surfaceUnder(wayOf(hover)), what = !f?.o ? null : scope == 'face' ? f.key : scope == 'walls' ? 'walls' : null; aimed = f || {}; if (f?.o && surfaceMark?.o == f.o && surfaceMark.what == what && surfaceMark.g.tile == objects.tileFor(f.o)) return; surfaceMark?.g.dispose(); surfaceMark = null; pointed = []; if (!f?.o) return; const g = surfaces.shape(f.o, what); if (g) { surfaceMark = { o: f.o, what, g }; pointed = [[g, g.matrix]]; }
+}
 /* outline of what a click would take */
 function point() {
-  const still = camAt.distanceToSquared(cam.position) < 1e-4; camAt.copy(cam.position); if (!hover || busy() || looking || mode != 'objects' || tool == 'insert') { pointed = []; aimed = null; return; } if (aimed && still) return; if (!still && aimed && frames % 6) return; const q = targetAt(wayOf(hover)); aimed = q || {}; const o = q?.o, id = o?.id; if (id && pointedBody?.id == id && pointedBody.o == o) return;
+  const still = camAt.distanceToSquared(cam.position) < 1e-4; camAt.copy(cam.position); if (!hover || busy() || looking || mode != 'objects' || tool == 'insert') { pointed = []; aimed = null; return; } if (tool == 'paint') return pointSurface(still); if (aimed && still) return; if (!still && aimed && frames % 6) return; const q = targetAt(wayOf(hover)); aimed = q || {}; const o = q?.o, id = o?.id; if (id && pointedBody?.id == id && pointedBody.o == o) return;
   pointedBody?.copy?.dispose(); pointedBody = null; pointed = []; canvas.title = ''; if (!o || tool == 'paint' && o.kind != 'building') return; if (o.k || bodies.lifted(id) || selection.includes(id)) pointed = bodies.parts([o]); else { const raw = objects.drawn(o); if (raw) { const copy = city.bodyOf(raw); pointedBody = { id, o, copy }; pointed = [[copy.mesh.geometry, copy.mesh.matrix]]; } }
 }
 function aimBrush() {
@@ -195,7 +217,8 @@ function marks() {
   if (p) gizmo.show(transform.world(p), op ? op.rot : onAxis(), { move: op ? op.kind == 'move' : arrows, turn: op ? op.kind == 'turn' : tool == 'turn' || arrows }); else gizmo.hide(); gizmo.mark(op ? op.axis || (op.kind == 'turn' ? 'turn' : 'plane') : hover && !looking && !press ? gizmo.pick(cam.position, wayOf(hover)) : null); if (gizmo.group.visible && !op && hover && gizmo.pick(cam.position, wayOf(hover))) pointed = [];
   $('value').hidden = !op?.moved; if (op?.moved) { $('value').textContent = transform.text() + (op.typed ? '  ⌨' : ''); Object.assign($('value').style, { left: (hover?.clientX ?? innerWidth / 2) + 18 + 'px', top: (hover?.clientY ?? innerHeight / 2) + 16 + 'px' }); }
 }
-const draw = () => { marks(); view.draw(); outline(cam, mode == 'objects' ? bodies.parts(records) : [], pointed); };
+function activeShape() { const q = activeNow(); if (!q || sliding) return []; if (!faceShape || faceShape.o != q.o || faceShape.key != q.key || faceShape.g.tile != objects.tileFor(q.o)) { const g = surfaces.shape(q.o, q.key); if (!g) return faceShape ? [[faceShape.g, faceShape.g.matrix]] : []; faceShape?.g.dispose(); faceShape = { ...q, g }; } return [[faceShape.g, faceShape.g.matrix]]; }
+const draw = () => { surfaces.tick(); marks(); view.draw(); outline(cam, mode == 'objects' ? [...bodies.parts(records), ...activeShape()] : [], pointed); };
 /* object files of the detailed tiles are fetched ahead, so that a click answers at once */
 /* a click on the small map keeps about the same distance from the ground */
 const minimap = createMinimap({ box: $('mini'), canvas: $('miniMap'), label: $('miniName'), place: () => free.place().split(',').map(Number), go: (x, z) => { if (!busy()) goTo(x, groundAt(x, z), z, max(80, min(700, distance(ahead()) / city.scale))); } });
@@ -203,5 +226,5 @@ let listAt = ''; function tick() { panels.paintNext(); $('place').textContent = 
 
 await city.editsReady; for (const [id, { text, scale, size }] of saved?.sources || []) { const k = models.get(id)?.model, s = shapes.get(k); if (s && !s.source) city.setShape(k, { ...s, source: { scale, size, packed: await packProject(text) } }); }
 setMode('objects'); panels.refreshShelf(); panels.open('props'); if (city.err) note('Nie udało się wczytać zmian: ' + city.err, true); else if (saved) note('Wczytano Twoje niedokończone zmiany.');
-window.demo = { view, map, cam, free, scene, step: view.step, draw, tick, models, masks, shapes, textures, pictures, materials, edits, gone, objects, history, brush, library, transform, bodies, gizmo, panels, minimap, select, selected: () => records, insert, dress, targetAt, wayOf, inView, setTool, setMode, undo, redo, store, app };
+window.demo = { view, map, cam, free, scene, step: view.step, draw, tick, models, masks, shapes, textures, pictures, materials, edits, gone, objects, history, brush, library, transform, surfaces, surfaceUnder, bodies, gizmo, panels, minimap, select, selected: () => records, insert, dress, targetAt, wayOf, inView, setTool, setMode, undo, redo, store, app };
 view.run(tick, draw);
