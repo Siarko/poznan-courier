@@ -1,5 +1,5 @@
 /* Blockbench models (.bbmodel) turned into voxels. 16 units are one metre, north is -z, as on the map. */
-const { floor, ceil, min, max, abs, hypot, sin, cos, PI, round } = Math, UNIT = 16, MOST_CELLS = 6e6, MOST_COLOURS = 250;
+const { floor, ceil, min, max, abs, hypot, sin, cos, PI, round } = Math, UNIT = 16, MOST_COLOURS = 250; export const MOST_CELLS = 6e6;
 /* colours Blockbench gives to parts without a texture, by the number in `color` */
 const MARKERS = ['#58C0FF', '#F4D714', '#EC9218', '#FA565D', '#B55AF8', '#4D89FF', '#00CE71', '#AFFF62', '#F96BC5', '#C7D5F6'].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
 /* these formats have one texture for the whole model and do not name it in the faces */
@@ -90,7 +90,7 @@ export function voxelize(model, textures, { size = .2, scale = 1 } = {}) {
     for (let z = 0; z < M[2]; z++) for (let y = 0; y < M[1]; y++) for (let x = 0, c = null; x < M[0]; x++) { const i = (z + a[2]) * XY + (y + a[1]) * N[0] + x + a[0]; if (closed(x, y, z)) c = rgb[i]; else if (!out[at(x, y, z)] && c != null) rgb[i] = c; }
   }
 
-  const { pal, index } = palette(rgb), cells = new Uint8Array(rgb.length); let filled = 0; for (let i = 0; i < rgb.length; i++) if (rgb[i] >= 0) { cells[i] = 4 + index.get(rgb[i]); filled++; } if (!filled) throw new Error('empty');
+  const { keep, index } = palette(rgb), pal = keep.map(c => '#' + c.toString(16).padStart(6, '0')), cells = new Uint8Array(rgb.length); let filled = 0; for (let i = 0; i < rgb.length; i++) if (rgb[i] >= 0) { cells[i] = 4 + index.get(rgb[i]); filled++; } if (!filled) throw new Error('empty');
   return { S, lo: L, N, pal, cells, filled, skipped };
 }
 const dist = (a, b) => hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -100,10 +100,11 @@ const inner = (a, b, t) => lerp(a, b, t) + (b < a ? -1e-3 : 0);
 function ordered(v, at) { const crosses = (a, b, c, d) => { const n = cross(sub(at[b], at[a]), sub(at[c], at[a])), m = cross(sub(at[b], at[a]), sub(at[d], at[a])); return n[0] * m[0] + n[1] * m[1] + n[2] * m[2] < 0; }; const [a, b, c, d] = v; return crosses(a, b, c, d) ? [a, c, b, d] : crosses(b, c, a, d) ? [a, b, d, c] : v; }
 const sub = (a, b) => a.map((v, i) => v - b[i]), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-function palette(rgb) {
+/* least: smallest difference between two colours that are kept; returns the kept colours and which of them stands for each colour */
+export function palette(rgb, most = MOST_COLOURS, least = 0) {
   const count = new Map(); for (const c of rgb) if (c >= 0) count.set(c, (count.get(c) || 0) + 1); const all = [...count].sort((a, b) => b[1] - a[1]).map(q => q[0]), split = c => [c >> 16, c >> 8 & 255, c & 255], keep = [], index = new Map();
   /* the most common colours stay, provided they differ enough from those already kept */
-  for (let gap = all.length > MOST_COLOURS ? 8 : 0; ; gap = gap * 1.5) { keep.length = 0; for (const c of all) { const q = split(c); if (!gap || keep.every(k => dist(split(k), q) > gap)) keep.push(c); if (keep.length > MOST_COLOURS) break; } if (keep.length <= MOST_COLOURS) break; }
+  for (let gap = max(least, all.length > most ? 8 : 0); ; gap = gap * 1.5) { keep.length = 0; for (const c of all) { const q = split(c); if (!gap || keep.every(k => dist(split(k), q) > gap)) keep.push(c); if (keep.length > most) break; } if (keep.length <= most) break; }
   const own = new Map(keep.map((c, i) => [c, i])), parts = keep.map(split); for (const c of all) { let i = own.get(c); if (i == null) { const q = split(c); let d = 1e9; parts.forEach((p, j) => { const e = dist(p, q); if (e < d) { d = e; i = j; } }); } index.set(c, i); }
-  return { pal: keep.map(c => '#' + c.toString(16).padStart(6, '0')), index };
+  return { keep, index };
 }
