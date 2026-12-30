@@ -27,6 +27,17 @@ export function createPanels(app) {
   /* ---- a painted surface ---- */
   const adjust = (id, use) => field(id, v => app.adjust(use(v))); adjust('su', u => ({ u })); adjust('sv', v => ({ v })); adjust('srot', v => ({ rot: ((v % 360) + 360) % 360 })); adjust('ssize', v => ({ size: Math.min(20, Math.max(.05, v / 100)) }));
   $('fitWidth').onclick = () => app.fit('width'); $('fitHeight').onclick = () => app.fit('height'); $('straight').onclick = () => app.adjust({ u: 0, v: 0, rot: 0, size: 1 }); $('strip').onclick = () => app.adjust(null, 'Zdjęcie tekstury'); for (const b of $('scope').children) b.onclick = () => app.scope(b.dataset.scope);
+  /* ---- colours by which the textures of a building are multiplied ---- */
+  const HUES = { own: 'z mapy', none: 'bez zabarwienia', chosen: 'wybrany kolor' }, NONE = '#ffffff', hued = () => { const l = app.selected().filter(o => o.kind == 'building'), f = l.length ? null : app.tool == 'paint' && app.surface(); return f ? [f.o] : l; };
+  for (const part of ['wall', 'roof']) {
+    const prop = part + 'Color', put = v => { things.set(hued(), { [prop]: v }, part == 'wall' ? 'Kolor ścian' : 'Kolor dachu'); refresh(); }; $(part + 'Hue').append(...Object.entries(HUES).map(([value, textContent]) => node('option', { value, textContent })));
+    $(part + 'Hue').onchange = e => { const v = e.target.value; e.target.blur(); put(v == 'own' ? null : v == 'none' ? NONE : $(prop).value); }; $(prop).onchange = e => { put(e.target.value); e.target.blur(); };
+  }
+  function refreshHues() {
+    if ($('hues').contains(document.activeElement)) return; const l = app.mode == 'objects' ? hued() : []; $('hues').hidden = !l.length; if (!l.length) return; let kept = false;
+    for (const part of ['wall', 'roof']) { const prop = part + 'Color', all = new Set(l.map(o => o.q[prop] || '')), v = all.size == 1 ? [...all][0] : null; $(part + 'Hue').value = v == null ? '' : !v ? 'own' : v == NONE ? 'none' : 'chosen'; $(prop).value = v || app.colorOf(l[0], part) || NONE; }
+    for (const { q } of l) for (const key of [q.texture, ...Object.values(q.faces || {}).map(f => f.texture)]) { const t = key && library.entryOf({ type: 'textures', key }); if (t && (t.built ? t.use == 'ground' : !t.tint)) kept = true; } $('hueless').hidden = !kept;
+  }
   function refreshSurface() {
     const painting = app.tool == 'paint' && app.mode == 'objects', f = painting ? app.surface() : null; $('surface').hidden = !f; $('scopes').hidden = !painting || chosen?.type != 'textures'; for (const b of $('scope').children) b.setAttribute('aria-pressed', b.dataset.scope == app.scope()); if (!f) return; const { look } = f;
     $('surfaceTitle').textContent = f.roof ? 'Dach' : 'Ściana'; $('surfaceAbout').textContent = `${number(f.L)} × ${number(f.H)} m. Tekstura: ${textureName(look.texture)}${look.own ? '' : f.roof ? ' (pokrycie budynku)' : ' (z całego budynku)'}. Przeciągnij ją po ${f.roof ? 'dachu' : 'ścianie'}, żeby ją przesunąć.`; $('svName').textContent = f.roof ? 'Przesunięcie w poprzek (m)' : 'Przesunięcie w górę (m)'; $('fitHeight').textContent = f.roof ? 'Dopasuj do głębokości' : 'Dopasuj do pięter';
@@ -81,7 +92,7 @@ export function createPanels(app) {
   /* { id, name, what, undo } of everything that differs from the published map as it comes from the import */
   function changes() {
     const l = [], cuts = [...masks].filter(([, m]) => m.some(v => v)); for (const q of objects.values()) {
-      const k = landmarkOf(q.id), was = things.original(q), set = q.set || {}, what = q.gone ? 'usunięto' : q.kind ? 'dodano' : [('x' in set || 'z' in set) && 'przesunięto', 'rot' in set && 'obrócono', 'y' in set && 'zmieniono wysokość położenia', 'texture' in set && 'nałożono teksturę', ['height', 'floors', 'wall', 'roof', 'cover'].some(p => p in set) && 'zmieniono wygląd'].filter(Boolean).join(', ') || 'zmieniono';
+      const k = landmarkOf(q.id), was = things.original(q), set = q.set || {}, what = q.gone ? 'usunięto' : q.kind ? 'dodano' : [('x' in set || 'z' in set) && 'przesunięto', 'rot' in set && 'obrócono', 'y' in set && 'zmieniono wysokość położenia', ('texture' in set || 'faces' in set) && 'nałożono teksturę', ('wallColor' in set || 'roofColor' in set) && 'zmieniono kolor', ['height', 'floors', 'wall', 'roof', 'cover'].some(p => p in set) && 'zmieniono wygląd'].filter(Boolean).join(', ') || 'zmieniono';
       const kind = q.kind || was?.kind || (q.id.includes('@') ? q.id.split('@')[0] : null); l.push({ id: q.id, name: k ? SITES[k]?.n || k : KIND_NAMES[(kind == 'fence' && (was || q).type) || kind] || 'Obiekt', what, undo: () => things.revert([q.id], 'Cofnięcie zmiany') });
     }
     for (const id of models.keys()) l.push({ id: 'u:' + id, name: things.model(id).name, what: 'dodano', undo: () => things.revert(['u:' + id], 'Cofnięcie zmiany') }); for (const k of gone.sites) l.push({ id: 'landmark:' + k, name: SITES[k].n, what: 'usunięto', undo: () => things.revert(['landmark:' + k], 'Cofnięcie zmiany') });
@@ -96,7 +107,7 @@ export function createPanels(app) {
   for (const b of $('tabs').children) b.onclick = () => open(b.dataset.tab); $('count').onclick = () => open('changes'); function open(t) { tab = t; refresh(); }
   function refresh() {
     const page = tab == 'props' && app.mode == 'cuts' ? 'brush' : tab; for (const b of $('tabs').children) { b.setAttribute('aria-selected', b.dataset.tab == tab); if (b.dataset.tab == 'props') b.textContent = app.mode == 'cuts' ? 'Pędzel' : 'Właściwości'; } for (const b of document.querySelectorAll('[data-page]')) b.hidden = b.dataset.page != page;
-    refreshSurface(); refreshObject(); refreshEntry(); refreshList(); refreshChanges();
+    refreshSurface(); refreshHues(); refreshObject(); refreshEntry(); refreshList(); refreshChanges();
   }
-  return { refresh, refreshSurface, refreshShelf, paintNext, refreshList, refreshObject, open, changes, ask, get tab() { return tab; }, get chosen() { return chosen; }, choose(e) { chosen = e; if (e) kind = e.type == 'textures' ? 'textures' : 'models'; refreshShelf(); refresh(); } };
+  return { refresh, refreshSurface, refreshHues, refreshShelf, paintNext, refreshList, refreshObject, open, changes, ask, get tab() { return tab; }, get chosen() { return chosen; }, choose(e) { chosen = e; if (e) kind = e.type == 'textures' ? 'textures' : 'models'; refreshShelf(); refresh(); } };
 }
