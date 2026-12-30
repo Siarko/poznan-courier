@@ -22,8 +22,8 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Tekstury, zostało: zabytki i modele Blockbench (etap 7). Balkony i gzymsy znikają pod teksturą, która nie jest ścianą z miasta.
 - Otwory i tunele, zostało: tunel jest prosty, bez zakrętów i rozgałęzień; pod budynkiem przechodzi, ale jego fundamentów nie widać; ruch uliczny nim nie jeździ (etap 5); tunel nie omija tuneli drogowych i garaży, na które trafi.
 - Tunel przez budynek (uwaga M z 2026-12-30): zrobiony przejazd. Po zburzeniu budynku obudowa przejazdu zostaje.
-- Tunele od nowa (życzenie M z 2026-12-30): krzywa z punktami przekroju (promień, wysokość nawierzchni), loft między nimi, style segmentów i zakończeń do tworzenia. Najpierw analiza i projekt do oceny M, potem kod.
-- Tryby widoku w edytorze (życzenie M z 2026-12-30): wysokość, siatka trójkątów i inne, kilka włączonych naraz tam, gdzie to ma sens. Siatka jest już w `wireframe.js`.
+- Tunele od nowa (życzenie M z 2026-12-30): krzywa z punktami przekroju (promień, wysokość nawierzchni), loft między nimi, style segmentów i zakończeń do tworzenia. Projekt zaakceptowany przez M 2026-12-30: https://claude.ai/artifact/5c64kqpakEe7rQ1UvNAiHm. Kroki: krzywa i punkty, gotowe style, edytor stylów, tunele drogowe z mapy.
+- Tryby widoku w edytorze (życzenie M z 2026-12-30): zrobione, przycisk „Widok” (V).
 - Ulice, zostało: auta, światła i nawigacja kuriera znają tylko dawną sieć (część 2); mosty i tunele drogowe są zablokowane (część 3); mapa w rogu nie pokazuje zmian; buspasów nie ma w panelu.
 - Teren, zostało: nad tunelami drogowymi i garażami nie da się go zmieniać, a mosty nie idą za ziemią (etap 5).
 - Katalogi w bibliotece, zakraplacz (I) i kopia wbudowanej tekstury zrobione 2026-12-30.

@@ -137,18 +137,20 @@ Te trzy dopisuje `map/junctions.mjs`:
 | `gizmo.js`, `transform.js` | strzałki, trzy pierścienie obrotu i uchwyty skali; przesuwanie, obrót, skala, skoki i wpisywane liczby |
 | `brush.js` | malowanie i zamalowywanie otworów |
 | `bore.js` | narzędzie „Tunel”: dwa kliknięcia, przeciąganie wlotów, ustawienia z panelu |
-| `streets.js` | tryb Ulice: wybieranie krzywej i punktów, przesuwanie, rysowanie, odcinki i pasy |
+| `streets.js` | tryb „Drogi i tory”: wybieranie krzywej i punktów, przesuwanie, rysowanie, odcinki i pasy |
 | `sculpt.js` | pędzle terenu: podnieś, obniż, wygładź, wyrównaj, rampa, garby, maluj, przywróć |
 | `library.js`, `shelf.js`, `panels.js`, `names.js` | biblioteka modeli i tekstur; półka na dole z katalogami; panel z prawej; polskie nazwy rodzajów |
 | `history.js`, `draft.js` | wspólne cofanie; wersja robocza w IndexedDB |
 | `surfaces.js` | ściany i dachy jako powierzchnie do malowania: co jest pod kursorem, położenie tekstury, podgląd przy przeciąganiu |
 | `snap.js` | miniatury rzeczy z mapy do biblioteki |
+| `views.js` | widoki nakładane na obraz (wysokość, nachylenie, bez tekstur, poziomice, siatka metryczna): scena rysowana drugi raz tylko dla głębokości, z której każdy piksel zna swoje miejsce na mapie |
 | `minimap.js` | mapa w rogu: obraz `data/overview.webp`, a po przybliżeniu kwadraty rysowane z danych (`map-tile.js` w `map-worker.js`, bez zmian z edytora); powiększa się pod kursorem, kliknięcie przenosi kamerę |
 | `collisions.js`, `places.js` | co stoi w tym samym miejscu; szukanie ulic i zabytków (`data/places.json`) |
 
 - Edytor pokazuje osie jak w Blenderze: X na wschód, Y na północ (`-z` mapy), Z w górę.
 - Zoom, przeciąganie i prędkość lotu biorą się z jednej funkcji `distance` w `main.js`: ząbek kółka zostawia zawsze 85% odległości, a złapany punkt zostaje pod kursorem. WSAD i strzałki trzymają wysokość, z prawym przyciskiem lecą tam, gdzie patrzy kamera, dlatego skróty narzędzi omijają W, A, S, D, Q i E (wyjątek: Shift+D).
 - Edytor wczytuje miasto z `eager: true` (kilka workerów, więcej kwadratów naraz). Gra i demo zostają przy jednym workerze i jednym kwadracie na klatkę, żeby jazda się nie zacinała.
+- Strzałki i podświetlenie narzędzi są w osobnej scenie (`above` w `main.js`), rysowanej po widokach, żeby widok ich nie zabarwiał.
 - „Zagraj tutaj” otwiera grę z `?draft`: gra bierze wtedy zmiany z wersji roboczej w przeglądarce zamiast z `edits.json` i stawia auto w miejscu z adresu.
 
 ### Ulice, chodniki i tory jako krzywe
@@ -272,7 +274,7 @@ Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań 
 - `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
 - `spot`: zrzuty dowolnych miejsc z pliku `F=widoki.json`, `{nazwa: [x, y, z, cel x, y, z]}`
 - `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
-- `node editor.mjs` (ok. 15 min, `PART=move|select|kinds|cuts|gates|tunnel|passage|roads|library|folders|pose|solid|things|built|paint|terrain|play` = jedna część, `move` mierzy kamerę z siedmiu wysokości i kątów, `KINDS=tree,bench` = wybrane rodzaje, `pose` to przechylanie i skala, `solid` budynek zamieniony na model, `QUICK=1` pomija w nim próbę każdego rodzaju; najwyżej dwie części naraz, bo inaczej miasto nie zdąży się wczytać): edytor świata: zaznaczanie, przesuwanie, obrót, powielanie, usuwanie i przywracanie każdego rodzaju obiektu, otwory, atlas ze stu kopiami i teksturami, zapis, odczyt i `publish.mjs`, „Zagraj tutaj”, zrzuty `output/editor_*`
+- `node editor.mjs` (ok. 15 min, `PART=move|select|kinds|cuts|gates|tunnel|passage|roads|library|folders|pose|solid|things|built|paint|terrain|views|play` = jedna część, `move` mierzy kamerę z siedmiu wysokości i kątów, `KINDS=tree,bench` = wybrane rodzaje, `pose` to przechylanie i skala, `solid` budynek zamieniony na model, `QUICK=1` pomija w nim próbę każdego rodzaju; najwyżej dwie części naraz, bo inaczej miasto nie zdąży się wczytać): edytor świata: zaznaczanie, przesuwanie, obrót, powielanie, usuwanie i przywracanie każdego rodzaju obiektu, otwory, atlas ze stu kopiami i teksturami, zapis, odczyt i `publish.mjs`, „Zagraj tutaj”, zrzuty `output/editor_*`
 - `node loading.mjs`: jak szybko edytor wczytuje miasto po skoku i w locie (`NET=` opóźnienie sieci w ms, `MBPS=` łącze)
 - `node city.mjs` (ok. 1 min): mapa bez gry: granica importów, demo z warstwami i bez, zrzuty `output/city_*.jpg`
 - bez przeglądarki: `node world.mjs` (ok. 5 s) baza przeliczona na kwadraty ma dać dokładnie te same wiersze, do tego zmiany obiektów i odczyt `edits.json` w wersji 1, `node streets.mjs [co który kwadrat]` czy każdy wiersz ulicy należy do jednej krzywej z bazy i czy linie wychodzą te same, `node jn.mjs ../game/city/data` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node lights.mjs [minuty] [miejsce]` skrzyżowania: pojazdy wjeżdżające w siebie, przejazdy na czerwonym, przepustowość, czekanie i czas procesora (`WHERE=5` = najgorsze miejsca, `PAIRS=1` = opis par, `SEED=1` = powtarzalny przebieg; zatory widać dopiero po ok. 10 minutach ruchu na Kaponierze), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node smooth.mjs ../game/city/data [-v]` równość dróg i torów: odstępstwo nawierzchni od profilu, zmiana nachylenia na 8 m, spadki (`-v` = 30 najgorszych miejsc; przy tunelach bywają fałszywe trafienia), `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/city/data/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/city/data/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
