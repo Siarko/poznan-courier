@@ -4,6 +4,7 @@ export async function moving(ok) {
   const { p, close, errors } = await open('', 'editor.html'), run = (f, a) => p.evaluate(f, a); await p.setViewportSize({ width: 1280, height: 720 });
   const calm = (n = 40) => run(n => { for (let i = 0; i < n; i++) demo.step(.05); }, n), at = () => run('demo.cam.position.toArray().map(v => v / demo.map.city.scale)'), gap = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])), table = [];
   try {
+    ok('no fog hides the city from afar', await run('!demo.scene.fog'));
     await run("document.body.classList.remove('shelf')"); await p.mouse.move(640, 400);
     for (const [h, pitch] of [[25, -20], [60, -10], [60, -60], [200, -30], [600, -15], [600, -70], [1500, -45]]) {
       const place = `20,${h},60,0,${pitch}`; await run(place => fly(place), place).catch(e => { if (!/did not load/.test(e.message)) throw e; }); const goTo = () => run(place => { const [x, y, z, heading, pitch] = place.split(',').map(Number); demo.free.goTo({ x, y, z, heading, pitch }); demo.free.v.set(0, 0, 0); }, place); await goTo();
