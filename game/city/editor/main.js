@@ -61,6 +61,7 @@ function dress(list, key, what = builtOf(key)?.use == 'roof' ? ROOF_FACE : 'wall
 const surfaces = createSurfaces({ scene, cam, city, objects }); let scope = 'face', active = null, sliding = null, faceShape = null;
 const activeNow = () => { const o = tool == 'paint' && mode == 'objects' && active && objects.get(active.id); return o ? { o, key: active.key } : null; };
 app.surface = () => { const q = activeNow(), f = q && surfaces.frameOf(q.o, q.key); return f ? { ...q, ...f, look: sliding?.now || surfaces.lookOf(q.o, q.key) } : null; };
+app.colorOf = (o, part) => { const b = objects.drawn(o)?.b, c = part == 'wall' ? b?.col : b?.rc; return c && '#' + c.map(v => Math.round((v / 255) ** (1 / 2.2) * 255).toString(16).padStart(2, '0')).join(''); };
 app.adjust = (change, name = 'Położenie tekstury') => { const q = activeNow(); if (q) surfaces.write(q.o, q.key, change, name); }; app.fit = what => { const q = activeNow(); if (q) app.adjust(surfaces.fit(q.o, q.key, what)); }; app.scope = v => { if (v) { scope = v; aimed = null; refresh(); } return scope; };
 function surfaceUnder(way) { const q = targetAt(way); if (q?.o?.kind != 'building') return q?.o ? { other: q.o } : null; const hit = view.trace(way, 1500, solidBut); return hit && surfaces.under(q.o, way, hit); }
 function paintAt(f) {
@@ -213,7 +214,7 @@ function aimBrush() {
   const p = metres(hit), r = $('size').value / 2 * K, loop = [], flat = stroke || p.y - city.H(hit.x, hit.z) > K; let low = p.y; for (let i = 0; i < 64; i++) { const x = hit.x + cos(i * PI / 32) * r, z = hit.z + sin(i * PI / 32) * r, y = city.H(x, z); low = min(low, y); loop.push(x, (flat ? p.y : y) + .15, z); } glow.disc(hit.x, hit.z, r, low - 2 * K, p.y + ABOVE * K, loop, brushTool == 'mend' ? MEND : CUT, cam); return true;
 }
 function marks() {
-  frames++; minimap.draw(); brush.show(); if (!aimBrush()) glow.hide(); bodies.tick(records); point(); const l = mode == 'objects' ? movable() : [], op = transform.op, p = op ? transform.at : l.length ? transform.pivotOf(l) : null, arrows = tool == 'move' || tool == 'select' || tool == 'insert';
+  frames++; if (frames % 30 == 0) panels.refreshHues(); minimap.draw(); brush.show(); if (!aimBrush()) glow.hide(); bodies.tick(records); point(); const l = mode == 'objects' ? movable() : [], op = transform.op, p = op ? transform.at : l.length ? transform.pivotOf(l) : null, arrows = tool == 'move' || tool == 'select' || tool == 'insert';
   if (p) gizmo.show(transform.world(p), op ? op.rot : onAxis(), { move: op ? op.kind == 'move' : arrows, turn: op ? op.kind == 'turn' : tool == 'turn' || arrows }); else gizmo.hide(); gizmo.mark(op ? op.axis || (op.kind == 'turn' ? 'turn' : 'plane') : hover && !looking && !press ? gizmo.pick(cam.position, wayOf(hover)) : null); if (gizmo.group.visible && !op && hover && gizmo.pick(cam.position, wayOf(hover))) pointed = [];
   $('value').hidden = !op?.moved; if (op?.moved) { $('value').textContent = transform.text() + (op.typed ? '  ⌨' : ''); Object.assign($('value').style, { left: (hover?.clientX ?? innerWidth / 2) + 18 + 'px', top: (hover?.clientY ?? innerHeight / 2) + 16 + 'px' }); }
 }
