@@ -9,9 +9,9 @@ import { createWireframe } from './wireframe.js';
 const START = '-60,75,190,15,-22';
 
 /* The map in a page with a free camera: keys fly while flying(code) is true (arrows always), level() keeps them at one height, pace() multiplies their speed, the wheel changes speed unless the page has its own use for it; what the pointer does is up to the page. */
-export function createViewer({ canvas, traffic = true, garages = true, edits = null, stencil = false, flying = () => true, level = () => false, pace, wheel = null }) {
+export function createViewer({ canvas, traffic = true, garages = true, edits = null, stencil = false, flying = () => true, level = () => false, pace, wheel = null, fog = true }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil, powerPreference: 'high-performance' }); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
-  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(62, 1, .6, 7000), coarse = matchMedia('(pointer:coarse)').matches; scene.fog = new THREE.Fog(0, 300, coarse ? 1900 : 3300); cam.layers.enable(1);
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(62, 1, .6, 7000), coarse = matchMedia('(pointer:coarse)').matches; if (fog) scene.fog = new THREE.Fog(0, 300, coarse ? 1900 : 3300); cam.layers.enable(1);
   const fit = () => { renderer.setSize(innerWidth, innerHeight, false); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); }; addEventListener('resize', fit); fit();
   const sky = createSky({ renderer, scene }), water = createWater({ scene }), wire = createWireframe({ renderer, scene, sky: sky.sky });
   const debris = createDebris({ scene, max: 1500, ground: (x, z, y) => city.H(x, z, y) }), map = createMap({ scene, coarse, water: water.mesh, traffic, garages, edits, effects: { debris } }), { city, cars } = map; for (const g of map.groups) g.visible = true;

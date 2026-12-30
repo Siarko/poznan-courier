@@ -21,7 +21,7 @@ import { parseNumber, number, counted } from './names.js';
 const $ = id => document.getElementById(id), canvas = $('c'), { abs, cos, sin, PI, min, max, hypot, round } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), MOST = 500; // objects selected at once
 let noteTimer = 0; const note = (text, stay = false) => { $('note').textContent = text; clearTimeout(noteTimer); if (!stay) noteTimer = setTimeout(() => { $('note').textContent = ''; }, 6000); };
 const saved = await draft.read(); let looking = null;
-const view = createViewer({ canvas, traffic: false, stencil: true, edits: saved?.file || null, flying: code => looking?.fly || code != 'Space' && !transform.op, level: () => !looking?.fly, pace: () => pace(), wheel }), { map, cam, free, scene } = view, { city } = map; view.setTime(1);
+const view = createViewer({ canvas, traffic: false, stencil: true, edits: saved?.file || null, flying: code => looking?.fly || code != 'Space' && !transform.op, level: () => !looking?.fly, pace: () => pace(), wheel, fog: false }), { map, cam, free, scene } = view, { city } = map; view.setTime(1);
 
 const GROUND_LATER = 'Nawierzchnie będzie można nakładać w etapach terenu i dróg.';
 /* ---- state shared by the tools ---- */
