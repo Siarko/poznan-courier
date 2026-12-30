@@ -13,11 +13,13 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Pełny edytor świata (`game/city/editor.html`), etapami. Projekt zatwierdzony przez M 2026-12-30: https://claude.ai/artifact/KRzh3oEhLbWp7rBvYYo8vL. Każdy etap trafia do podglądu. M 2026-12-30: robić dalej według planu, bez pośpiechu.
   1. Obiekty i nowy układ ekranu: zrobione, czeka na ocenę M.
   2. Biblioteka z katalogami, obrót w każdej osi, skalowanie, budynek zamieniany na model: zrobione, czeka na ocenę M.
-  3. Teren. 4. Otwory z zakresem wysokości i tunele. 5. Drogi, tory i mosty. 6. Budowanie od zera i grupy. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
+  3. Teren: pędzle, rampa, garby, malowanie nawierzchni: zrobione, czeka na ocenę M.
+  4. Otwory z zakresem wysokości i tunele. 5. Drogi, tory i mosty. 6. Budowanie od zera i grupy. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
 - Zostało z etapu 1: słup energetyczny przesuwa się bez przewodów; komin, maszt i słup nie mają podglądu w ruchu; sygnalizatory można tylko usuwać; ruch uliczny nie wie o przesuniętych obiektach.
 - Do sprawdzenia na prawdziwym modelu od M. Dotąd edytor widział tylko model próbny, napisany ręcznie według źródeł Blockbench.
 - Uwagi M z 2026-12-30, zrobione: szybsze wczytywanie, mapa 2D w rogu, drzewa, auta i słupy w bibliotece, malowanie teksturami (ściana, wszystkie ściany, cały budynek, rodzaj ścian w całym mieście; przesunięcie, obrót, skala, dopasowanie).
-- Tekstury, zostało: malowanie ziemi pędzlem (etap 3), zabytki i modele Blockbench (etap 7). Balkony i gzymsy znikają pod teksturą, która nie jest ścianą z miasta.
+- Tekstury, zostało: zabytki i modele Blockbench (etap 7). Balkony i gzymsy znikają pod teksturą, która nie jest ścianą z miasta.
+- Teren, zostało: nad tunelami i garażami nie da się go zmieniać (tunele w etapie 4), a mosty nie idą za ziemią (etap 5).
 - Katalogi w bibliotece, zakraplacz (I) i kopia wbudowanej tekstury zrobione 2026-12-30.
 - Przechylanie w każdej osi i skalowanie zrobione 2026-12-30. Skalowanie zabytków dopiero w etapie 7.
 - Budynek zamienia się na model z kostek przyciskiem albo przy pierwszym przechyleniu (2026-12-30). W budynkach powyżej ok. 100 m kostka ma ponad 20 cm, więc okna są mniej równe.

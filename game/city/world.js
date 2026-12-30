@@ -38,7 +38,7 @@ export function buildingOf(b, o) {
 const area = r => { let s = 0; for (let i = 0; i < r.length; i += 2) { const j = (i + 2) % r.length; s += r[i] * r[j + 1] - r[j] * r[i + 1]; } return s; };
 const wound = (r, up) => { if (area(r) > 0 == up) return r; const o = []; for (let i = r.length - 2; i >= 0; i -= 2) o.push(r[i], r[i + 1]); return o; };
 /* [height of the entrance, lowest corner]; the former is the 60th percentile, so that a house on a slope is not buried */
-function sitsOn(outline, H) { const r = outline[0], h = []; for (let i = 0; i <= r.length; i += 2) h.push(H(r[i % r.length], r[i % r.length + 1])); h.sort((a, b) => a - b); const k = (h.length - 1) * .6, i = floor(k); return [h[i] + ((h[i + 1] ?? h[i]) - h[i]) * (k - i), h[0]]; }
+export function sitsOn(outline, H) { const r = outline[0], h = []; for (let i = 0; i <= r.length; i += 2) h.push(H(r[i % r.length], r[i % r.length + 1])); h.sort((a, b) => a - b); const k = (h.length - 1) * .6, i = floor(k); return [h[i] + ((h[i + 1] ?? h[i]) - h[i]) * (k - i), h[0]]; }
 function buildingRow(q, o, H) {
   const rings = q.outline.map((r, i) => wound(ringFrom(r, o), i == 0)), roof = q.ridge ? max(0, ROOFS.indexOf(q.roof)) : 0, sits = q.sits || sitsOn(q.outline, H); let top;
   if (roof) { const [x, z, u, v, a] = q.ridge; top = [round((x - o[0]) * 10), round((z - o[1]) * 10), round(u * 10), round(v * 10), round(a * 1000)]; } else { const holes = []; let n = 0; for (const r of rings) { if (n) holes.push(n); n += r.length / 2; } top = earcut(rings.flat(), holes); }
@@ -101,9 +101,11 @@ export function tilesOf(e) { if (e.id.startsWith('landmark:')) return []; const 
    H: ground height, needed only by objects that were moved or added. Rows of other kinds pass through unchanged. */
 export function compileTile(key, D, bases, edits, H) {
   const o = corner(key), out = { ...D }, list = { b: [], f: [] }; for (const k in THINGS) list[k] = [];
-  eachObject(key, bases, edits, (q, was) => { const k = keyOf(q), s = settle(q), row = k == 'b' ? buildingRow(s, o, H) : k == 'f' ? fenceRow(s, o) : rowOf(q, o), own = q !== was || q.look || q.x != null && shaped(q) || q.y != null || leaning(q) || moved(q) ? ownOf(q, was, H) : null; if (own) row.own = own; list[k].push(row); });
+  eachObject(key, bases, edits, (q, was) => { const k = keyOf(q), s = settle(q), row = k == 'b' ? seated(buildingRow(s, o, H), s, q) : k == 'f' ? fenceRow(s, o) : rowOf(q, o), own = q !== was || q.look || q.x != null && shaped(q) || q.y != null || leaning(q) || moved(q) ? ownOf(q, was, H) : null; if (own) row.own = own; list[k].push(row); });
   const trees = list.t.filter(r => r.own); if (trees.length) out.ownTrees = new Map(trees.map(r => [r.join(), r.own])); for (const k in list) if (k in D || list[k].length) out[k] = k == 't' ? list[k].flat() : list[k]; return out;
 }
+/* fresh: the building was set on the ground as H has it, others stand as in the base */
+const seated = (row, s, q) => { row.fresh = !s.sits || q.y != null; return row; };
 /* the row of one building without the rest of its tile */
 export function buildingAlone(key, q, was, H) { const row = buildingRow(settle(q), corner(key), H), own = q !== was || moved(q) ? ownOf(q, was, H) : null; if (own) row.own = own; return row; }
 const keyOf = q => q.kind == 'building' ? 'b' : q.kind == 'fence' ? 'f' : KEY_OF.get(q.kind)[0];

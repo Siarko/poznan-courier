@@ -21,6 +21,8 @@ export function createHighlight(scene) {
   const show = (geometry, color, strength) => { hide(); for (const o of volume) { o.geometry = geometry; o.visible = true; } tint.color.set(color); tint.opacity = strength; strokes[1].material.color.set(color); };
   return {
     hide,
+    /* only lines, closed loops in world units */
+    lines(loops, color, cam) { hide(); strokes[1].material.color.set(color); outline(loops, cam); },
     /* everything in world units; loop: the edge drawn on the surface */
     disc(x, z, r, y0, y1, loop, color, cam, strength = .5) { show(round, color, strength); for (const o of volume) { o.position.set(x, y0, z); o.scale.set(r, y1 - y0, r); } outline([loop], cam); },
   };

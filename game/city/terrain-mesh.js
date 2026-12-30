@@ -69,6 +69,10 @@ export class Triangulation {
   refine(h, tolerance) { this.refineBorder(h, tolerance); this.changed = []; for (let e = 0; e < this.tri.length; e += 3) this.changed.push(e); this.settle(h, tolerance); }
   /* full detail at the given points, after their heights have changed */
   densify(h, points, tolerance) { this.changed = []; for (const p of points) if (!this.used[p]) this.insert(p); this.settle(h, tolerance); }
+  /* makes the triangles that reach into the rectangle follow new heights */
+  refit(h, [x0, z0, x1, z1], tolerance) {
+    const S = this.size, { tri } = this; this.changed = []; for (let e = 0; e < tri.length; e += 3) { const a = tri[e] % S, b = tri[e + 1] % S, c = tri[e + 2] % S; if (Math.max(a, b, c) < x0 || Math.min(a, b, c) > x1) continue; const p = tri[e] / S | 0, q = tri[e + 1] / S | 0, r = tri[e + 2] / S | 0; if (Math.max(p, q, r) >= z0 && Math.min(p, q, r) <= z1) this.changed.push(e); } this.settle(h, tolerance);
+  }
   /* triangles plus a skirt; skirt vertices follow the grid in the order top, bottom, left, right */
   index() {
     const S = this.size, n = S - 1, { tri, half } = this, out = tri.slice();
@@ -87,6 +91,6 @@ export function terrainLevels(h, size) {
 }
 /* one index buffer for all levels; ranges holds [start, count] of each */
 export function levelIndex(levels) {
-  const lists = levels.map(t => t.index()), index = new Uint16Array(lists.reduce((n, l) => n + l.length, 0)), ranges = []; let at = 0;
+  const lists = levels.map(t => t.index()), index = new (levels[0].size > 255 ? Uint32Array : Uint16Array)(lists.reduce((n, l) => n + l.length, 0)), ranges = []; let at = 0;
   for (const l of lists) { index.set(l, at); ranges.push([at, l.length]); at += l.length; } return { index, ranges };
 }

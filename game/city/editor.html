@@ -4,7 +4,7 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script></head><body class="shelf">
 <canvas id="c" tabindex="-1"></canvas>
 <header id="top" class="panel"><b>Edytor świata</b><button id="undo" disabled>Cofnij</button><button id="redo" disabled>Ponów</button>
-<div id="modes"><button data-mode="objects">Obiekty</button><button data-mode="terrain" disabled title="Kolejny etap prac">Teren</button><button data-mode="cuts">Otwory i tunele</button><button data-mode="roads" disabled title="Kolejny etap prac">Drogi i tory</button></div><span class="gap"></span>
+<div id="modes"><button data-mode="objects">Obiekty</button><button data-mode="terrain">Teren</button><button data-mode="cuts">Otwory i tunele</button><button data-mode="roads" disabled title="Kolejny etap prac">Drogi i tory</button></div><span class="gap"></span>
 <div id="find"><input id="search" type="text" placeholder="Szukaj miejsca" aria-label="Szukaj ulicy, zabytku albo współrzędnych" autocomplete="off"><ul id="found" hidden></ul></div>
 <button id="count">Zmiany: 0</button><button id="open">Otwórz plik</button><button id="save">Zapisz plik</button><button id="play">Zagraj tutaj</button></header>
 <nav id="tools" class="panel" aria-label="Narzędzia">
@@ -16,6 +16,14 @@
 <button data-tool="paint" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 14l8-8 3 3-8 8H3zM12 4l2-2 4 4-2 2"/></svg>Maluj</button>
 <button data-tool="take" data-of="objects" title="Weź model albo teksturę z mapy (I)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17l1-4 7-7 3 3-7 7zM10 5l5 5M12 7l2-3a2 2 0 0 1 3 3l-3 2"/></svg>Pobierz</button>
 <button data-tool="remove" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V3h4v3M6 6l1 11h6l1-11"/></svg>Usuń</button>
+<button data-tool="raise" data-of="terrain" title="Podnieś (z Shiftem obniża)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 16c4 0 5-6 8-6s4 6 8 6M10 7V2M7.5 4.5L10 2l2.5 2.5"/></svg>Podnieś</button>
+<button data-tool="lower" data-of="terrain" title="Obniż (z Shiftem podnosi)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 8c4 0 5 6 8 6s4-6 8-6M10 3v6M7.5 6.5L10 9l2.5-2.5"/></svg>Obniż</button>
+<button data-tool="smooth" data-of="terrain"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 7c3-3 5 3 8 0s5-3 8 0M2 14h16"/></svg>Wygładź</button>
+<button data-tool="level" data-of="terrain"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 13h16M5 13V7M15 13V5M10 13v-3"/></svg>Wyrównaj</button>
+<button data-tool="ramp" data-of="terrain"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 16h16V6z"/></svg>Rampa</button>
+<button data-tool="bumps" data-of="terrain"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M1 14l3-5 3 4 3-8 4 8 2-3 3 4"/></svg>Garby</button>
+<button data-tool="cover" data-of="terrain" title="Maluj nawierzchnię"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 14l8-8 3 3-8 8H3zM12 4l2-2 4 4-2 2"/></svg>Maluj</button>
+<button data-tool="restore" data-of="terrain" title="Przywróć teren z mapy"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10a6 6 0 1 1 2 4M4 6v4h4"/></svg>Przywróć</button>
 <button data-tool="cut" data-of="cuts"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14v10H3zM7 8h6v4H7z"/></svg>Wytnij</button>
 <button data-tool="mend" data-of="cuts"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10a6 6 0 1 1 2 4M4 6v4h4"/></svg>Zamaluj</button>
 </nav>
@@ -45,6 +53,9 @@
 <div class="body" data-page="brush" hidden><h2 id="brushTitle"></h2><label>Szerokość pędzla: <output id="sizeText"></output><input type="range" id="size" min="1" max="40" step="0.5" value="6"></label>
 <div id="layers"><h3>Co wycina</h3><p><label><input type="checkbox" id="walls" checked>budynki, mosty i płoty</label></p><p><label><input type="checkbox" id="things" checked>drzewa, auta, latarnie i drobiazgi</label></p><p><label><input type="checkbox" id="earth">ziemia</label></p><label class="line" id="depthRow" hidden><span>Głębokość dołu (m)</span><input id="depth" type="text" inputmode="decimal" value="2"></label></div>
 <p class="hint">Tunel w górce i otwory z zakresem wysokości dojdą w kolejnym etapie.</p></div>
+<div class="body" data-page="terrain" hidden><h2 id="sculptTitle"></h2><p id="sculptAbout" class="hint"></p><label>Średnica pędzla: <output id="wideText"></output><input type="range" id="wide" min="0" max="100" step="1" value="50"></label><label id="powerBox">Siła: <output id="powerText"></output><input type="range" id="power" min="5" max="100" step="5" value="50"></label><label>Miękkość brzegu: <output id="softText"></output><input type="range" id="soft" min="0" max="100" step="5" value="80"></label>
+<label class="line" id="flatBox"><span>Wysokość (m)</span><input id="flat" type="text" inputmode="decimal" placeholder="z kliknięcia"></label><div class="line whole" id="coverBox"><span id="coverName"></span></div><div id="restoreBox"><h3>Co przywraca</h3><p><label><input type="checkbox" id="backShape" checked>kształt ziemi</label></p><p><label><input type="checkbox" id="backSurface" checked>nawierzchnię</label></p></div>
+<p class="hint">Ulice, tory, budynki i drzewa idą za ziemią. Rzeczy z wpisaną wysokością, mosty, tunele i garaże podziemne zostają na swoim miejscu.</p></div>
 <div class="body" data-page="list" hidden><input id="filter" type="text" placeholder="Szukaj na liście" aria-label="Szukaj na liście"><h3>Co można zaznaczać</h3><div id="groups" class="chips"></div><h3>Co widać</h3><p><label><input type="checkbox" data-show="trees" checked>drzewa</label></p><p><label><input type="checkbox" data-show="buildings" checked>budynki i płoty</label></p><p><label><input type="checkbox" data-show="props" checked>drobiazgi i auta</label></p><h3 id="listTitle"></h3><ul id="list" class="items"></ul></div>
 <div class="body" data-page="changes" hidden><p id="noChanges" class="hint">Nie ma jeszcze żadnych zmian.</p><ul id="changes" class="items"></ul><p class="hint">Zmiany zapisują się same w tej przeglądarce. Na mapę dla wszystkich trafiają po wgraniu zapisanego pliku <b>edits.json</b> do repozytorium.</p><button id="reset">Porzuć wszystkie zmiany</button></div>
 </aside>

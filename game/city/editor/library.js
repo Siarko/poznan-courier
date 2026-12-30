@@ -32,7 +32,7 @@ export function createLibrary({ city, history, note, changed, snap }) {
   }
   async function importTexture(blob, name, key = null, more = {}) {
     if (!key && textures.size >= MOST_TEXTURES) { note(`W bibliotece mieści się najwyżej ${MOST_TEXTURES} tekstur.`); return null; } let p; try { p = await pictureOf(blob); } catch { note('Nie udało się odczytać tego obrazu. Użyj pliku PNG, JPG albo WebP.', true); return null; } history.begin(key ? 'Podmiana tekstury' : 'Dodanie tekstury'); const old = textures.get(key); key ??= newId();
-    city.setTextures([[key, { name, author: '', licence: '', width: 6, rough: .85, glow: 0, tint: false, ...old, ...p, ...more }]]); changed(); note(old ? 'Podmieniono teksturę we wszystkich miejscach.' : 'Tekstura jest w bibliotece. Kliknij nią budynek albo wybierz, co ma zastąpić w całym mieście.'); return key;
+    city.setTextures([[key, { name, author: '', licence: '', width: 6, rough: .85, glow: 0, tint: false, ...old, ...p, ...more }]]); changed(); note(old ? 'Podmieniono teksturę we wszystkich miejscach.' : more.uses ? 'Nawierzchnia jest w bibliotece. Maluj nią ziemię.' : 'Tekstura jest w bibliotece. Kliknij nią budynek albo wybierz, co ma zastąpić w całym mieście.'); return key;
   }
   /* a texture of the city as one of our own: walls and roofs keep taking the colour of the building, grounds have theirs in the picture */
   async function copyTexture(key) {
