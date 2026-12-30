@@ -9,7 +9,9 @@ import { Batch, M4, CYL } from './batch.js';
 import { floorUnder, overGarage, dropGarages } from './garages.js';
 import { SITES } from './landmarks.js';
 import { tilesOf, middleOf, lookAt, FENCES, KEY_OF, WALLS as WALL_KINDS } from './world.js';
+import { GROUND_LAYERS } from './built-textures.js';
 import { createWallTextures } from './wall-textures.js';
+import { usesOf } from './surface.js';
 import { gone, objectsAt, fencePlace, WALLS, THINGS, masks, tileKey, cutAt, setMask, placeSite, siteHome, landmarkOf, MOST_TEXTURES, applyEdit, decodeEdits, siteOf, models, shapes, textures, materials, pictures, objects } from './edits.js';
 import { CUT_GLSL, cutTexture, cutDepthMaterial, fillTexture, touched, pits, cap, pitFloor } from './cut-view.js';
 import { FULL, withBand, createView, buildKit, Scatter, Pool, IndexLevel } from './lod.js';
@@ -38,7 +40,7 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   const onDone = o => { flight = Math.max(0, flight - 1); ready.push(o); };
 
   /* 16 px per window, 1 px = one voxel of about 20 cm */
-  const N = 128, LAY = 16, col = new Uint8Array(N * N * 4 * LAY), emi = new Uint8Array(N * N * 4 * LAY); let sd = 9; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+  const N = 128, LAY = OWN, col = new Uint8Array(N * N * 4 * LAY), emi = new Uint8Array(N * N * 4 * LAY); let sd = 9; const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
   const LIT = ['#ffd890', '#ffc36b', '#fff0cf', '#cfe2ff'], GL = ['#4a5a64', '#3d4a54', '#56666e', '#333f49', '#6f8794'], BL = ['#86a9b8', '#6f93a4', '#94b4c0', '#5d8194', '#7aa0b2'];
   /* f(b, i, j, window): b(x,y,w,h,color) paints inside the cell of window i on floor j, measured from the top of the cell */
   const paint = (l, f, bg) => { for (const em of [0, 1]) { sd = 100 + l * 7; const c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = em ? '#000' : '#fff'; g.fillRect(0, 0, N, N); if (!em && bg) bg((x, y, w, h, q) => { g.fillStyle = q; g.fillRect(x, y, w, h); }); for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) { const X = i * 16, Y = N - (j + 1) * 16, b = (x, y, w, h, q) => { if (em) return; g.fillStyle = q; g.fillRect(X + x, Y + y, w, h); }, win = (x, y, w, h, set = GL, p = .4) => { const a = rnd(), k = rnd(); if (em) { if (a < p) { g.fillStyle = LIT[k * 4 | 0]; g.globalAlpha = .5 + k * .5; g.fillRect(X + x, Y + y, w, h); g.globalAlpha = 1; } return; } g.fillStyle = set[k * set.length | 0]; g.fillRect(X + x, Y + y, w, h); g.fillStyle = '#ffffff38'; g.fillRect(X + x, Y + y, w, 2); g.fillRect(X + x, Y + y + 2, 1, h - 4); }; f(b, i, j, win); } const d = g.getImageData(0, 0, N, N).data, o = em ? emi : col; for (let y = 0; y < N; y++) o.set(d.subarray((N - 1 - y) * N * 4, (N - y) * N * 4), (l * N + y) * N * 4); } };
@@ -57,6 +59,12 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   paint(4, (b, i, j, win) => { if (j % 2 == 0 && i % 2 == 0) win(1, 5, 14, 4, GL, .25); if (!j && i % 4 == 3) { b(2, 3, 12, 13, '#7d8488'); for (let y = 4; y < 16; y += 3) b(2, y, 12, 1, '#00000030'); } }, b => { for (let x = 0; x < N; x += 4) b(x, 0, 1, N, '#00000022'); });
   paint(5, () => { }, noise(420, 2, 1, .045)); paint(6, () => { }, noise(900, 2, 2, .06)); paint(7, () => { }, b => { for (let y = 0; y < N; y += 4) { for (let x = (y / 4 % 2) * 2; x < N; x += 4) b(x, y, 4, 4, `rgba(0,0,0,${rnd() * .2})`); b(0, y + 3, N, 1, '#0000004a'); } });
   paint(14, (b, i, j) => { for (let y = 0; y < 16; y += 4) b(1, y, 14, 2, '#7a6350'); b(3, 0, 1, 16, '#5a4a40'); b(12, 0, 1, 16, '#5a4a40'); }, b => { b(0, 0, N, N, '#857b70'); noise(2600, 1, 1, .16)(b); });
+  const G = GROUND_LAYERS;
+  paint(G.turf, () => { }, b => { for (let i = 0; i < 5200; i++) { const k = rnd(); b(rnd() * N | 0, rnd() * N | 0, 1, 1 + (rnd() * 2 | 0), k > .5 ? `rgba(255,255,210,${(k - .5) * .5})` : `rgba(0,20,0,${(.5 - k) * .6})`); } });
+  paint(G.furrows, () => { }, b => { for (let y = 0; y < N; y += 4) { b(0, y, N, 1, '#00000030'); b(0, y + 2, N, 1, '#ffffff28'); } noise(1500, 1, 1, .08)(b); });
+  paint(G.sand, () => { }, b => { noise(3200, 1, 1, .07)(b); noise(120, 5, 1, .05)(b); });
+  paint(G.slabs, () => { }, b => { for (let y = 0; y < N; y += 4) for (let x = 0; x < N; x += 4) b(x, y, 4, 4, `rgba(${rnd() > .5 ? '255,255,255' : '0,0,0'},${rnd() * .12})`); for (let q = 0; q < N; q += 4) { b(0, q, N, 1, '#00000026'); b(q, 0, 1, N, '#00000026'); } });
+  paint(G.asphalt, () => { }, noise(4200, 1, 1, .1)); paint(G.gravel, () => { }, b => { noise(3600, 2, 1, .13)(b); noise(1600, 1, 1, .2)(b); });
   /* lamps in tunnels, lit all day */
   paint(15, () => { }); emi.fill(255, 15 * N * N * 4);
   const arr = d => { const t = new THREE.DataArrayTexture(d, N, N, LAY); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; }, U = { fac: { value: arr(col) }, emt: { value: arr(emi) }, emk: { value: 0 }, own: { value: null }, ownLook: { value: Array.from({ length: MOST_TEXTURES }, () => new THREE.Vector4()) } }, own = createWallTextures(U);
@@ -286,7 +294,7 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   const FACES = ['picture', 'width', 'tint', 'slot'];
   async function setTextures(list, walls = null) {
     const were = new Map(list.map(([k]) => [k, textures.get(k)])), before = { ...materials }; tell({ textures: list, ...(walls && { materials: walls }) }); await own.show(list.map(q => q[0]));
-    const other = new Set([...were].filter(([k, q]) => FACES.some(f => q?.[f] !== textures.get(k)?.[f])).map(q => q[0])), all = Object.values(materials).some(k => other.has(k)) || WALL_KINDS.some(k => before[k] !== materials[k]), l = new Set(); for (const [k, list] of objectsAt) if (list.some(q => other.has(q.texture ?? q.set?.texture))) l.add(k);
+    const other = new Set([...were].filter(([k, q]) => FACES.some(f => q?.[f] !== textures.get(k)?.[f])).map(q => q[0])), all = Object.values(materials).some(k => other.has(k)) || WALL_KINDS.some(k => before[k] !== materials[k]), l = new Set(); for (const [k, list] of objectsAt) if (list.some(q => usesOf(q).some(k => other.has(k)))) l.add(k);
     for (const t of nearest()) if (all || l.has(t.i + '_' + t.j)) refresh(t);
   }
   const nearest = () => [...tiles.values()].sort((a, b) => rectD(a.i, a.j, seen.x / K, seen.z / K) - rectD(b.i, b.j, seen.x / K, seen.z / K));
@@ -368,7 +376,7 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
     setTime(t) { lm.setTime(t); U.emk.value = t.em; const k = t.st ? 1 : t.sun[1] < .4 ? .3 : 0; poolM.opacity = k * .55; headM.color.set(0xffd9a0).multiplyScalar(k ? .9 + k * 2.4 : .75); lamps.power(1.3 + k * .4); glows.enabled = k > 0; glows.dirty = true; },
     progress(x, z, r) { x /= K; z /= K; r /= K; let a = 0, b = 0; const n = Math.ceil(r / T) + 1, I = Math.floor((x + R) / T), J = Math.floor((z + R) / T); for (let i = I - n; i <= I + n; i++) for (let j = J - n; j <= J + n; j++) if (rectD(i, j, x, z) < r) { b++; if (tiles.get(KEY(i, j))?.ok) a++; } return a / b; },
     radar(g, x, z, r) { for (const t of tiles.values()) if (t.ok && rectD(t.i, t.j, x / K, z / K) * K < r) g.drawImage(t.mini, (t.i * T - R) * K, (t.j * T - R) * K, T * K + 1, T * K + 1); },
-    get scale() { return K; }, setScale(k) { if (k == K) return; for (const t of [...tiles.values()]) drop(t); tiles.clear(); lm.rescale(); K = k; },
+    wallMaterial: bMat.plain, get scale() { return K; }, setScale(k) { if (k == K) return; for (const t of [...tiles.values()]) drop(t); tiles.clear(); lm.rescale(); K = k; },
     stats: () => ({ detailed: [...tiles.values()].filter(t => t.hi).length, tileCount: [...tiles.values()].filter(t => t.ok).length, queued: ready.length, inFlight: flight, worker: workers.length > 0, errors: bad }),
   };
   return api;

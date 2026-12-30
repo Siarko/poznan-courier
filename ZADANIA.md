@@ -16,7 +16,10 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
   3. Teren. 4. Otwory z zakresem wysokości i tunele. 5. Drogi, tory i mosty. 6. Budowanie od zera i grupy. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
 - Zostało z etapu 1: słup energetyczny przesuwa się bez przewodów; komin, maszt i słup nie mają podglądu w ruchu; sygnalizatory można tylko usuwać; ruch uliczny nie wie o przesuniętych obiektach.
 - Do sprawdzenia na prawdziwym modelu od M. Dotąd edytor widział tylko model próbny, napisany ręcznie według źródeł Blockbench.
-- Zostało z atlasu: przekroje ulic (razem z drogami), tekstury dachów i ziemi, wczytywanie z atlasu tylko modeli z okolicy (dziś wszystkie są w `edits.json`, warto przy kilkudziesięciu dużych).
+- Uwagi M z 2026-12-30, zrobione: szybsze wczytywanie, mapa 2D w rogu, drzewa, auta i słupy w bibliotece, malowanie teksturami (ściana, wszystkie ściany, cały budynek, rodzaj ścian w całym mieście; przesunięcie, obrót, skala, dopasowanie).
+- Tekstury, zostało: malowanie ziemi pędzlem (etap 3), zabytki i modele Blockbench (etap 7). Balkony i gzymsy znikają pod teksturą, która nie jest ścianą z miasta.
+- Z biblioteki nie da się postawić sygnalizatorów, przejść dla pieszych, przewodów i fontann, a budynki z mapy tylko się powiela.
+- Zostało z atlasu: przekroje ulic (razem z drogami), wczytywanie z atlasu tylko modeli z okolicy (dziś wszystkie są w `edits.json`, warto przy kilkudziesięciu dużych).
 - Do etapu 8 mapa zostaje na danych z 26.12.2026.
 - Na końcu: osobne repozytorium z `game/city/`, `map/` i testami mapy. Większość testów mapy nadal uruchamia całą grę, trzeba je wtedy przenieść na demo.
 

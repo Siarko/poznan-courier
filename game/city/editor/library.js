@@ -2,14 +2,14 @@ import { SITES, isBridge } from '../landmarks.js';
 import { parse, loadTextures, voxelize } from '../bbmodel.js';
 import { SIZE } from '../wall-textures.js';
 import { models, objects, shapes, textures, pictures, materials, MOST_TEXTURES, landmarkOf, keepPicture, packProject, unpackProject } from '../edits.js';
-import { newId, BUILT_NAMES, MAP_THINGS } from './names.js'; import { builtOf, builtKeys } from '../built-textures.js'; import { WALL, ROOF, LAND, ROAD } from '../tile.js';
+import { usesOf } from '../surface.js'; import { newId, BUILT_NAMES, MAP_THINGS } from './names.js'; import { builtOf, builtKeys } from '../built-textures.js'; import { WALL, ROOF, LAND, ROAD } from '../tile.js';
 const { min, max, round, floor, random } = Math, PIECE = 6, THING_OF = new Map(MAP_THINGS.map(q => [q.type || q.kind + (q.shape ?? ''), { ...q, built: true }])), DATA = new URL('../data/', import.meta.url), WRONG = { compressed: 'Ten plik jest skompresowany. Zapisz projekt w Blockbench jeszcze raz bez kompresji.', 'not a model': 'To nie jest projekt Blockbench (.bbmodel).', empty: 'W tym modelu nie ma widocznych części.' };
 export const SITE_KEYS = Object.keys(SITES).filter(k => !isBridge(k) && !SITES[k].added);
 
 /* Models and textures of the library. An entry is { type: models | landmarks | things | textures, key }.
    snap(mesh): address of a picture of something that is not on the map */
 export function createLibrary({ city, history, note, changed, snap }) {
-  const entryOf = ({ type, key }) => type == 'textures' ? textures.get(key) || builtOf(key) && { ...builtOf(key), built: true, name: BUILT_NAMES[key.slice(6)] } : type == 'models' ? shapes.get(key) : type == 'things' ? THING_OF.get(key) : SITES[key], modelOf = ({ type, key }) => type == 'models' ? key : type == 'landmarks' ? 'landmark:' + key : null, copiesOf = e => e.type == 'things' ? [...objects.values()].filter(q => ofThing(q) == e.key).map(q => q.id) : [...models].filter(([, m]) => m.model == modelOf(e)).map(q => 'u:' + q[0]), dressed = key => [...objects.values()].filter(o => (o.texture ?? o.set?.texture) == key);
+  const entryOf = ({ type, key }) => type == 'textures' ? textures.get(key) || builtOf(key) && { ...builtOf(key), built: true, name: BUILT_NAMES[key.slice(6)] } : type == 'models' ? shapes.get(key) : type == 'things' ? THING_OF.get(key) : SITES[key], modelOf = ({ type, key }) => type == 'models' ? key : type == 'landmarks' ? 'landmark:' + key : null, copiesOf = e => e.type == 'things' ? [...objects.values()].filter(q => ofThing(q) == e.key).map(q => q.id) : [...models].filter(([, m]) => m.model == modelOf(e)).map(q => 'u:' + q[0]), dressed = key => [...objects.values()].filter(o => usesOf(o).includes(key));
   const ofThing = q => !q.kind || q.gone ? null : q.kind == 'fence' ? q.type : q.kind + (THING_OF.has(q.kind + 0) ? city.shapeOf(q) : '');
   /* a place whose look is of this shape; the other traits of a tree, a bush or a car are left to chance */
   function lot(kind, shape = 0, draw = random) { for (;;) { const look = [0, 0].map(() => floor(draw() * 4999) / 10); if (city.shapeOf({ kind, look }) == shape) return look; } }
@@ -37,10 +37,11 @@ export function createLibrary({ city, history, note, changed, snap }) {
   /* change: name, author, licence, and for textures their look */
   function describe({ type, key }, change) { history.begin(type == 'textures' ? 'Zmiana tekstury' : 'Zmiana opisu modelu'); if (type == 'textures') city.setTextures([[key, { ...textures.get(key), ...change }]]); else city.setShape(key, { ...shapes.get(key), ...change }); changed(); }
   function setMaterial(kind, key) { history.begin('Tekstura w całym mieście'); const next = { ...materials }; if (key) next[kind] = key; else delete next[kind]; city.setTextures([], next); changed(); }
-  const bare = q => { const { texture, ...rest } = q; if (q.kind) return rest; const { texture: a, ...set } = q.set, { texture: b, ...was } = q.was || {}; return Object.keys(set).length ? { ...q, set, was } : null; };
+  const without = (q, key) => { const r = { ...q }; if (r.texture == key) delete r.texture; const faces = Object.entries(r.faces || {}).filter(e => e[1].texture != key); if (faces.length) r.faces = Object.fromEntries(faces); else delete r.faces; return r; };
+  const bare = (q, key) => { if (q.kind) return without(q, key); const set = without(q.set, key), was = { ...q.was }; for (const k of ['texture', 'faces']) if (!(k in set)) delete was[k]; return Object.keys(set).length ? { ...q, set, was } : null; };
   function discard(e) {
     const { type, key } = e; if (entryOf(e).built || type == 'landmarks') return; history.begin('Usunięcie z biblioteki'); if (type == 'models') { for (const id of copiesOf(e)) city.removeModel(id.slice(2)); city.setShape(key, null); }
-    else { const used = new Set(dressed(key)); if (used.size) city.setObjects([...objects.values()].map(q => used.has(q) ? bare(q) : q).filter(Boolean)); city.setTextures([[key, null]], Object.fromEntries(Object.entries(materials).filter(q => q[1] != key))); } changed();
+    else { const used = new Set(dressed(key)); if (used.size) city.setObjects([...objects.values()].map(q => used.has(q) ? bare(q, key) : q).filter(Boolean)); city.setTextures([[key, null]], Object.fromEntries(Object.entries(materials).filter(q => q[1] != key))); } changed();
   }
 
   /* ---- pictures of the models ---- */

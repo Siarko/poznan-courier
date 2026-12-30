@@ -3,6 +3,7 @@
 import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
+import { faceOf, mapper, repeatOf, roofFrame, onRoof, plain, ROOF_FACE } from './surface.js';
 import { applyCuts, gone, fenceId, objectsAt, makerOf, textures, materials } from './edits.js';
 import { readBase, compileTile, WALLS } from './world.js'; import { builtOf } from './built-textures.js';
 import { terrainLevels, levelIndex } from './terrain-mesh.js';
@@ -24,7 +25,7 @@ export async function terrain(D) {
 export const sampler = h => (x, z) => { const u = Math.min(GN - 1e-4, Math.max(0, x / T * GN)), v = Math.min(GN - 1e-4, Math.max(0, z / T * GN)), i = u | 0, j = v | 0, f = u - i, g = v - j, k = j * (GN + 1) + i, a = h[k], b = h[k + 1], c = h[k + GN + 1], d = h[k + GN + 2]; return f + g <= 1 ? a + (b - a) * f + (c - a) * g : d + (c - d) * (1 - f) + (b - d) * (1 - g); };
 
 /* first layer of the textures from the atlas, see city.js */
-export const OWN = 16;
+export const OWN = 24;
 const LV = (m, sd, lev) => m == 0 ? (lev <= 2 ? 12 : [0, 8, 9][sd % 3]) : m == 1 ? [1, 10, 1, 11][sd % 4] : m == 3 ? [3, 13][sd % 2] : m;
 
 /* HM has the trenches of tunnels cut in it, D.v holds the ground lying above them: [grid point, cm, ...] */
@@ -39,11 +40,14 @@ export function buildTile(D, HM, hi = false) {
   const v = (x, y, z, nx, ny, nz, u, w, c, l) => { if (nv + 1 > cap) grow(); pos[nv * 3] = x; pos[nv * 3 + 1] = y; pos[nv * 3 + 2] = z; nor[nv * 4] = nx * 127; nor[nv * 4 + 1] = ny * 127; nor[nv * 4 + 2] = nz * 127; uv[nv * 2] = u; uv[nv * 2 + 1] = w; cl[nv * 4] = c[0]; cl[nv * 4 + 1] = c[1]; cl[nv * 4 + 2] = c[2]; cl[nv * 4 + 3] = l; if (y > top) top = y; return nv++; };
   const tri = (a, b, c) => { if (ni + 3 > cap * 3) grow(); idx[ni++] = a; idx[ni++] = b; idx[ni++] = c; };
   const nrm = p => { const [a, b, d] = p, ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], wx = d[0] - a[0], wy = d[1] - a[1], wz = d[2] - a[2]; let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx; const L = Math.hypot(nx, ny, nz) || 1; return [nx / L, ny / L, nz / L]; };
+  /* how a texture looks on a building: layer, colour it is multiplied by, average colour (none = that of the building) */
+  const skinOf = (key, sd, wc) => { const t = textures.get(key), q = builtOf(key); if (t) return { l: OWN + t.slot, c: t.tint ? wc : WHITE, mean: t.tint ? null : hex(t.mean) }; if (!q) return null; const c = q.use == 'wall' ? WALL[q.m][sd % WALL[q.m].length] : q.use == 'roof' ? ROOF[q.roof][sd % ROOF[q.roof].length] : hex(q.land != null ? LAND[q.land] : ROAD[q.road]); return { l: q.layer, c, mean: c, wall: q.use == 'wall' }; };
   // box rotated by (ux,uz); a: half length, b: half width; texture scale 1/26 matches the facade voxel size
-  const box = (cx, cz, ux, uz, a, b, y0, y1, c, l = 5, c2 = c, l2 = l, bot = false) => {
+  const box = (cx, cz, ux, uz, a, b, y0, y1, c, l = 5, c2 = c, l2 = l, bot = false, at = null) => {
     const P = (s, t, y) => [cx + ux * s - uz * t, y, cz + uz * s + ux * t], k = 1 / 26, H = (y1 - y0) * k, side = (p, q, n, L) => { const s = nv; v(...P(...q, y0), ...n, 0, 0, c, l); v(...P(...p, y0), ...n, L * k, 0, c, l); v(...P(...p, y1), ...n, L * k, H, c, l); v(...P(...q, y1), ...n, 0, H, c, l); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); };
-    side([a, b], [-a, b], [-uz, 0, ux], 2 * a); side([-a, -b], [a, -b], [uz, 0, -ux], 2 * a); side([a, -b], [a, b], [ux, 0, uz], 2 * b); side([-a, b], [-a, -b], [-ux, 0, -uz], 2 * b);
-    let s = nv; for (const [e, f] of [[-a, b], [a, b], [a, -b], [-a, -b]]) v(...P(e, f, y1), 0, 1, 0, e * k, f * k, c2, l2); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3);
+    if (at) { /* the picture goes over the edge and down the sides */ const d = y1 - y0, fold = (p, q, n, e, f) => { const s = nv; for (const [r, y, k] of [[q, y0, 1], [p, y0, 1], [p, y1, 0], [q, y1, 0]]) v(...P(...r, y), ...n, ...at(r[0] + e * d * k, r[1] + f * d * k), c, l); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); }; fold([a, b], [-a, b], [-uz, 0, ux], 0, 1); fold([-a, -b], [a, -b], [uz, 0, -ux], 0, -1); fold([a, -b], [a, b], [ux, 0, uz], 1, 0); fold([-a, b], [-a, -b], [-ux, 0, -uz], -1, 0); }
+    else { side([a, b], [-a, b], [-uz, 0, ux], 2 * a); side([-a, -b], [a, -b], [uz, 0, -ux], 2 * a); side([a, -b], [a, b], [ux, 0, uz], 2 * b); side([-a, b], [-a, -b], [-ux, 0, -uz], 2 * b); }
+    let s = nv; for (const [e, f] of [[-a, b], [a, b], [a, -b], [-a, -b]]) v(...P(e, f, y1), 0, 1, 0, ...(at ? at(e, f) : [e * k, f * k]), c2, l2); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3);
     if (bot) { s = nv; for (const [e, f] of [[-a, -b], [a, -b], [a, b], [-a, b]]) v(...P(e, f, y0), 0, -1, 0, e * k, f * k, c, l); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); }
   };
   /* a: half width, y0/y1 relative to the ends */
@@ -56,14 +60,15 @@ export function buildTile(D, HM, hi = false) {
   const WHITE = [255, 255, 255], rng = new Int32Array(DB.length * 2); let bi = -1;
   const ox = D.i * T - R, oz = D.j * T - R, sol = [], BRICK = hex('#8d5a48'), UNIT = hex('#b4b2ac'), LEDGE = hex('#e9e0cf'), RAIL = [hex('#c98f52'), hex('#8fa7a0'), hex('#d3cbbb'), hex('#a9b7c4')], DARK = hex('#3c4046');
   for (const b of DB) {
-    const [H, m0, sd, rt, rh, mn, rf, geo, bs] = b, of = b.own?.look.map(v => v * 10) || b[9], [fx, fz] = b.own?.from || [ox, oz], market = onMarketSquare(of, fx, fz) && (rf >> 2) > 2, key = bs[2] || (market ? null : materials[WALLS[m0]]), built = builtOf(key), ry = market && !built?.m, m = built ? built.m : ry ? 0 : m0, gd = bs[0] / 10, gm = bs[1] / 10, rc = rf & 3, h = gd + H / 10, plint = !mn && gd - gm > .3, y0 = gd + (mn ? mn / 10 : plint ? 0 : -.4), own = textures.get(key), wc = own && !own.tint ? hex(own.mean) : ry ? MARKET_COLORS[Math.abs(Math.round(of[0] * 3 + of[1] * 7)) % MARKET_COLORS.length] : WALL[m][sd % WALL[m].length], floors = rf >> 2, lay = own ? OWN + own.slot : built ? built.layer : LV(m, sd, floors), wu = own ? 1 / own.width : 1 / 26, wh = own && own.width * own.px[1] / own.px[0], paint = own && !own.tint ? WHITE : wc, fh = (h - gd - mn / 10) / floors, uo = (sd % 8) / 8, rings = [], old = (m == 0 || m == 2) && floors >= 3; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; rng[++bi * 2] = ni;
+    const [H, m0, sd, rt, rh, mn, rf, geo, bs] = b, of = b.own?.look.map(v => v * 10) || b[9], [fx, fz] = b.own?.from || [ox, oz], market = onMarketSquare(of, fx, fz) && (rf >> 2) > 2, key = bs[2] || (market ? null : materials[WALLS[m0]]), built = builtOf(key), ry = market && !built?.m, m = built?.m != null ? built.m : ry ? 0 : m0, gd = bs[0] / 10, gm = bs[1] / 10, rc = rf & 3, h = gd + H / 10, plint = !mn && gd - gm > .3, y0 = gd + (mn ? mn / 10 : plint ? 0 : -.4), faces = bs[3], base = ry ? MARKET_COLORS[Math.abs(Math.round(of[0] * 3 + of[1] * 7)) % MARKET_COLORS.length] : WALL[m][sd % WALL[m].length], skin = key && built?.m == null ? skinOf(key, sd, base) : null, wc = skin?.mean || base, floors = rf >> 2, lay = built?.m != null ? built.layer : LV(m, sd, floors), fh = (h - gd - mn / 10) / floors, uo = (sd % 8) / 8, rings = [], old = (m == 0 || m == 2) && floors >= 3; let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; rng[++bi * 2] = ni;
     const par = !rt && m != 5 && !mn ? (old ? .5 : .8) : 0, ht = h + par;
     for (let k = 9; k < b.length; k++) {
-      const r = b[k], n = r.length / 2, w = new Float32Array(n * 2); let u = own ? 0 : uo;
+      const r = b[k], n = r.length / 2, w = new Float32Array(n * 2); let u = uo, along = 0;
       for (let i = 0; i < n; i++) {
-        const ax = r[i * 2] / 10, az = r[i * 2 + 1] / 10, q = (i + 1) % n, bx = r[q * 2] / 10, bz = r[q * 2 + 1] / 10, dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, nx = dz / L, nz = -dx / L, win = L > 2.3 ? Math.max(1, Math.round(L / 3.25)) : 0, l = win || own ? lay : 5, u1 = u + (own ? L * wu : win ? win / 8 : L / 26), v1 = own ? (h - gd) / wh : floors / 8, low = own ? (y0 - gd) / wh : 0;
+        const ax = r[i * 2] / 10, az = r[i * 2 + 1] / 10, q = (i + 1) % n, bx = r[q * 2] / 10, bz = r[q * 2 + 1] / 10, dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, nx = dz / L, nz = -dx / L, win = L > 2.3 ? Math.max(1, Math.round(L / 3.25)) : 0, face = faces?.[faceOf(k - 9, i)], fs = face && skinOf(face.texture, sd, base), F = fs || skin, W = fs?.wall && plain(face) && win > 0, l = F ? F.l : win ? lay : 5, paint = F ? F.c : wc, start = fs ? 0 : u, u1 = u + (win ? win / 8 : L / 26);
+        const at = F && mapper(fs ? face : { u: -along }, repeatOf(fs ? face.texture : key, win ? L / win : undefined, fh), L, h - gd), [A0, B0, C0, D0] = at ? [at(L, y0 - gd), at(0, y0 - gd), at(0, h - gd), at(L, h - gd)] : [[u1, 0], [u, 0], [u, floors / 8], [u1, floors / 8]]; along += L;
         w[i * 2] = ax + ox; w[i * 2 + 1] = az + oz; if (ax < x0) x0 = ax; if (ax > x1) x1 = ax; if (az < z0) z0 = az; if (az > z1) z1 = az;
-        const a = v(bx, y0, bz, nx, 0, nz, u1, low, paint, l); v(ax, y0, az, nx, 0, nz, u, low, paint, l); v(ax, h, az, nx, 0, nz, u, v1, paint, l); v(bx, h, bz, nx, 0, nz, u1, v1, paint, l); tri(a, a + 1, a + 2); tri(a, a + 2, a + 3);
+        const a = v(bx, y0, bz, nx, 0, nz, ...A0, paint, l); v(ax, y0, az, nx, 0, nz, ...B0, paint, l); v(ax, h, az, nx, 0, nz, ...C0, paint, l); v(bx, h, bz, nx, 0, nz, ...D0, paint, l); tri(a, a + 1, a + 2); tri(a, a + 2, a + 3);
         if (plint) { const s = nv; v(bx, gm - .5, bz, nx, 0, nz, L / 26, 0, wc, 5); v(ax, gm - .5, az, nx, 0, nz, 0, 0, wc, 5); v(ax, gd, az, nx, 0, nz, 0, .1, wc, 5); v(bx, gd, bz, nx, 0, nz, L / 26, .1, wc, 5); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3); }
         if (par && !hi) { // from afar the parapet is one sloping strip, bright from the street and from above
           const s = nv, e = nx * .6, f = nz * .6; v(bx, h - .1, bz, nx * .8, .6, nz * .8, 0, 0, wc, 5); v(ax, h - .1, az, nx * .8, .6, nz * .8, L / 26, 0, wc, 5); v(ax - e, ht, az - f, nx * .8, .6, nz * .8, L / 26, .03, wc, 5); v(bx - e, ht, bz - f, nx * .8, .6, nz * .8, 0, .03, wc, 5); tri(s, s + 1, s + 2); tri(s, s + 2, s + 3);
@@ -71,19 +76,19 @@ export function buildTile(D, HM, hi = false) {
         if (hi) {
           const ux = dx / L, uz = dz / L, mx = (ax + bx) / 2, mz = (az + bz) / 2;
           if (par) box(mx - nx * .2, mz - nz * .2, ux, uz, L / 2, .2, h - .02, ht, wc, 5);
-          if (old && win && !mn && !own) { box(mx + nx * .2, mz + nz * .2, ux, uz, L / 2 + .2, .25, h - .55, h - .05, LEDGE, 5, LEDGE, 5, true); box(mx + nx * .08, mz + nz * .08, ux, uz, L / 2, .1, gd + fh - .2, gd + fh + .12, LEDGE, 5, LEDGE, 5, true); }
-          if (win && !own && !mn && k == 9 && (lay == 1 || lay == 10 || lay == 11 || old && sd % 4 == 1)) for (let c = 0; c < win; c++) { // same columns as the balconies on the texture
-            const g = (Math.round(u * 8) + c) % 8; if (old ? g % 4 != 2 || win < 4 : g % 4 != 2) continue; const t = (c + .5) / win * L, px = ax + ux * t, pz = az + uz * t, bw = L / win * .46, ra = RAIL[(sd + (g >> 2)) % 4];
+          if (old && win && !mn && (!F || W)) { box(mx + nx * .2, mz + nz * .2, ux, uz, L / 2 + .2, .25, h - .55, h - .05, LEDGE, 5, LEDGE, 5, true); box(mx + nx * .08, mz + nz * .08, ux, uz, L / 2, .1, gd + fh - .2, gd + fh + .12, LEDGE, 5, LEDGE, 5, true); }
+          if (win && (!F || W) && !mn && k == 9 && (l == 1 || l == 10 || l == 11 || old && sd % 4 == 1)) for (let c = 0; c < win; c++) { // same columns as the balconies on the texture
+            const g = (Math.round(start * 8) + c) % 8; if (old ? g % 4 != 2 || win < 4 : g % 4 != 2) continue; const t = (c + .5) / win * L, px = ax + ux * t, pz = az + uz * t, bw = L / win * .46, ra = RAIL[(sd + (g >> 2)) % 4];
             for (let f = 1; f < (old ? Math.min(floors, 4) : floors); f++) { const y = gd + f * fh; box(px + nx * .55, pz + nz * .55, ux, uz, bw, .55, y - .12, y + .08, UNIT, 5, UNIT, 5, true); box(px + nx * 1.05, pz + nz * 1.05, ux, uz, bw, .07, y + .08, y + 1, old ? DARK : ra, 5); }
           }
         }
-        if (win || own) u = u1;
+        if (win) u = u1;
       }
       rings.push(w);
     }
-    const c = ROOF[rc][sd % ROOF[rc].length]; let y1 = h;
+    const rs = faces?.[ROOF_FACE] && skinOf(faces[ROOF_FACE].texture, sd, base), c = rs?.mean || ROOF[rc][sd % ROOF[rc].length], rl = rs ? rs.l : rt ? 7 : 6, rp = rs ? rs.c : c, frame = rs && roofFrame(b[9].map(v => v / 10), rt ? [geo[0] / 10, geo[1] / 10, geo[2] / 10, geo[3] / 10, geo[4] / 1000] : null), over = rs && mapper(faces[ROOF_FACE], repeatOf(faces[ROOF_FACE].texture), frame.L, frame.W); let y1 = h;
     if (!rt) { // the data comes already triangulated
-      const s = nv; for (let k = 9; k < b.length; k++) for (let i = 0; i < b[k].length; i += 2) v(b[k][i] / 10, h, b[k][i + 1] / 10, 0, 1, 0, b[k][i] / 260, b[k][i + 1] / 260, c, 6);
+      const s = nv; for (let k = 9; k < b.length; k++) for (let i = 0; i < b[k].length; i += 2) v(b[k][i] / 10, h, b[k][i + 1] / 10, 0, 1, 0, ...(rs ? over(...onRoof(frame, b[k][i] / 10, b[k][i + 1] / 10)) : [b[k][i] / 260, b[k][i + 1] / 260]), rp, rl);
       const spots = []; for (let i = 0; i < geo.length; i += 3) { const a = geo[i] + s, d = geo[i + 1] + s, e = geo[i + 2] + s, cr = (pos[d * 3 + 2] - pos[a * 3 + 2]) * (pos[e * 3] - pos[a * 3]) - (pos[d * 3] - pos[a * 3]) * (pos[e * 3 + 2] - pos[a * 3 + 2]); cr > 0 ? tri(a, d, e) : tri(a, e, d); if (hi && Math.abs(cr) > 50) spots.push([(pos[a * 3] + pos[d * 3] + pos[e * 3]) / 3, (pos[a * 3 + 2] + pos[d * 3 + 2] + pos[e * 3 + 2]) / 3, Math.abs(cr)]); }
       if (hi && m != 5 && !mn && spots.length) {
         spots.sort((a, d) => d[2] - a[2]); const r = b[9], dx = r[2] - r[0], dz = r[3] - r[1], L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L;
@@ -92,13 +97,13 @@ export function buildTile(D, HM, hi = false) {
     } else {
       const cx = geo[0] / 10, cz = geo[1] / 10, hx = geo[2] / 10, hz = geo[3] / 10, an = geo[4] / 1000, ca = Math.cos(an), sa = Math.sin(an), rH = rh / 10; y1 = h + rh / 25;
       if (hi) {
-        const N = Math.max(2, Math.min(14, Math.round(rH / .5))), st = rH / N; for (let i = 0; i < N; i++) { const k = 1 - i / N, w = (hz + .35) * k + .12, l = rt == 2 ? Math.max(.2, hx + .35 - (hz + .35) * (1 - k) * .95) : hx + .25; box(cx, cz, ca, sa, l, w, h - .1 + i * st, h - .1 + (i + 1) * st, c, 7, c, 7, i == 0); }
+        const N = Math.max(2, Math.min(14, Math.round(rH / .5))), st = rH / N; for (let i = 0; i < N; i++) { const k = 1 - i / N, w = (hz + .35) * k + .12, l = rt == 2 ? Math.max(.2, hx + .35 - (hz + .35) * (1 - k) * .95) : hx + .25; box(cx, cz, ca, sa, l, w, h - .1 + i * st, h - .1 + (i + 1) * st, rp, rl, rp, rl, i == 0, rs && ((s, t) => over(s + hx, t + hz))); }
         const chim = old ? 3 : 1; for (let i = 0; i < chim; i++) { const q = (sd * 3 + i * 5) % 10 / 10, s = (i - (chim - 1) / 2) * hx * .62 + (q - .5) * 1.4, t = hz * (.12 + q * .3) * (i % 2 ? 1 : -1); box(cx + ca * s - sa * t, cz + sa * s + ca * t, ca, sa, old ? .7 : .4, .4, h + rH * .3, h + rH + .9, BRICK, 5, DARK); }
         if (rH > 2.4 && (old || sd % 3 == 0)) { const n = Math.floor(hx / 2.6); for (let i = 0; i < n; i++) for (const sg of [-1, 1]) { const s = (i - (n - 1) / 2) * 5.2, t = sg * hz * .62; if (Math.abs(s) < hx - 1.2) { const px = cx + ca * s - sa * t, pz = cz + sa * s + ca * t; box(px, pz, ca, sa, .75, hz * .22 + .3, h + rH * .16, h + rH * .16 + 1.5, wc, 5, c, 7); box(px - sa * sg * (hz * .22 + .31), pz + ca * sg * (hz * .22 + .31), ca, sa, .5, .05, h + rH * .16 + .35, h + rH * .16 + 1.25, DARK, 5); } } }
       } else {
-        const P = (a, y, d) => [cx + a * ca - d * sa, y, cz + a * sa + d * ca], e = .35, g = h - .15, t = h + rH, rx = rt == 2 ? Math.max(0, hx - hz * .95) : hx + e, face = (p, col, l, sl) => { const q = nrm(p); let s = nv; const flip = l == 7 ? q[1] < 0 : (q[0] * (p[0][0] - cx) + q[2] * (p[0][2] - cz)) < 0, k = flip ? -1 : 1; p.forEach((a, i) => v(a[0], a[1], a[2], q[0] * k, q[1] * k, q[2] * k, sl[i][0], sl[i][1], col, l)); for (let i = 1; i < p.length - 1; i++) flip ? tri(s, s + i + 1, s + i) : tri(s, s + i, s + i + 1); };
-        const U = hx / 13, S = Math.hypot(hz, rH) / 26, X = hx + e, Zz = hz + e; for (const s of [-1, 1]) face([P(-X, g, s * Zz), P(X, g, s * Zz), P(rx, t, 0), P(-rx, t, 0)], c, 7, [[-U, 0], [U, 0], [rx / 13, S], [-rx / 13, S]]);
-        for (const s of [-1, 1]) if (rt == 2) face([P(s * X, g, -Zz), P(s * X, g, Zz), P(s * rx, t, 0)], c, 7, [[0, 0], [hz / 13, 0], [hz / 26, S]]); else face([P(s * hx, h - .05, -hz), P(s * hx, h - .05, hz), P(s * hx, t - .1, 0)], wc, 5, [[0, 0], [hz / 13, 0], [hz / 26, S]]);
+        const P = (a, y, d) => [cx + a * ca - d * sa, y, cz + a * sa + d * ca], e = .35, g = h - .15, t = h + rH, rx = rt == 2 ? Math.max(0, hx - hz * .95) : hx + e, face = (p, col, l, sl) => { const q = nrm(p); let s = nv; if (rs && col == rp) sl = p.map(a => over(...onRoof(frame, a[0], a[2]))); const flip = col == rp ? q[1] < 0 : (q[0] * (p[0][0] - cx) + q[2] * (p[0][2] - cz)) < 0, k = flip ? -1 : 1; p.forEach((a, i) => v(a[0], a[1], a[2], q[0] * k, q[1] * k, q[2] * k, sl[i][0], sl[i][1], col, l)); for (let i = 1; i < p.length - 1; i++) flip ? tri(s, s + i + 1, s + i) : tri(s, s + i, s + i + 1); };
+        const U = hx / 13, S = Math.hypot(hz, rH) / 26, X = hx + e, Zz = hz + e; for (const s of [-1, 1]) face([P(-X, g, s * Zz), P(X, g, s * Zz), P(rx, t, 0), P(-rx, t, 0)], rp, rl, [[-U, 0], [U, 0], [rx / 13, S], [-rx / 13, S]]);
+        for (const s of [-1, 1]) if (rt == 2) face([P(s * X, g, -Zz), P(s * X, g, Zz), P(s * rx, t, 0)], rp, rl, [[0, 0], [hz / 13, 0], [hz / 26, S]]); else face([P(s * hx, h - .05, -hz), P(s * hx, h - .05, hz), P(s * hx, t - .1, 0)], wc, 5, [[0, 0], [hz / 13, 0], [hz / 26, S]]);
       }
     }
     rng[bi * 2 + 1] = ni - rng[bi * 2]; if (!hi) sol.push({ x0: x0 + ox, z0: z0 + oz, x1: x1 + ox, z1: z1 + oz, y0: mn ? y0 : gm - (overGarage((x0 + x1) / 2 + ox, (z0 + z1) / 2 + oz, 20) ? .5 : 2), y1, rings, bi, col: wc, rc: c, gd, fh, mat: m });
