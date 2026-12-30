@@ -49,7 +49,7 @@ export function setShape(key, s) { const old = shapes.get(key); s ? shapes.set(k
 /* shape: as in SITES[…].shape; returns the function that makes its voxels */
 export function makerOf(shape) {
   const key = shape.slice(0, shape.lastIndexOf('@')), of = landmarkOf(key); if (of) return SITES[of].f; const m = shapes.get(key); if (!m) throw new Error('no model ' + key);
-  return () => { const v = new Vol(m.S, 0, 0, 0, 0, 0, 0); v.lo = [...m.lo]; v.N = [...m.N]; v.cells = m.cells.slice(); for (const c of m.pal) v.c(c); return v.finish(3); };
+  return () => { const v = new Vol(m.S, 0, 0, 0, 0, 0, 0); v.lo = [...m.lo]; v.N = [...m.N]; v.cells = m.cells.slice(); for (const c of m.pal) v.c(c); for (const i of m.glass || []) v.ty[4 + i] = 4; return v.finish(3); };
 }
 export function setTexture(key, t) {
   if (!t) { textures.delete(key); return; } let slot = textures.get(key)?.slot ?? t.slot; if (slot == null) { const used = new Set([...textures.values()].map(q => q.slot)); slot = 0; while (used.has(slot)) slot++; } textures.set(key, { ...t, slot });

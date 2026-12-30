@@ -22,5 +22,5 @@ export function createWallTextures(U) {
       const d = g.getImageData(0, 0, SIZE, SIZE).data, row = SIZE * 4; for (let y = 0; y < SIZE; y++) data.set(d.subarray((SIZE - 1 - y) * row, (SIZE - y) * row), (t.slot * SIZE + y) * row); U.own.value.needsUpdate = true;
     }
   }
-  return { show };
+  return { show, pixels: slot => ({ size: SIZE, data: data.subarray(slot * SIZE * SIZE * 4, (slot + 1) * SIZE * SIZE * 4) }) };
 }

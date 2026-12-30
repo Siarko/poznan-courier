@@ -104,6 +104,8 @@ export function compileTile(key, D, bases, edits, H) {
   eachObject(key, bases, edits, (q, was) => { const k = keyOf(q), s = settle(q), row = k == 'b' ? buildingRow(s, o, H) : k == 'f' ? fenceRow(s, o) : rowOf(q, o), own = q !== was || q.look || q.x != null && shaped(q) || q.y != null || leaning(q) || moved(q) ? ownOf(q, was, H) : null; if (own) row.own = own; list[k].push(row); });
   const trees = list.t.filter(r => r.own); if (trees.length) out.ownTrees = new Map(trees.map(r => [r.join(), r.own])); for (const k in list) if (k in D || list[k].length) out[k] = k == 't' ? list[k].flat() : list[k]; return out;
 }
+/* the row of one building without the rest of its tile */
+export function buildingAlone(key, q, was, H) { const row = buildingRow(settle(q), corner(key), H), own = q !== was || moved(q) ? ownOf(q, was, H) : null; if (own) row.own = own; return row; }
 const keyOf = q => q.kind == 'building' ? 'b' : q.kind == 'fence' ? 'f' : KEY_OF.get(q.kind)[0];
 /* calls take(object, the same object of the base) for everything that stands on a tile now; added objects are their own base */
 export function eachObject(key, bases, edits, take) {

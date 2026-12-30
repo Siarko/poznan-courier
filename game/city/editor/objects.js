@@ -1,17 +1,18 @@
 import { SITES, isBridge, replaced } from '../landmarks.js';
 import { readBase, eachObject, settle, middleOf, tileOf, tilesOf, homeOf, known, THINGS, FENCES } from '../world.js';
-import { THINGS as SMALL, SIDE, CELL, gone, masks, models, objects, objectsAt, shapes, cutAt, siteOf, siteHome, angleOf, landmarkOf } from '../edits.js';
-import { poseOf, UPRIGHT } from '../pose.js';
+import { THINGS as SMALL, SIDE, CELL, gone, masks, models, folders, objects, objectsAt, shapes, cutAt, WALLS as HOLES, siteOf, siteHome, angleOf, landmarkOf } from '../edits.js';
+import { poseOf, UPRIGHT, tilted, matrixOf, anglesOf, times, across } from '../pose.js';
+import { voxelizeBuilding } from '../building-model.js';
 import { FH } from '../tile.js';
 import { KIND_NAMES, groupOf, newId } from './names.js';
 const R = 9000, T = 500, { hypot, abs, round, floor } = Math, cm = v => round(v * 100) / 100, SITE_KEYS = Object.keys(SITES).filter(k => !isBridge(k)), UNSEEN = ['fountain', 'traffic_light', 'crossing'], TALL = ['pylon', 'chimney', 'mast'], VARIED = ['tree', 'parked_car', 'bush', 'dark_bush', 'flowers', 'tall_grass', 'boulder'];
 const SMALL_KEYS = { tree: 't', lamp: 'o', bus_stop: 'u', parked_car: 'c', bench: 'b', waste_basket: 'k', bollard: 'l', catenary_mast: 'x', ...Object.fromEntries(THINGS.z.kinds.map((k, i) => [k, 'z' + i])) };
-export const turned = v => ((round(v * 10) / 10) % 360 + 360) % 360;
+export const turned = v => ((round(v * 10) % 3600 + 3600) % 3600) / 10;
 
 /* Everything that can be selected, described the same way:
    { id, kind, group, name, x, z, y (null = on the ground), rot, pitch, roll, scale (pose.js), first: the same four on the map before any change (null for added ones), q: the object as in world.js, edit, tile }.
    Records are made anew after every change; the id stays. */
-export function createObjects({ city, history, changed }) {
+export function createObjects({ city, history, changed, titleOf = o => o.name, replacedBy = () => { } }) {
   const files = new Map(), loading = new Map(), lists = new Map(), solids = new WeakMap();
   function load(key) {
     if (files.has(key)) return Promise.resolve(); if (!loading.has(key)) loading.set(key, fetch(new URL(`../data/base/${key}.json`, import.meta.url)).then(r => { if (!r.ok) throw new Error('missing base ' + key); return r.json(); }).then(readBase).then(f => { files.set(key, f); }).finally(() => loading.delete(key))); return loading.get(key);
@@ -58,7 +59,7 @@ export function createObjects({ city, history, changed }) {
   const TALLEST = { pylon: 32, chimney: 45, mast: 28 }, LIMITS = o => o.kind == 'fence' ? [.4, 6] : o.kind == 'building' ? [1, 300] : [3, 300], within = (v, [a, b]) => Math.min(b, Math.max(a, v));
   /* height of what can be made taller by itself, or null */
   const heightNow = o => o.kind == 'building' ? o.q.height : o.kind == 'fence' ? o.q.height > .3 ? o.q.height : FH[FENCES.indexOf(o.q.type)] : TALLEST[o.kind] ? o.q.height > 2 ? o.q.height : TALLEST[o.kind] : null;
-  const canTilt = o => !o.fixed && heightNow(o) == null, canScale = o => !o.fixed && o.kind != 'landmark' && !(o.kind == 'model' && landmarkOf(o.q.model)), outlined = o => o.kind == 'building';
+  const canTilt = o => !o.fixed && (o.kind == 'building' || heightNow(o) == null), canScale = o => !o.fixed && o.kind != 'landmark' && !(o.kind == 'model' && landmarkOf(o.q.model)), outlined = o => o.kind == 'building';
   /* what changes when an object gets `wide` times wider and `tall` times taller; things of one piece keep their proportions */
   function sized(o, wide, tall, height = heightNow(o)) {
     if (!canScale(o)) return {}; if (height == null) { const f = wide == 1 ? tall : wide; return { scale: within(round(o.scale * f * 1e3) / 1e3, [.05, 20]) }; } const r = {}; if (outlined(o) && wide != 1) r.scale = within(round(o.scale * wide * 1e3) / 1e3, [.05, 20]);
@@ -73,8 +74,19 @@ export function createObjects({ city, history, changed }) {
     const at = { x: cm(p.x), z: cm(p.z), y: p.y == null ? null : cm(p.y), rot: turned(p.rot) }, more = {}; for (const k in UPRIGHT) more[k] = p[k] ?? UPRIGHT[k]; for (const k of ['height', 'floors']) if (p[k] != null) more[k] = p[k]; if (!o.first) { const r = { ...o.edit, ...at, ...more }; for (const k in UPRIGHT) if (r[k] == UPRIGHT[k]) delete r[k]; return r; } const { x, z, y, rot, ...set } = o.edit?.set || {}, { x: _, z: __, y: ___, rot: ____, ...was } = o.edit?.was || {}, f = o.first;
     if (abs(at.x - f.x) > .004 || abs(at.z - f.z) > .004) { set.x = at.x; set.z = at.z; was.x = f.x; was.z = f.z; } if (abs(at.rot - turned(f.rot)) > .04) { set.rot = at.rot; was.rot = f.rot; } if (at.y !== f.y) { set.y = at.y; was.y = f.y; } for (const k in more) { const v = UPRIGHT[k] ?? o.was?.[k] ?? null; if (more[k] === v) { delete set[k]; delete was[k]; } else { set[k] = more[k]; was[k] = v; } } return Object.keys(set).length ? { id: o.id, ...(o.home && { home: o.home }), set, was } : null;
   }
+  /* Puts a model of voxels in the place of a building, within a step already begun; returns the edit that takes the building away.
+     p: as in place(); p.along: its angles are counted from the walls, not from the axes the building has on the map */
+  function solidify(o, p = null) {
+    const K = city.scale, H = (x, z) => city.ground(x * K, z * K) / K, foot = heightOf(o), { rot, ...v } = voxelizeBuilding(o.q, o.was || o.q, { x: o.x, z: o.z, H, base: foot, pixels: city.wallPixels, open: masks.size && o.q === o.was ? (x, z) => cutAt(x, z) & HOLES : null }), id = newId(), key = newId(), y = p ? p.y ?? null : o.y;
+    const at = !p || !tilted(p) || p.along ? { rot: p?.rot != null ? rot + p.rot - o.rot : rot, pitch: p?.pitch || 0, roll: p?.roll || 0 } : anglesOf(times(times(matrixOf(p), across(matrixOf({ rot: o.rot }))), matrixOf({ rot }))); city.setShape(key, { name: titleOf(o), author: 'OpenStreetMap', licence: 'ODbL', building: true, ...v }); if (folders.models) folders.models = folders.models.map(f => f.id == 'buildings' ? { ...f, items: [...f.items, 'models:' + key] } : f);
+    city.addModel(id, { model: key, x: cm(p?.x ?? o.x), z: cm(p?.z ?? o.z), y, ...poseOf({ ...at, scale: p?.scale ? p.scale / o.scale : 1 }), rot: turned(at.rot) });
+    /* on the ground a model stands at the average height around it, a building at that of its door */
+    if (y == null) { const s = SITES[siteOf(id)], l = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) l.push(H(o.x + i * s.r * .4, o.z + j * s.r * .4)); const up = round((foot - l.reduce((a, b) => a + b) / 9) / v.S); if (up) city.setShape(key, { ...shapes.get(key), lo: [v.lo[0], v.lo[1] + up, v.lo[2]] }); }
+    replacedBy(o.id, 'u:' + id); return o.first ? { id: o.id, home: o.home, gone: true } : null;
+  }
+  function toModel(o) { history.begin('Zamiana na model'); write([[o.id, solidify(o)]]); changed(); }
   /* changes: [[record, { x, z, y, rot, pitch, roll, scale, and height, floors when they change }]] */
-  function place(changes, name = 'Przesunięcie') { history.begin(name); const next = []; for (const [o, p] of changes) { if (o.fixed) continue; if (o.kind == 'model') city.addModel(o.id.slice(2), { model: o.q.model, x: cm(p.x), z: cm(p.z), y: p.y == null ? null : cm(p.y), rot: turned(p.rot), ...poseOf(p) }); else next.push([o.id, editFor(o, p)]); } if (next.length) write(next); changed(); }
+  function place(changes, name = 'Przesunięcie') { history.begin(name); const next = []; for (const [o, p] of changes) { if (o.fixed) continue; if (o.kind == 'building' && tilted(p)) next.push([o.id, solidify(o, p)]); else if (o.kind == 'model') city.addModel(o.id.slice(2), { model: o.q.model, x: cm(p.x), z: cm(p.z), y: p.y == null ? null : cm(p.y), rot: turned(p.rot), ...poseOf(p) }); else next.push([o.id, editFor(o, p)]); } if (next.length) write(next); changed(); }
   /* other properties: height, floors, wall, cover, texture… */
   function set(list, change, name = 'Zmiana budynku') {
     history.begin(name); write(list.filter(o => o.q && !o.k).map(o => { const props = typeof change == 'function' ? change(o) : change; if (!o.first) return [o.id, { ...o.edit, ...props }]; const next = { ...o.edit?.set }, was = { ...o.edit?.was }; for (const k in props) { const v = o.was[k] ?? null; if (props[k] === v) { delete next[k]; delete was[k]; } else { next[k] = props[k]; was[k] = v; } } return [o.id, Object.keys(next).length ? { id: o.id, home: o.home, set: next, was } : null]; })); changed();
@@ -102,7 +114,7 @@ export function createObjects({ city, history, changed }) {
     known: key => files.has(key),
     /* the object of the map that an edit changes, if its file is loaded */
     original(e) { const f = files.get(e.home); if (!f || e.kind) return null; for (const k in f.rows) { const q = f.rows[k].find(q => q.id == e.id); if (q) return q; } return null; },
-    list, load, loadTile, ready, get, tileFor, ofBuilding, ofThing, ofTall, drawn, heightOf, heightNow, canTilt, canScale, sized, storeys, place, set, remove, relook, varied, template, add, revert, landmarks, placed, landmark, model,
+    list, load, loadTile, ready, get, tileFor, ofBuilding, ofThing, ofTall, drawn, heightOf, heightNow, canTilt, canScale, sized, storeys, place, toModel, set, remove, relook, varied, template, add, revert, landmarks, placed, landmark, model,
     /* a building whose place is taken by a landmark is in the data but not on the map */
     shown: o => o.kind != 'building' || !!o.edit || !replaced([, , , , , , , , , o.q.outline[0].map(v => v * 10)], 0, 0, SITE_KEYS),
     of(l) { return l.s.added ? model(l.s.added) : isBridge(l.k) ? null : landmark(l.k); },
