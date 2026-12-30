@@ -61,7 +61,7 @@ function dress(list, key, what = builtOf(key)?.use == 'roof' ? ROOF_FACE : 'wall
 const surfaces = createSurfaces({ scene, cam, city, objects }); let scope = 'face', active = null, sliding = null, faceShape = null;
 const activeNow = () => { const o = tool == 'paint' && mode == 'objects' && active && objects.get(active.id); return o ? { o, key: active.key } : null; };
 app.surface = () => { const q = activeNow(), f = q && surfaces.frameOf(q.o, q.key); return f ? { ...q, ...f, look: sliding?.now || surfaces.lookOf(q.o, q.key) } : null; };
-app.colorOf = (o, part) => { const b = objects.drawn(o)?.b, c = part == 'wall' ? b?.col : b?.rc; return c && '#' + c.map(v => Math.round((v / 255) ** (1 / 2.2) * 255).toString(16).padStart(2, '0')).join(''); };
+app.colorOf = (o, part) => objects.drawn(o)?.b?.[part == 'wall' ? 'col' : 'rc'];
 app.adjust = (change, name = 'Położenie tekstury') => { const q = activeNow(); if (q) surfaces.write(q.o, q.key, change, name); }; app.fit = what => { const q = activeNow(); if (q) app.adjust(surfaces.fit(q.o, q.key, what)); }; app.scope = v => { if (v) { scope = v; aimed = null; refresh(); } return scope; };
 function surfaceUnder(way) { const q = targetAt(way); if (q?.o?.kind != 'building') return q?.o ? { other: q.o } : null; const hit = view.trace(way, 1500, solidBut); return hit && surfaces.under(q.o, way, hit); }
 function paintAt(f) {
