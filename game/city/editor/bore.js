@@ -1,50 +1,109 @@
+import * as THREE from 'three';
 import { objects as edits } from '../edits.js';
-import { planOf, survey, place, tunnelAt, plans, along, STEP } from '../tunnels.js';
-const { hypot, cos, sin, PI, min, max, abs, round } = Math, SHORTEST = 6, OUT = 1.5, FAR = 90; // metres that a passage sticks out of a building, the longest one made with one click
-export const LIMITS = { width: [2, 30], height: [2.5, 15], depth: [0, 20] };
+import { planOf, survey, place, plans, modern, heightOf, floorAt, lineAt, widthAt, tallAt, sectionAt, sharesAt, checkTunnel, STEP, ROOF } from '../tunnels.js';
+import { alongLine, onPlane } from './gizmo.js'; import { newId } from './names.js';
+const { hypot, cos, sin, atan2, PI, min, max, abs, round, ceil } = Math, SHORTEST = 6, OUT = 1.5, FAR = 90, DOT = 13, LINE = 9, SNAP = .5; // metres that a passage sticks out of a building, the longest one made with one click; pixels in which a point and the line are caught; metres of a step with Ctrl
+export const LIMITS = { r: [1, 15], h: [2, 20] }, STEEP = 20; // per cent
+const clamp = (v, [a, b]) => max(a, min(b, v)), cm = v => round(v * 100) / 100, V = (...a) => new THREE.Vector3(...a);
 
-/* The tool that digs tunnels: two clicks make one, a click on a wall makes a passage through the building, the ends can be dragged, the panel changes the rest. screen(x, z): pixels of a point of the ground or null */
-export function createBore({ city, history, changed, note, screen }) {
-  let from = null, picked = null, drag = null, next = { width: 6, height: 4.5, shape: 'arch', depth: 0, texture: null, lamps: true };
-  const K = () => city.scale, ground = (x, z) => city.ground(x * K(), z * K()) / K(), now = () => edits.get(picked) || null, list = () => [...edits.values()].filter(q => q.kind == 'tunnel');
-  const ended = (o, a, b) => ({ ...o, a, b, x: (a[0] + b[0]) / 2, z: (a[1] + b[1]) / 2, ya: ground(...a), yb: ground(...b) });
-  function write(name, id, o) { history.begin(name); city.setObjects([...[...edits.values()].filter(q => q.id != id), ...(o ? [o] : [])]); changed(); }
+/* The tunnel tool: picks a tunnel and its points, moves, widens and raises them, draws new tunnels, makes a passage through a building with one click on its wall.
+   While something is dragged only `live` changes; the edit is written when the button goes up. groundUnder(way): the point of the ground under the pointer, metres */
+export function createBore({ city, history, changed, note, cam, groundUnder }) {
+  let picked = null, point = null, drag = null, live = null, drawn = null, shape = null, tries = 0, next = { r: 3, style: 'arch', texture: null, lamps: true };
+  const K = () => city.scale, ground = (x, z) => city.ground(x * K(), z * K()) / K(), now = () => { const o = edits.get(picked); return o ? modern(o) : null; }, current = () => live || now(), list = () => [...edits.values()].filter(q => q.kind == 'tunnel');
+  const world = (x, y, z) => V(x, y, z).multiplyScalar(K()), pixel = v => { const p = v.clone().project(cam); return p.z > 1 || p.z < -1 ? null : { x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight }; }, off = (at, v) => { const p = pixel(v); return p ? hypot(p.x - at.x, p.y - at.y) : 1e9; };
+  /* heights of the ground are kept in the points that lie on it, for the workers that see only one tile */
+  function settled(o) { const points = o.points.map(p => ({ ...p, x: cm(p.x), z: cm(p.z), y: p.y == null ? null : cm(p.y), r: cm(p.r), h: p.h == null ? null : cm(p.h), g: cm(ground(p.x, p.z)) })), a = points[0], b = points.at(-1); return { ...o, x: cm((a.x + b.x) / 2), z: cm((a.z + b.z) / 2), points }; }
+  function write(name, id, o) { if (o) { o = settled(o); checkTunnel(o); } history.begin(name); city.setObjects([...[...edits.values()].filter(q => q.id != id), ...(o ? [o] : [])]); live = null; changed(); }
+  const onGround = o => ({ ...o, points: o.points.map(p => p.y == null ? { ...p, g: ground(p.x, p.z) } : p) }), lengthOf = P => P.reduce((s, p, i) => i ? s + hypot(p.x - P[i - 1].x, p.z - P[i - 1].z) : 0, 0), fits = P => lengthOf(P) >= SHORTEST && P.every((p, i) => !i || hypot(p.x - P[i - 1].x, p.z - P[i - 1].z) > .8);
+  /* the surveyed plan and the mesh of what is shown now, or null when the city around it is not loaded */
+  function shapeNow() { const o = current(); if (!o) return shape = null; if (shape?.o == o && (shape.q || ++tries % 20)) return shape.q ? shape : null; const r = city.previewTunnel(o); shape = { o, q: r?.q, geometry: r?.geometry }; return r ? shape : null; }
   /* the way from p along d out of the building that p stands in */
   function leave(p, d) { let last = 0; for (let s = 0; s <= FAR && s - last <= OUT; s += .25) if (city.house(p[0] + d[0] * s, p[1] + d[1] * s)) last = s; return last ? [p[0] + d[0] * (last + OUT), p[1] + d[1] * (last + OUT)] : p; }
-  function outside(a, b) { const L = hypot(b[0] - a[0], b[1] - a[1]), d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; return L < .5 ? [a, b] : [leave(a, [-d[0], -d[1]]), leave(b, d)]; }
+  function outside(P) { const l = P.map(p => ({ ...p })), end = (i, j) => { const a = l[i], b = l[j], L = hypot(a.x - b.x, a.z - b.z); if (L < .5) return; const [x, z] = leave([a.x, a.z], [(a.x - b.x) / L, (a.z - b.z) / L]); a.x = x; a.z = z; }; end(0, 1); end(l.length - 1, l.length - 2); return l; }
   /* both ends of a passage square to the wall under the pointer, or null */
   function through(p) {
     if (!p?.above) return null; let b = null; for (let i = 0; i < 8 && !b; i++) b = city.house(p.x + cos(i * PI / 4) * .4, p.z + sin(i * PI / 4) * .4); if (!b) return null; const k = K(); let d = .6, n = null;
     for (const r of b.rings) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { const ax = r[j] / k, az = r[j + 1] / k, dx = r[i] / k - ax, dz = r[i + 1] / k - az, L = hypot(dx, dz) || 1, t = max(0, min(1, ((p.x - ax) * dx + (p.z - az) * dz) / L / L)), e = hypot(p.x - ax - dx * t, p.z - az - dz * t); if (e < d) { d = e; n = [-dz / L, dx / L]; } }
     if (!n) return null; if (!city.house(p.x + n[0], p.z + n[1])) n = [-n[0], -n[1]]; const end = leave([p.x + n[0], p.z + n[1]], n); return hypot(end[0] - p.x, end[1] - p.z) < 2 ? null : [[p.x - n[0] * OUT, p.z - n[1] * OUT], end];
   }
-  function tell(o) { const q = survey(planOf(o), ground, city.house); if (q.house.includes(1)) return note('Powstał przejazd przez budynek. Szerokość, wysokość i przekrój zmienisz w panelu.'); const n = q.cover.reduce((s, v) => s + v, 0); if (!n) note('Nad tunelem jest za mało ziemi, więc powstał otwarty wykop. Podnieś teren albo zwiększ zagłębienie.'); }
-  function dig(a, b) { if (hypot(b[0] - a[0], b[1] - a[1]) < SHORTEST) { note(`Tunel musi mieć co najmniej ${SHORTEST} m. Kliknij dalej.`); return null; } const id = 'u:' + Date.now().toString(36) + round(Math.random() * 1e6).toString(36), o = ended({ id, kind: 'tunnel', ...next }, a, b); picked = id; write('Tunel', id, o); tell(o); return id; }
-  const nearEnd = at => { let best = null, d = 16; for (const o of list()) for (const end of ['a', 'b']) { const p = screen(...o[end]), e = p ? hypot(p[0] - at.x, p[1] - at.y) : 1e9; if (e < d) { d = e; best = { id: o.id, end }; } } return best; };
-  return {
-    dig, get picked() { return now(); }, get from() { return from; }, get drag() { return drag; }, get look() { return now() || next; },
-    pick(id) { picked = edits.get(id)?.kind == 'tunnel' ? id : null; from = null; },
-    /* p: point of the map under the pointer, at: the pointer */
-    down(p, at) {
-      const e = !from && nearEnd(at); if (e) { picked = e.id; drag = { ...e, p: null, x: at.x, y: at.y }; return; } if (!p) return; const hit = !from && tunnelAt(p.x, p.z, .5); if (hit) { picked = hit.id; return; }
-      if (!from) { const l = through(p); if (l) return void dig(...l); picked = null; from = [p.x, p.z]; return; } if (dig(...outside(from, [p.x, p.z]))) from = null;
+  /* the points of a new tunnel: both ends on the ground, the ones between them on the line from end to end, so that a hill is bored through */
+  function laid(P) { const L = lengthOf(P) || 1, y0 = ground(P[0].x, P[0].z), y1 = ground(P.at(-1).x, P.at(-1).z); let s = 0; return P.map((p, i) => { if (i) s += hypot(p.x - P[i - 1].x, p.z - P[i - 1].z); return { r: next.r, h: null, ...p, y: i && i < P.length - 1 ? min(y0 + (y1 - y0) * s / L, ground(p.x, p.z)) : null }; }); }
+  const fresh = (P, id) => settled({ id, kind: 'tunnel', style: next.style, texture: next.texture, lamps: next.lamps, points: laid(outside(P)) });
+  function tell(o) { const q = survey(planOf(o), ground, city.house); if (q.house.includes(1)) return note('Powstał przejazd przez budynek. Klik w punkt pokazuje strzałki i promień.'); if (!q.cover.includes(1)) note('Nad tunelem jest za mało ziemi, więc powstał otwarty wykop. Użyj „Schowaj pod ziemię” albo obniż punkty w przekroju na dole.'); }
+  function dig(P) { P = P.map(p => Array.isArray(p) ? { x: p[0], z: p[1] } : p); const id = 'u:' + newId(), o = P.length > 1 && fresh(P, id); if (!o || !fits(o.points)) { note(`Tunel musi mieć co najmniej ${SHORTEST} m.`); return null; } picked = id; point = null; drawn = null; write('Tunel', id, o); tell(o); return id; }
+  function finish() { const P = drawn; drawn = null; if (!P) return null; if (P.length < 2) { note('Tunel musi mieć co najmniej dwa punkty.'); return null; } return dig(P); }
+
+  /* ---- what can be caught ---- */
+  const spotOf = i => { const s = shapeNow(), o = current(), p = o.points[i]; return world(p.x, s ? floorAt(s.q, s.q.U[i], 0, ground) : heightOf(p), p.z); };
+  /* handles of the chosen point: the ways to the side and up, half of the width and height there */
+  function handles() { const s = point != null && shapeNow(); if (!s) return null; const { q } = s, u = q.U[point], k = min(q.n, round(u / STEP)), side = V(q.RX[k], 0, q.RZ[k]).normalize(), at = spotOf(point), w = widthAt(q, u), h = tallAt(q, u); return { at, side, w, h, r: at.clone().addScaledVector(side, w * K()).add(V(0, h * .4 * K(), 0)), top: at.clone().add(V(0, h * K(), 0)) }; }
+  const middle = () => { const o = current(), n = o.points.length; return world(o.points.reduce((s, p) => s + p.x, 0) / n, o.points.reduce((s, p) => s + heightOf(p), 0) / n, o.points.reduce((s, p) => s + p.z, 0) / n); };
+  /* the arrows of a whole tunnel stand over the ground, so that they do not cover its line */
+  const above = () => { const m = middle(), k = K(), p = current().points[0]; m.y = max(m.y + 2 * p.r * k, city.ground(m.x, m.z)) + 2 * k; return m; };
+  function dotAt(at) { const o = current(); let best = null, d = DOT; o?.points.forEach((_, i) => { const e = off(at, spotOf(i)); if (e < d) { d = e; best = i; } }); return best; }
+  const gripAt = at => { const h = handles(); return !h ? null : off(at, h.r) < DOT ? 'r' : off(at, h.top) < DOT ? 'h' : null; };
+  /* the place on the line of the chosen tunnel under the pointer: metres from its start */
+  function lineUnder(at, room = LINE) { const s = shapeNow(); if (!s) return null; const { q } = s; let best = null, d = room, a = null; for (let k = 0; k <= q.n; k += 2) { const b = pixel(world(q.X[k], q.Y[k], q.Z[k])); if (a && b) { const dx = b.x - a.x, dy = b.y - a.y, t = max(0, min(1, ((at.x - a.x) * dx + (at.y - a.y) * dy) / (dx * dx + dy * dy || 1))), e = hypot(at.x - a.x - dx * t, at.y - a.y - dy * t); if (e < d) { d = e; best = min(q.L, (k - 2 + 2 * t) * STEP); } } a = b; } return best; }
+  /* the tunnel under the pointer, also through the ground */
+  function bodyAt(at) { let best = null, far = 1e9; for (const o of list()) { const q = plans.get(o.id) || planOf(o); for (let k = 0; k <= q.n; k += 3) { const c = world(q.X[k], q.Y[k] + q.H[k] / 2, q.Z[k]), p = pixel(c); if (!p) continue; const l = c.distanceTo(cam.position), r = max(12, q.W[k] * K() / l * innerHeight / 2 / Math.tan(cam.fov * PI / 360)); if (l < far && hypot(p.x - at.x, p.y - at.y) < min(r, 400)) { far = l; best = o.id; } } } return best; }
+
+  /* ---- dragging ---- */
+  const change = (i, f) => { live = onGround({ ...drag.base, points: drag.base.points.map((p, k) => k == i ? { ...p, ...f } : p) }); };
+  function start(kind, at, more = {}) { drag = { kind, x: at.x, y: at.y, base: now(), moved: false, ...more }; }
+  const AXES = { x: V(1, 0, 0), y: V(0, 0, -1), z: V(0, 1, 0) };
+  function reading(way, d) { const from = cam.position; if (d.axis == 'plane') { const p = onPlane(from, way, d.at, V(0, 1, 0)); return p; } if (d.axis == 'turnZ') { const p = onPlane(from, way, d.at, V(0, 1, 0)); return p && atan2(p.z - d.at.z, p.x - d.at.x); } return alongLine(from, way, d.at, AXES[d.axis]); }
+  const api = {
+    get picked() { return now(); }, get current() { return current(); }, get point() { return current()?.points[point] ? point : null; }, get drag() { return drag; }, get drawing() { return drawn; }, get next() { return next; }, get shape() { return shapeNow(); }, ground, handles, spotOf, middle, finish, dig, through,
+    stale() { shape = null; if (picked && !edits.has(picked)) picked = point = null; if (point != null && !now()?.points[point]) point = null; },
+    pick(id, i = null) { picked = edits.get(id)?.kind == 'tunnel' ? id : null; point = i; drawn = null; }, pickPoint(i) { point = i; },
+    gizmoAt: () => current() ? point != null && current().points[point] ? spotOf(point) : above() : null,
+    /* grip: the arrow under the pointer, or null */
+    under(at, grip) { if (!current()) return null; const g = gripAt(at); if (g) return { grip: g }; const i = dotAt(at); if (i != null && (i != point || !grip)) return { dot: i }; const u = lineUnder(at); if (grip && (grip != 'plane' || u == null)) return { axis: grip }; return u == null ? null : { line: u }; },
+    /* p: point of the map under the pointer, grip: the arrow under it; true when a new tunnel was finished */
+    down(way, at, tool, p, grip) {
+      if (tool == 'dig') { if (!drawn) { const l = through(p); if (l) return !!dig(l); } const last = drawn?.at(-1); if (last && off(at, world(last.x, ground(last.x, last.z), last.z)) < DOT) return !!finish(); if (p) (drawn ||= []).push({ x: p.x, z: p.z }); return false; }
+      const h = api.under(at, grip); if (h?.grip) return start(h.grip, at, { i: point, h: handles() }); if (h?.dot != null) { point = h.dot; return start('dot', at, { i: h.dot, at: spotOf(h.dot) }); } if (h?.axis) { const d = { axis: h.axis, at: api.gizmoAt() }; return start('axis', at, { i: point, ...d, from: reading(way, d) }); }
+      const hit = bodyAt(at); if (h?.line != null && hit == picked) return start('line', at, { u: h.line }); if (hit != picked || !hit) picked = hit; point = null;
     },
-    to(p, at) { if (drag && p && (drag.p || hypot(at.x - drag.x, at.y - drag.y) > 4)) drag.p = [p.x, p.z]; },
-    up() { const d = drag; drag = null; if (!d?.p) return; const o = now(), other = o[d.end == 'a' ? 'b' : 'a']; if (hypot(d.p[0] - other[0], d.p[1] - other[1]) < SHORTEST) return note(`Tunel musi mieć co najmniej ${SHORTEST} m.`); const [p, q] = outside(other, d.p), made = d.end == 'a' ? ended(o, q, p) : ended(o, p, q); write('Przesunięcie wlotu', o.id, made); tell(made); },
+    /* a point pulled up or down in the profile */
+    beginRaise(i, at) { point = i; start('raise', at, { i }); }, raise(y) { if (!drag) return; drag.moved = true; change(drag.i, { y }); },
+    to(way, at, { snap = false } = {}) {
+      if (!drag || drag.kind == 'raise') return; if (!drag.moved && hypot(at.x - drag.x, at.y - drag.y) < 4) return; const { kind, i, base } = drag, k = K(), step = v => snap ? round(v / SNAP) * SNAP : v;
+      if (kind == 'line') { const q = planOf(base), u = drag.u, n = q.partAt(u), [x, z] = place(q, u, 0), a = base.points[n], p = { x, z, y: lineAt(q, u), r: widthAt(q, u), h: null, ...(a.mode && { mode: a.mode }) }; drag = { ...drag, kind: 'dot', i: n + 1, at: world(x, lineAt(q, u), z), base: { ...base, points: [...base.points.slice(0, n + 1), p, ...base.points.slice(n + 1)] } }; point = n + 1; return api.to(way, at, { snap }); }
+      drag.moved = true;
+      if (kind == 'dot') { const p = base.points[i]; if (p.y == null) { const g = groundUnder(way); if (g) change(i, { x: step(g.x), z: step(g.z) }); } else { const g = onPlane(cam.position, way, drag.at, V(0, 1, 0), 3e3); if (g) change(i, { x: step(g.x / k), z: step(g.z / k) }); } return; }
+      if (kind == 'r' || kind == 'h') { const { h } = drag, t = alongLine(cam.position, way, kind == 'r' ? h.r : h.top, kind == 'r' ? h.side : AXES.z); if (t != null) change(i, kind == 'r' ? { r: clamp(step(h.w + t / k), LIMITS.r) } : { h: clamp(step(h.h + t / k), LIMITS.h) }); return; }
+      const v = reading(way, drag); if (v == null || drag.from == null) return; if (drag.axis == 'turnZ') { let a = v - drag.from; if (snap) a = round(a / PI * 12) * PI / 12; const c = drag.at, X = c.x / k, Z = c.z / k; live = { ...base, points: base.points.map(p => ({ ...p, x: X + (p.x - X) * cos(a) - (p.z - Z) * sin(a), z: Z + (p.x - X) * sin(a) + (p.z - Z) * cos(a) })) }; live = onGround(live); return; }
+      const d = drag.axis == 'plane' ? v.clone().sub(drag.from).divideScalar(k) : AXES[drag.axis].clone().multiplyScalar(step((v - drag.from) / k)); if (drag.axis == 'plane') d.set(step(d.x), 0, step(d.z)); const go = p => ({ ...p, x: p.x + d.x, z: p.z + d.z, y: d.y ? heightOf(p) + d.y : p.y }); live = onGround({ ...base, points: base.points.map((p, n) => i == null || n == i ? go(p) : p) });
+    },
+    up() { const d = drag; drag = null; if (!d?.moved || !live) { live = null; return; } if (!fits(live.points)) { api.revert(); return note('Punkty tunelu leżą za blisko siebie.'); } write({ r: 'Promień tunelu', h: 'Wysokość tunelu', axis: d.i == null ? 'Przesunięcie tunelu' : 'Przesunięcie punktu', raise: 'Wysokość nawierzchni' }[d.kind] || 'Przesunięcie punktu', picked, live); },
+    revert() { live = null; shape = null; if (point != null && !now()?.points[point]) point = null; shapeNow(); },
     /* false when there was nothing to give up */
-    cancel() { const had = drag || from || picked; drag = from = null; if (had) picked = null; return !!had; },
-    set(change, name = 'Zmiana tunelu') { for (const k in LIMITS) if (k in change) change[k] = min(LIMITS[k][1], max(LIMITS[k][0], change[k])); next = { ...next, ...change }; const o = now(); if (o) { const made = { ...o, ...change }; write(name, o.id, made); if ('depth' in change || 'height' in change) tell(made); } },
-    remove(id = picked) { if (!edits.has(id)) return; if (id == picked) picked = null; write('Usunięcie tunelu', id, null); },
-    /* mouths move with the ground that was just shaped; joins the step of the history that is already open */
-    follow() { let moved = false; const l = [...edits.values()].map(o => { if (o.kind != 'tunnel') return o; const q = ended(o, o.a, o.b); if (abs(q.ya - o.ya) < .05 && abs(q.yb - o.yb) < .05) return o; moved = true; return q; }); if (moved) city.setObjects(l); },
-    /* length, length under the ground and steepest slope in per cent */
-    measure(o) { let q = plans.get(o.id) || planOf(o); if (!q.cover) q = survey(planOf(o), ground, city.house); const c = q.cover, sum = l => l.reduce((s, v) => s + v, 0) * STEP, L = hypot(o.b[0] - o.a[0], o.b[1] - o.a[1]); return { L, under: sum(c), house: sum(q.house), slope: (abs(o.yb - o.ya) / L + 1.5 * o.depth / q.run) * 100 }; },
-    /* closed loops to draw, in world units; p: where the pointer is, above: it is well over the ground */
-    marks(p) {
-      const loops = [], k = K(), lift = .25, point = (x, z) => [x * k, (ground(x, z) + lift) * k, z * k], ring = (c, r) => { const l = []; for (let i = 0; i < 24; i++) l.push(...point(c[0] + cos(i * PI / 12) * r, c[1] + sin(i * PI / 12) * r)); loops.push(l); };
-      const strip = o => { const q = planOf(o), n = max(2, min(60, round(q.L / 2))), l = []; for (const s of [-1, 1]) for (let i = 0; i <= n; i++) l.push(...point(...place(q, q.L * (s < 0 ? i : n - i) / n, s * q.half))); loops.push(l); };
-      const o = now(), shown = o && drag?.p ? { ...o, [drag.end]: drag.p } : o; for (const q of list()) if (q != o) for (const e of ['a', 'b']) if (screen(...q[e])) ring(q[e], 1); if (shown) { strip(shown); ring(shown.a, 1.2); ring(shown.b, 1.2); }
-      if (from) { ring(from, 1.2); if (p && hypot(p.x - from[0], p.z - from[1]) > 1) { const [a, b] = outside(from, [p.x, p.z]); strip({ ...next, a, b }); } } else if (!drag && !shown) { const l = through(p); if (l) strip({ ...next, a: l[0], b: l[1] }); } return loops;
+    cancel() { if (drag) { drag = null; api.revert(); return true; } if (drawn) { drawn = null; return true; } if (point != null) { point = null; return true; } const had = !!picked; picked = null; return had; }, back() { if (drawn?.length > 1) drawn.pop(); else drawn = null; },
+    /* a change of the chosen point, or of all points when none is chosen; `end` names what belongs to the part behind the point */
+    set(f, name = 'Zmiana tunelu') { for (const k in LIMITS) if (f[k] != null) f = { ...f, [k]: clamp(f[k], LIMITS[k]) }; const o = now(); if (!o) { if ('r' in f) next = { ...next, r: f.r }; return; } write(name, o.id, { ...o, points: o.points.map((p, i) => point == null || i == point ? { ...p, ...f } : p) }); },
+    setPart(f, name = 'Zmiana odcinka') { const o = now(); if (!o) return; const n = point == null ? null : min(point, o.points.length - 2); write(name, o.id, { ...o, points: o.points.map((p, i) => n == null || i == n ? { ...p, ...f } : p) }); },
+    setAll(f, name = 'Zmiana tunelu') { next = { ...next, ...f }; const o = now(); if (o) write(name, o.id, { ...o, ...f, ...('style' in f && { points: o.points.map(({ style, ...p }) => p) }) }); },
+    addPoint() { const o = now(); if (!o) return; const q = planOf(o), n = min(point ?? 0, o.points.length - 2), u = (q.U[n] + q.U[n + 1]) / 2, [x, z] = place(q, u, 0), { mode } = o.points[n]; point = n + 1; write('Nowy punkt', o.id, { ...o, points: [...o.points.slice(0, n + 1), { x, z, y: lineAt(q, u), r: widthAt(q, u), h: null, ...(mode && { mode }) }, ...o.points.slice(n + 1)] }); },
+    /* lowers the points between the ends until the ground covers the tunnel */
+    sink() {
+      const o = now(); if (!o) return; let P = o.points.map(p => ({ ...p })), q = planOf(o); const deep = max(...q.H) + ROOF + .4, low = (a, b) => { let y = 1e9; for (let u = a; u <= b; u += 1) for (const v of [-1, 0, 1]) y = min(y, ground(...place(q, u, v * widthAt(q, u)))); return y - deep; };
+      if (P.length == 2) { const run = min(q.L * .4, deep / .13), u0 = run, u1 = q.L - run, y0 = low(u0, u0), y1 = low(u1, u1), line = u => y0 + (y1 - y0) * (u - u0) / (u1 - u0); let over = 0; for (let u = u0; u <= u1; u++) over = max(over, line(u) - low(u, u)); const at = u => { const [x, z] = place(q, u, 0); return { x, z, y: line(u) - over, r: widthAt(q, u), h: P[0].h, ...(P[0].mode && { mode: P[0].mode }) }; }; P = [P[0], at(run), at(q.L - run), P[1]]; } else P = P.map((p, i) => i && i < P.length - 1 ? { ...p, y: min(heightOf(p), low(i == 1 ? q.U[1] : (q.U[i - 1] + q.U[i]) / 2, i == P.length - 2 ? q.U[i] : (q.U[i] + q.U[i + 1]) / 2)) } : p);
+      const made = { ...o, points: P }; write('Schowanie pod ziemię', o.id, made); const m = api.measure(made); if (m.slope > STEEP) note(`Tunel jest krótki, więc zjazd ma ${round(m.slope)}%. Odsuń końce, żeby był łagodniejszy.`);
     },
-  };
+    remove(id = picked) { const o = edits.get(id); if (!o) return; if (id == picked && point != null && o.points?.length > 2) { const i = point; point = null; return write('Usunięcie punktu', id, { ...o, points: o.points.filter((_, k) => k != i) }); } if (id == picked) picked = point = null; write('Usunięcie tunelu', id, null); },
+    removeAll(id = picked) { point = null; api.remove(id); },
+    /* points lying on the ground move with it when it was just shaped; joins the step of the history that is already open */
+    follow() { let moved = false; const l = [...edits.values()].map(o => { if (o.kind != 'tunnel') return o; const q = settled(modern(o)); if (modern(o).points.every((p, i) => p.y != null || abs((p.g ?? 0) - q.points[i].g) < .05)) return o; moved = true; return q; }); if (moved) city.setObjects(l); shape = null; },
+    /* length, length under the ground and in buildings, steepest slope in per cent */
+    measure(o) { let q = plans.get(o.id); if (!q?.cover || modern(q.o) != modern(o)) q = survey(planOf(o), ground, city.house); const sum = l => l.reduce((s, v) => s + v, 0) * STEP; let slope = 0; for (let k = 2; k <= q.n; k++) slope = max(slope, abs(floorAt(q, min(q.L, k * STEP), 0, ground) - floorAt(q, (k - 2) * STEP, 0, ground)) / 2 / STEP * 100); return { L: q.L, under: sum(q.cover), house: sum(q.house), slope }; },
+    /* closed loops to draw, in units of the scene; p: where the pointer is */
+    marks(p, at, tool) {
+      const loops = [], k = K(), dot = (x, y, z) => [x * k, y * k, z * k], there = l => [...l, ...l.slice(1, -1).reverse()].flat(), strip = (q, lift = .25) => { const l = [], n = max(2, min(90, round(q.L / 2))); for (const s of [-1, 1]) for (let i = 0; i <= n; i++) { const u = q.L * (s < 0 ? i : n - i) / n, [x, z] = place(q, u, s * widthAt(q, u)); l.push(...dot(x, ground(x, z) + lift, z)); } loops.push(l); };
+      if (tool == 'dig') { if (drawn) { const l = [...drawn, ...(p && hypot(p.x - drawn.at(-1).x, p.z - drawn.at(-1).z) > 1 ? [{ x: p.x, z: p.z }] : [])]; if (l.length > 1) strip(planOf(fresh(l, 'new'))); } else { const l = through(p); if (l) strip(planOf(fresh(l.map(([x, z]) => ({ x, z })), 'new'))); } return loops; }
+      const s = shapeNow(); if (s) { const { q } = s, l = [], n = max(1, ceil(q.n / 160)); for (let i = 0; i <= q.n; i += n) l.push(dot(q.X[i], floorAt(q, min(q.L, i * STEP), 0, ground) + .06, q.Z[i])); if (l.length > 1) loops.push(there(l)); const h = handles(); if (h) { const u = q.U[point], c = h.at; loops.push(sectionAt(q, u, sharesAt(q, u, u)).flatMap(([v, y]) => [c.x + h.side.x * v * k, c.y + y * k, c.z + h.side.z * v * k])); } }
+      const id = !drag && at && bodyAt(at); if (id && id != picked) strip(plans.get(id) || planOf(edits.get(id))); return loops;
+    },
+  }; return api;
 }

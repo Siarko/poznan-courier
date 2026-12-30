@@ -438,7 +438,7 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
     setTime(t) { lm.setTime(t); U.emk.value = t.em; const k = t.st ? 1 : t.sun[1] < .4 ? .3 : 0; poolM.opacity = k * .55; headM.color.set(0xffd9a0).multiplyScalar(k ? .9 + k * 2.4 : .75); lamps.power(1.3 + k * .4); glows.enabled = k > 0; glows.dirty = true; },
     progress(x, z, r) { x /= K; z /= K; r /= K; let a = 0, b = 0; const n = Math.ceil(r / T) + 1, I = Math.floor((x + R) / T), J = Math.floor((z + R) / T); for (let i = I - n; i <= I + n; i++) for (let j = J - n; j <= J + n; j++) if (rectD(i, j, x, z) < r) { b++; if (tiles.get(KEY(i, j))?.ok) a++; } return a / b; },
     radar(g, x, z, r) { for (const t of tiles.values()) if (t.ok && rectD(t.i, t.j, x / K, z / K) * K < r) g.drawImage(t.mini, (t.i * T - R) * K, (t.j * T - R) * K, T * K + 1, T * K + 1); },
-    wallMaterial: bMat.plain, get scale() { return K; }, setScale(k) { if (k == K) return; tubes.refresh(); for (const t of [...tiles.values()]) drop(t); tiles.clear(); lm.rescale(); K = k; },
+    wallMaterial: bMat.plain, previewTunnel: tubes.preview, get scale() { return K; }, setScale(k) { if (k == K) return; tubes.refresh(); for (const t of [...tiles.values()]) drop(t); tiles.clear(); lm.rescale(); K = k; },
     stats: () => ({ detailed: [...tiles.values()].filter(t => t.hi).length, tileCount: [...tiles.values()].filter(t => t.ok).length, queued: ready.length, inFlight: flight, worker: workers.length > 0, errors: bad }),
   };
   return api;

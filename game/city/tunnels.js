@@ -1,58 +1,100 @@
-/* Tunnels dug by hand. An object { id, kind: 'tunnel', x, z (the middle), a, b: [x, z] of the two mouths, ya, yb: height of the ground there when it was dug,
-   width, height, shape: 'arch' or 'box', depth: how far the middle dips below the line between the mouths, texture of the walls or null, lamps }, in metres of the map.
-   u runs from a to b, v to the right of it. Where little ground is left above, the tunnel is an open trench, and in a building it is a passage cut through its walls. No three.js here: the worker uses it too. */
-const { min, max, abs, hypot, ceil, floor, round, sqrt } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-export const ROOF = 1, STEP = .5, SOFT = 4, EDGE = .12; // least ground above a covered part; between the points of a profile; over which the floor meets the ground outside; a lower step is not cut
-const STEEPEST = .2, WALL = .8, TILE = 500, R = 9000;
+/* Tunnels dug by hand. An object { id, kind: 'tunnel', x, z, points, style, texture of the walls or null, lamps }, in metres of the map. The points make a curve; each is a cross-section:
+   { x, z, y: height of the floor or null = on the ground, g: height of the ground there when it was last changed, r: half of the width, h: height of the vault or null = as in the style, corner: the curve breaks here,
+   mode: 'auto' | 'under' | 'open' and style: of the part that starts here, blend: metres over which the style before turns into this one }.
+   u runs along the curve from the first point, v to the right of it. Where little ground is left above, an 'auto' part is an open trench, and in a building it is a passage cut through its walls. No three.js here: the worker uses it too. */
+import { styleOf, sample, cuts } from './tunnel-styles.js';
+const { min, max, abs, hypot, ceil, floor, round } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
+export const ROOF = 1, STEP = .5, SOFT = 4, EDGE = .12; // least ground above a covered part; between the frames of a tunnel; over which the floor meets the ground outside; a lower step is not cut
+const WALL = .8, TILE = 500, R = 9000, HASH = 4, NEAR = 3; // side of a cell in which frames are looked up, how far from a tunnel it is still found
 
-export function planOf(o) {
-  const [ax, az] = o.a, dx = o.b[0] - ax, dz = o.b[1] - az, L = max(1, hypot(dx, dz)), ux = dx / L, uz = dz / L, half = o.width / 2, pad = half + 2;
-  return { o, id: o.id, ax, az, ux, uz, L, half, h: o.height, spring: o.shape == 'box' ? o.height : max(o.height * .45, o.height - half), run: min(L / 2, max(8, o.depth * 1.5 / STEEPEST)), area: [min(ax, o.b[0]) - pad, min(az, o.b[1]) - pad, max(ax, o.b[0]) + pad, max(az, o.b[1]) + pad], cover: null };
+/* tunnels saved before they were curves: two mouths a and b, one width and height, depth of the middle below the line between the mouths */
+const renewed = new WeakMap();
+export function modern(o) {
+  if (o.points) return o; if (renewed.has(o)) return renewed.get(o); const { a, b, ya, yb, width, height, shape, depth, ...rest } = o, L = max(1, hypot(b[0] - a[0], b[1] - a[1])), run = min(L / 2, max(8, depth * 7.5)), at = u => ({ x: mix(a[0], b[0], u / L), z: mix(a[1], b[1], u / L), y: mix(ya, yb, u / L) - depth, g: null, r: width / 2, h: height });
+  const made = { ...rest, style: shape == 'box' ? 'box' : 'arch', points: [{ x: a[0], z: a[1], y: null, g: ya, r: width / 2, h: height }, ...!depth ? [] : run < L / 2 - 1 ? [at(run), at(L - run)] : [at(L / 2)], { x: b[0], z: b[1], y: null, g: yb, r: width / 2, h: height }] }; renewed.set(o, made); return made;
 }
-export const place = (q, u, v) => [q.ax + q.ux * u - q.uz * v, q.az + q.uz * u + q.ux * v];
-export const along = (q, x, z) => { const dx = x - q.ax, dz = z - q.az; return [dx * q.ux + dz * q.uz, dz * q.ux - dx * q.uz]; };
+export function checkTunnel(o) { const num = Number.isFinite, bad = p => !num(p?.x) || !num(p.z) || !(p.r > 0) || ![p.y, p.h, p.g].every(v => v == null || num(v)); if (o.points ? !Array.isArray(o.points) || o.points.length < 2 || o.points.some(bad) || !num(o.x) || !num(o.z) : ![o.a, o.b].every(p => Array.isArray(p) && p.every(num)) || ![o.x, o.z, o.ya, o.yb, o.depth].every(num) || !(o.width > 0 && o.height > 0)) throw new Error('damaged tunnel ' + o.id); }
+export const heightOf = p => p.y ?? p.g ?? 0;
+/* a smooth line through values at places U that never overshoots them; corner(i): it may break there */
+function smooth(U, V, corner) {
+  const n = U.length, d = Array.from({ length: n - 1 }, (_, i) => (V[i + 1] - V[i]) / max(.01, U[i + 1] - U[i])), slope = (i, side) => i == 0 ? d[0] : i == n - 1 ? d[n - 2] : corner(i) ? d[side < 0 ? i - 1 : i] : d[i - 1] * d[i] <= 0 ? 0 : 2 * d[i - 1] * d[i] / (d[i - 1] + d[i]);
+  return u => { let i = 0; while (i < n - 2 && u > U[i + 1]) i++; const w = max(.01, U[i + 1] - U[i]), t = clamp((u - U[i]) / w, 0, 1), a = t * t, b = a * t; return (2 * b - 3 * a + 1) * V[i] + (b - 2 * a + t) * w * slope(i, 1) + (3 * a - 2 * b) * V[i + 1] + (b - a) * w * slope(i + 1, -1); };
+}
+/* the curve on the ground as a dense line, and the places of the points in it */
+function lineOf(P) {
+  const n = P.length, unit = (a, b) => { const x = b.x - a.x, z = b.z - a.z, l = hypot(x, z) || 1; return [x / l, z / l]; }, d = Array.from({ length: n - 1 }, (_, i) => unit(P[i], P[i + 1])), way = (i, side) => i == 0 ? d[0] : i == n - 1 ? d[n - 2] : P[i].corner ? d[side < 0 ? i - 1 : i] : [(d[i - 1][0] + d[i][0]) / 2, (d[i - 1][1] + d[i][1]) / 2], xy = [], at = [];
+  for (let i = 0; i < n - 1; i++) { const a = P[i], b = P[i + 1], L = hypot(b.x - a.x, b.z - a.z), m = max(2, ceil(L * 2)), p = way(i, 1), q = way(i + 1, -1); at.push(xy.length); for (let k = 0; k < m; k++) { const t = k / m, u = t * t, v = u * t, c = [2 * v - 3 * u + 1, (v - 2 * u + t) * L, 3 * u - 2 * v, (v - u) * L]; xy.push([c[0] * a.x + c[1] * p[0] + c[2] * b.x + c[3] * q[0], c[0] * a.z + c[1] * p[1] + c[2] * b.z + c[3] * q[1]]); } }
+  at.push(xy.length); xy.push([P[n - 1].x, P[n - 1].z]); return { xy, at };
+}
+/* q: frames every STEP metres (the last one at L): X, Z the middle, AX, AZ the way ahead, RX, RZ the way to the right (longer than 1 at a break), Y the floor, W half of the width, H height of the vault */
+export function planOf(object) {
+  const o = modern(object), P = o.points, { xy, at } = lineOf(P), s = [0]; for (let i = 1; i < xy.length; i++) s.push(s[i - 1] + hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
+  const L = max(1, s.at(-1)), U = at.map(i => s[i]), n = ceil(L / STEP), f = () => new Float64Array(n + 1), q = { o: object, id: o.id, L, n, U, X: f(), Z: f(), AX: f(), AZ: f(), RX: f(), RZ: f(), Y: f(), W: f(), H: f(), cover: null, from: P[0].y == null, to: P.at(-1).y == null, modes: P.map(p => p.mode || 'auto'), points: P };
+  for (let k = 0, i = 1; k <= n; k++) { const u = min(L, k * STEP); while (i < s.length - 1 && s[i] < u) i++; const t = (u - s[i - 1]) / (s[i] - s[i - 1] || 1); q.X[k] = mix(xy[i - 1][0], xy[i][0], t); q.Z[k] = mix(xy[i - 1][1], xy[i][1], t); }
+  for (let k = 0; k <= n; k++) { const a = max(0, k - 1), b = min(n, k + 1), l = hypot(q.X[b] - q.X[a], q.Z[b] - q.Z[a]) || 1, x = (q.X[b] - q.X[a]) / l, z = (q.Z[b] - q.Z[a]) / l, w = k && hypot(q.X[k] - q.X[a], q.Z[k] - q.Z[a]) || 1, c = k && k < n ? max(.6, ((q.X[k] - q.X[a]) * x + (q.Z[k] - q.Z[a]) * z) / w) : 1; q.AX[k] = x; q.AZ[k] = z; q.RX[k] = -z / c; q.RZ[k] = x / c; }
+  const corner = i => !!P[i].corner, styles = P.map(p => styleOf(p.style || o.style)), Y = smooth(U, P.map(heightOf), corner), W = smooth(U, P.map(p => p.r), corner), S = smooth(U, P.map((p, i) => p.h == null ? 1 : p.h / p.r / styles[min(i, P.length - 2)].tall), corner);
+  q.styleAt = u => { let i = 0; while (i < P.length - 2 && u >= U[i + 1]) i++; for (const j of [i, i + 1]) if (j > 0 && j < P.length - 1 && styles[j] != styles[j - 1]) { const b = P[j].blend ?? 3, t = b ? (u - U[j]) / b + .5 : u < U[j] ? 0 : 1; if (t > 0 && t < 1) return { a: styles[j - 1], b: styles[j], t }; } return { a: styles[i], b: styles[i], t: 0 }; };
+  q.partAt = u => { let i = 0; while (i < P.length - 2 && u >= U[i + 1]) i++; return i; };
+  for (let k = 0; k <= n; k++) { const u = min(L, k * STEP), { a, b, t } = q.styleAt(u); q.Y[k] = Y(u); q.W[k] = max(.5, W(u)); q.H[k] = max(1, S(u) * q.W[k] * mix(a.tall, b.tall, t)); }
+  const area = q.area = [1e9, 1e9, -1e9, -1e9], hash = q.hash = new Map(); for (let k = 0; k <= n; k++) { const r = q.W[k] * 1.3 + 2; area[0] = min(area[0], q.X[k] - r); area[1] = min(area[1], q.Z[k] - r); area[2] = max(area[2], q.X[k] + r); area[3] = max(area[3], q.Z[k] + r); if (k == n) break; const p = r + NEAR; for (let a = floor((q.X[k] - p) / HASH); a <= (q.X[k] + p) / HASH; a++) for (let b = floor((q.Z[k] - p) / HASH); b <= (q.Z[k] + p) / HASH; b++) { const c = a * 1e5 + b, l = hash.get(c); l ? l.push(k) : hash.set(c, [k]); } }
+  return q;
+}
+const spot = (q, u) => { const k = clamp(floor(u / STEP), 0, q.n - 1), a = k * STEP, b = min(q.L, a + STEP); return [k, (u - a) / max(.01, b - a)]; };
+const at = name => (q, u) => { const [k, t] = spot(q, clamp(u, 0, q.L)); return mix(q[name][k], q[name][k + 1], t); };
+export const widthAt = at('W'), tallAt = at('H'), lineAt = at('Y');
+export function place(q, u, v) { const [k, t] = spot(q, u); return [mix(q.X[k], q.X[k + 1], t) + mix(q.RX[k], q.RX[k + 1], t) * v, mix(q.Z[k], q.Z[k + 1], t) + mix(q.RZ[k], q.RZ[k + 1], t) * v]; }
+/* [u, v] of a point near the tunnel, u is below 0 or above L outside its ends, or null */
+export function along(q, x, z) {
+  const l = q.hash.get(floor(x / HASH) * 1e5 + floor(z / HASH)); if (!l) return null; let best = 1e9, u = 0, v = 0;
+  for (const k of l) { const ax = q.X[k], az = q.Z[k], dx = q.X[k + 1] - ax, dz = q.Z[k + 1] - az, s = hypot(dx, dz) || 1, t0 = ((x - ax) * dx + (z - az) * dz) / s / s, t = clamp(t0, k ? 0 : -1e9, k == q.n - 1 ? 1e9 : 1), ex = x - ax - dx * t, ez = z - az - dz * t, d = ex * ex + ez * ez; if (d < best) { best = d; u = k * STEP + t * s; v = Math.sign(dx * (z - az) - dz * (x - ax)) * Math.sqrt(d); } } return [u, v];
+}
+/* the cross-section u metres along: [v, height above the floor] at shares of its length, from the left edge of the floor over the vault to the right one */
+export function sectionAt(q, u, shares) { const { a, b, t } = q.styleAt(u), w = widthAt(q, u), k = tallAt(q, u) / mix(a.tall, b.tall, t); return shares.map(s => { const p = sample(a, s); if (!t) return [p[0] * w, p[1] * k]; const r = sample(b, s); return [mix(p[0], r[0], t) * w, mix(p[1], r[1], t) * k]; }); }
+export const sharesAt = (q, u0, u1) => { const s = [q.styleAt(u0), q.styleAt(u1)].flatMap(l => l.t ? [l.a, l.b] : [l.a]); return cuts([...new Set(s)]); };
+const across = (q, u, f) => { const { a, b, t } = q.styleAt(u); return mix(a[f], b[f], t) * widthAt(q, u); };
+export const floorHalf = (q, u) => across(q, clamp(u, 0, q.L), 'foot'), wideHalf = (q, u) => across(q, clamp(u, 0, q.L), 'wide');
 /* height of the vault above the floor */
-export const vault = (q, v) => q.spring >= q.h ? q.h : q.spring + (q.h - q.spring) * sqrt(max(0, 1 - (v / q.half) ** 2));
+export function vault(q, u, v) { u = clamp(u, 0, q.L); const l = sectionAt(q, u, sharesAt(q, u, u)); let y = 0; for (let i = 1; i < l.length; i++) { const [a, ya] = l[i - 1], [b, yb] = l[i]; if (b > a + 1e-6 && v >= a - 1e-6 && v <= b + 1e-6) y = max(y, mix(ya, yb, (v - a) / (b - a))); } return y; }
+const near = (q, l, u) => !!l?.[clamp(round(u / STEP), 0, q.n)];
+export const covered = (q, u) => near(q, q.cover, u);
 /* ground(x, z): heights of the terrain */
 export function floorAt(q, u, v, ground) {
-  const { o, L } = q, t = clamp(min(u, L - u) / q.run, 0, 1); let y = o.ya + (o.yb - o.ya) * clamp(u / L, 0, 1) - o.depth * t * t * (3 - 2 * t);
-  if (u < SOFT) y += (ground(...place(q, 0, v)) - o.ya) * (1 - max(0, u) / SOFT); if (L - u < SOFT) y += (ground(...place(q, L, v)) - o.yb) * (1 - max(0, L - u) / SOFT); return min(y, ground(...place(q, u, v)));
+  let y = lineAt(q, u); if (q.from && u < SOFT) y += (ground(...place(q, 0, v)) - q.Y[0]) * (1 - max(0, u) / SOFT); if (q.to && q.L - u < SOFT) y += (ground(...place(q, q.L, v)) - q.Y[q.n]) * (1 - max(0, q.L - u) / SOFT); return near(q, q.forced, u) ? y : min(y, ground(...place(q, u, v)));
 }
-/* finds the covered parts: q.cover[k] for k * STEP metres from a, and the parts inside buildings: q.house[k]; house(x, z): does a building stand there */
+/* finds what is where, for every frame: q.cover: under the ground, q.house: in a building, q.forced: a tube with little or no ground above, because its part is always 'under'; house(x, z): does a building stand there */
 export function survey(q, ground, house) {
-  const n = ceil(q.L / STEP), c = new Uint8Array(n + 1); for (let k = 0; k <= n; k++) { const u = min(q.L, k * STEP); let least = 1e9; for (const f of [-1, -.5, 0, .5, 1]) { const v = q.half * f; least = min(least, ground(...place(q, u, v)) - floorAt(q, u, v, ground)); } c[k] = least > q.h + ROOF ? 1 : 0; }
+  const { n } = q, c = new Uint8Array(n + 1), U = k => min(q.L, k * STEP), mode = k => q.modes[q.partAt(U(k))], F = [-1, -.5, 0, .5, 1]; q.forced = null; for (let k = 0; k <= n; k++) { if (mode(k) == 'open') continue; const u = U(k), w = wideHalf(q, u); let least = 1e9; for (const f of F) least = min(least, ground(...place(q, u, w * f)) - floorAt(q, u, w * f, ground)); c[k] = least > q.H[k] + ROOF ? 1 : 0; }
   for (let k = 0; k <= n;) { let e = k; while (e <= n && c[e] == c[k]) e++; if (c[k] && e - k < 4) c.fill(0, k, e); k = e; } q.cover = c;
-  const at = k => !c[k] && [-1, -.5, 0, .5, 1].some(f => house(...place(q, min(q.L, k * STEP), q.half * f))), l = house && Array.from(c, (_, k) => at(k)); q.house = Uint8Array.from(c, (v, k) => l && !v && (l[k] || l[k - 1] || l[k + 1]) ? 1 : 0); return q;
+  const l = house && Array.from(c, (v, k) => !v && F.some(f => house(...place(q, U(k), q.W[k] * f)))); q.house = Uint8Array.from(c, (v, k) => l && !v && (l[k] || l[k - 1] || l[k + 1]) ? 1 : 0); q.forced = Uint8Array.from(c, (v, k) => !v && !q.house[k] && mode(k) == 'under' ? 1 : 0); return q;
 }
-export const roofed = (q, k) => !!(q.cover[k] || q.house[k]);
+export const roofed = (q, k) => !!(q.cover[k] || q.house[k] || q.forced[k]);
 /* calls f(x, z, height of the opening over the ground) for the half-metre cells of the passages through buildings */
 export function passages(q, ground, f) {
-  if (!q.house?.includes(1)) return; const c = v => floor(v * 2) / 2 + .25, room = q.half + .4; for (let x = c(q.area[0]); x < q.area[2]; x += .5) for (let z = c(q.area[1]); z < q.area[3]; z += .5) { const [u, v] = along(q, x, z); if (u >= 0 && u <= q.L && abs(v) <= room && q.house[round(u / STEP)]) f(x, z, floorAt(q, u, clamp(v, -q.half, q.half), ground) + q.h + .05); }
+  if (!q.house?.includes(1)) return; const c = v => floor(v * 2) / 2 + .25; for (let x = c(q.area[0]); x < q.area[2]; x += .5) for (let z = c(q.area[1]); z < q.area[3]; z += .5) { const p = along(q, x, z); if (!p) continue; const [u, v] = p, w = wideHalf(q, u); if (u >= 0 && u <= q.L && abs(v) <= w + .4 && near(q, q.house, u)) f(x, z, floorAt(q, u, clamp(v, -w, w), ground) + tallAt(q, u) + .05); }
 }
-export const covered = (q, u) => !!q.cover[clamp(round(u / STEP), 0, q.cover.length - 1)];
 
 /* the tunnels on the map now */
 export const plans = new Map(); let drawn = [];
 export function setPlans(list) { let same = list.length == plans.size; for (const o of list) if (plans.get(o.id)?.o != o) same = false; if (same) return; const old = new Map(plans); plans.clear(); for (const o of list) plans.set(o.id, old.get(o.id)?.o == o ? old.get(o.id) : planOf(o)); drawn = drawn.filter(q => plans.get(q.id) == q); }
 /* only surveyed tunnels answer the questions below */
 export function open(q, on) { drawn = drawn.filter(p => p != q); if (on) drawn.push(q); }
-const within = (q, x, z, room = 0) => { if (x < q.area[0] - room || z < q.area[1] - room || x > q.area[2] + room || z > q.area[3] + room) return null; const p = along(q, x, z); return p[0] >= -room && p[0] <= q.L + room && abs(p[1]) <= q.half + room ? p : null; };
-/* the floor under something at height y, or null when it is outside or above the tunnel */
+const within = (q, x, z, room = 0) => { if (x < q.area[0] - room || z < q.area[1] - room || x > q.area[2] + room || z > q.area[3] + room) return null; const p = along(q, x, z); return p && p[0] >= -room && p[0] <= q.L + room && abs(p[1]) <= (covered(q, p[0]) ? wideHalf : floorHalf)(q, p[0]) + room ? p : null; };
+/* the floor under something at height y, or null when it is outside or above the tunnel; where tunnels cross, the highest floor that is not above it */
 export function tunnelUnder(x, z, y, ground) {
-  for (const q of drawn) { const p = within(q, x, z); if (!p) continue; const f = floorAt(q, ...p, ground); if (!covered(q, p[0]) || y < f + q.h + ROOF * .6) return f; } return null;
+  let best = null; for (const q of drawn) { const p = within(q, x, z); if (!p) continue; const f = floorAt(q, ...p, ground), top = f + tallAt(q, p[0]); if (covered(q, p[0]) ? y >= top + ROOF * .6 : near(q, q.forced, p[0]) && (y >= top || f > ground(x, z) && y < f - 1.2)) continue; if (best == null || (f <= y + 1.2) && (f > best || best > y + 1.2) || best > y + 1.2 && f < best) best = f; } return best;
 }
-export const inTunnel = (x, z, y, ground) => drawn.some(q => { const p = within(q, x, z); return p && covered(q, p[0]) && y < floorAt(q, ...p, ground) + q.h + ROOF * .6; });
+export const inTunnel = (x, z, y, ground) => drawn.some(q => { const p = within(q, x, z); return p && covered(q, p[0]) && y < floorAt(q, ...p, ground) + tallAt(q, p[0]) + ROOF * .6; });
 export const overTunnel = (x, z, room = 0) => drawn.some(q => within(q, x, z, room));
 export const tunnelAt = (x, z, room = 0) => drawn.find(q => within(q, x, z, room)) || null;
 /* calls f(cell x, cell z) for the half-metre cells of a tile where the ground is taken away */
 export function trenches(i, j, ground, f) {
-  const ox = i * TILE - R, oz = j * TILE - R; for (const q of drawn) { const [x0, z0, x1, z1] = q.area; for (let b = max(0, floor((z0 - oz) * 2)); b < min(TILE * 2, (z1 - oz) * 2); b++) for (let a = max(0, floor((x0 - ox) * 2)); a < min(TILE * 2, (x1 - ox) * 2); a++) { const x = ox + a / 2 + .25, z = oz + b / 2 + .25, [u, v] = along(q, x, z); if (u < 0 || u > q.L || abs(v) > q.half + .25 || covered(q, u)) continue; if (ground(x, z) - floorAt(q, u, clamp(v, -q.half, q.half), ground) > EDGE) f(a, b); } }
+  const ox = i * TILE - R, oz = j * TILE - R; for (const q of drawn) { const [x0, z0, x1, z1] = q.area; for (let b = max(0, floor((z0 - oz) * 2)); b < min(TILE * 2, (z1 - oz) * 2); b++) for (let a = max(0, floor((x0 - ox) * 2)); a < min(TILE * 2, (x1 - ox) * 2); a++) { const x = ox + a / 2 + .25, z = oz + b / 2 + .25, p = along(q, x, z); if (!p) continue; const [u, v] = p; if (u < 0 || u > q.L || covered(q, u)) continue; const roof = near(q, q.forced, u), w = roof || near(q, q.house, u) ? wideHalf(q, u) : floorHalf(q, u); if (abs(v) > w + .25) continue; const c = clamp(v, -w, w), d = ground(x, z) - floorAt(q, u, c, ground); if (d > EDGE && (!roof || d < vault(q, u, c) + .3)) f(a, b); } }
 }
 export const tilesOfPlan = q => { const l = []; for (let i = floor((q.area[0] + R) / TILE); i <= (q.area[2] + R) / TILE; i++) for (let j = floor((q.area[1] + R) / TILE); j <= (q.area[3] + R) / TILE; j++) l.push(i + '_' + j); return l; };
 
 /* map data of a tile without the things that would hang over the open parts; ground is known only inside the tile */
 export function clearMouths(D, ground) {
   if (!plans.size) return D; const ox = D.i * TILE - R, oz = D.j * TILE - R, l = [...plans.values()].filter(q => tilesOfPlan(q).includes(D.i + '_' + D.j)); if (!l.length) return D;
-  const g = (x, z) => ground(clamp(x - ox, 0, TILE), clamp(z - oz, 0, TILE)), free = (x, z) => !l.some(q => { const p = within(q, x + ox, z + oz, WALL); if (!p) return false; const u = clamp(p[0], 0, q.L), v = clamp(p[1], -q.half, q.half), d = g(x + ox, z + oz) - floorAt(q, u, v, g); return d > EDGE && d < q.h + ROOF + .3; }), at = k => r => r.own || free(r[k] / 10, r[k + 1] / 10), list = (r, k) => r && r.filter(at(k));
+  const g = (x, z) => ground(clamp(x - ox, 0, TILE), clamp(z - oz, 0, TILE)), free = (x, z) => !l.some(q => { const p = within(q, x + ox, z + oz, WALL); if (!p) return false; const u = clamp(p[0], 0, q.L), w = wideHalf(q, u), v = clamp(p[1], -w, w), d = g(x + ox, z + oz) - floorAt(q, u, v, g); return d > EDGE && d < tallAt(q, u) + ROOF + .3; }), at = k => r => r.own || free(r[k] / 10, r[k + 1] / 10), list = (r, k) => r && r.filter(at(k));
   return { ...D, t: D.t.filter((v, i) => { i &= ~1; return D.ownTrees?.has(D.t[i] + ',' + D.t[i + 1]) || free(D.t[i], D.t[i + 1]); }), c: list(D.c, 0), o: list(D.o, 0), s: list(D.s, 0), u: list(D.u, 0), p: list(D.p, 1), z: list(D.z, 1) };
 }
