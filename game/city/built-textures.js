@@ -2,6 +2,8 @@ import { WALLS, COVERS } from './world.js';
 /* Textures that are drawn by code. The keys are written in edits.json, so they never change.
    walls: kind of wall and its layer in city.js; a building with such a texture keeps the balconies and cornices of that kind */
 export const GROUND_LAYERS = { turf: 16, furrows: 17, sand: 18, slabs: 19, asphalt: 20, gravel: 21 };
+/* only for tunnels, a texel is 5 cm */
+export const LINING_LAYERS = { masonry: 22, glazed: 23 };
 const G = GROUND_LAYERS, wall = (kind, layer) => ({ use: 'wall', kind, m: WALLS.indexOf(kind), layer }), PREFIX = 'built:';
 export const BUILT = {
   tenement: wall('plaster', 0), rusticated: wall('plaster', 8), bays: wall('plaster', 9), cottage: wall('plaster', 12),
