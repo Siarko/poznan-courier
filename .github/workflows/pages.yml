@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.redeploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,7 +44,16 @@ jobs:
           # a re-run keeps the artifact of the previous attempt, and deploy-pages rejects two with one name
           name: github-pages-${{ github.run_attempt }}
           path: site
+      # GitHub sometimes lists a fresh artifact only after a delay, and deploy-pages does not wait for it
       - id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+      - id: redeploy
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v5
         with:
           artifact_name: github-pages-${{ github.run_attempt }}
