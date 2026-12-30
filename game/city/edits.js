@@ -32,6 +32,14 @@ export function setModel(id, m) {
   const k = siteOf(id); if (!m) { models.delete(id); delete SITES[k]; return; } models.set(id, m); const a = m.rot * Math.PI / 180, own = shapes.get(m.model), of = own ? null : SITES[landmarkOf(m.model)], r = own ? Math.max(2, Math.min(own.N[0], own.N[2]) * own.S / 2) : of?.r;
   if (!own && !of) return delete SITES[k]; SITES[k] = Object.assign(SITES[k] || {}, { n: own ? own.name : of.n, x: m.x, z: m.z, y: m.y ?? undefined, a: [Math.cos(a), Math.sin(a)], r, skip: [], tow: of?.tow || [], gl: of?.gl, added: id, shape: m.model + '@' + (own?.rev || 0) });
 }
+/* landmarks moved from the place given in SITES: key → that place */
+const homes = new Map(); export const siteHome = k => homes.get(k) || SITES[k];
+export const angleOf = s => { const a = Math.round(Math.atan2(s.a[1], s.a[0]) * 1800 / Math.PI) / 10; return a < 0 ? a + 360 : a; };
+/* p: { x, z, y, rot }, all but the changed ones may be missing; null puts a landmark back. This alone does not reach the worker, which needs only the first places. */
+export function placeSite(k, p) {
+  const s = SITES[k]; if (!s) return; if (!s.added && !homes.has(k)) homes.set(k, { x: s.x, z: s.z, y: s.y, a: s.a, r: s.r }); const h = homes.get(k) || s; if (!p) { Object.assign(s, h); homes.delete(k); return; }
+  s.x = p.x ?? h.x; s.z = p.z ?? h.z; s.y = 'y' in p ? p.y ?? undefined : h.y; if (p.rot != null) { const a = p.rot * Math.PI / 180; s.a = [Math.cos(a), Math.sin(a)]; } else s.a = h.a;
+}
 export const landmarkOf = key => key.startsWith('landmark:') ? key.slice(9) : null;
 /* answers for a shape that has changed since are told apart by the number */
 let revision = 0;
@@ -46,15 +54,15 @@ export function setTexture(key, t) {
 }
 /* the message with which the page tells the worker about a change */
 export function applyEdit({ shapes: s = [], models: a = [], masks: b = [], gone: c, objects: d, kept: e, textures: t = [], materials: w }) {
-  if (e) kept = e; if (d) { objects.clear(); objectsAt.clear(); for (const q of d) { objects.set(q.id, q); for (const k of tilesOf(q)) objectsAt.has(k) ? objectsAt.get(k).push(q) : objectsAt.set(k, [q]); } } if (c) { gone.sites = new Set(c.sites); gone.fences = new Set(c.fences); }
+  if (e) kept = e; if (d) { for (const k of [...homes.keys()]) placeSite(k, null); objects.clear(); objectsAt.clear(); for (const q of d) { objects.set(q.id, q); if (q.set && landmarkOf(q.id)) placeSite(landmarkOf(q.id), q.set); for (const k of tilesOf(q)) objectsAt.has(k) ? objectsAt.get(k).push(q) : objectsAt.set(k, [q]); } } if (c) { gone.sites = new Set(c.sites); gone.fences = new Set(c.fences); }
   for (const [k, m] of s) setShape(k, m); for (const [id, m] of a) setModel(id, m); for (const [k, m] of b) setMask(k, m); for (const [k, q] of t) setTexture(k, q); if (w) { for (const k in materials) delete materials[k]; Object.assign(materials, w); }
 }
 
-/* map data of a tile without the things that were cut out; positions are in decimetres, trees in metres */
+/* map data of a tile without the things that were cut out, except those placed by hand; positions are in decimetres, trees in metres */
 export function applyCuts(D) {
   if (!masks.size) return D; const ox = D.i * TILE - R, oz = D.j * TILE - R; let near = false; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) near ||= masks.has(tileKey(D.i + i, D.j + j)); if (!near) return D;
-  const free = (x, z) => !(cell(x + ox, z + oz) & THINGS), at = k => q => free(q[k] / 10, q[k + 1] / 10), list = (l, k) => l && l.filter(at(k));
-  return { ...D, t: D.t.filter((v, i) => { i &= ~1; return free(D.t[i], D.t[i + 1]); }), c: D.c.filter(q => at(0)(q) || overGarage(q[0] / 10 + ox, q[1] / 10 + oz, 0)), o: list(D.o, 0), s: list(D.s, 0), u: list(D.u, 0), p: list(D.p, 1), z: list(D.z, 1), b: D.b.filter(b => !covered(b, ox, oz)) };
+  const free = (x, z) => !(cell(x + ox, z + oz) & THINGS), at = k => q => q.own || free(q[k] / 10, q[k + 1] / 10), list = (l, k) => l && l.filter(at(k));
+  return { ...D, t: D.t.filter((v, i) => { i &= ~1; return D.ownTrees?.has(D.t[i] + ',' + D.t[i + 1]) || free(D.t[i], D.t[i + 1]); }), c: D.c.filter(q => at(0)(q) || overGarage(q[0] / 10 + ox, q[1] / 10 + oz, 0)), o: list(D.o, 0), s: list(D.s, 0), u: list(D.u, 0), p: list(D.p, 1), z: list(D.z, 1), b: D.b.filter(b => !covered(b, ox, oz)) };
 }
 export function inside(rings, x, z) { let c = false; for (const q of rings) for (let i = 0, j = q.length - 2; i < q.length; j = i, i += 2) if (q[i + 1] > z != q[j + 1] > z && x < (q[j] - q[i]) * (z - q[i + 1]) / (q[j + 1] - q[i + 1]) + q[i]) c = !c; return c; }
 function covered(b, ox, oz) {
@@ -72,7 +80,7 @@ const toText = b => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += 
    atlas.models: { key: { name, author, licence, S, lo, N, pal, cells, source } }, where source is the Blockbench project: { scale, size, packed } or, in the published file, { scale, size, file }
    atlas.textures and materials: as above; atlas.pictures: { key: data URL }, also for pictures taken out of the projects
    objects: placed models { id, kind: 'model', model, x, z, y (null = on the ground), rot (degrees clockwise) }, and edits of map objects (see world.js),
-   where `landmark:key` is a model from SITES and `fence@x,z` a piece of a fence with this middle. What this version does not understand is kept and written back. */
+   where `landmark:key` is a model from SITES (set: x, z, y, rot) and `fence@x,z` a piece of a fence with this middle. What this version does not understand is kept and written back. */
 export function print(...parts) { let a = 2166136261, b = 5381; const add = v => { a = Math.imul(a ^ v, 16777619); b = Math.imul(b, 33) + v | 0; }; for (const p of parts) if (typeof p == 'string') for (let i = 0; i < p.length; i++) add(p.charCodeAt(i)); else p.forEach(add); return [a, b].map(v => (v >>> 0).toString(16).padStart(8, '0')).join(''); }
 const pack = async bytes => toText(await through(bytes, new CompressionStream('deflate'))), unpack = text => through(Uint8Array.from(atob(text), c => c.charCodeAt(0)), new DecompressionStream('deflate')), packed = new WeakMap();
 /* a picture used by several models or textures is kept once */

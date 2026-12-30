@@ -109,6 +109,7 @@ import {voxGeo,voxMaterial} from './city/voxel.js';
 import {createWireframe} from './city/wireframe.js';
 import {storage} from './storage.js';
 import {createFreeCam,parsePlace} from './city/freecam.js';
+import {draft} from './city/editor/draft.js';
 let clouds=null,combat=null,courier=null,city=null; // active data-driven city; null = island
 const dyn=[];
 const $=i=>document.getElementById(i), V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
@@ -569,14 +570,17 @@ let slow=0,qs=0;function tuneQuality(dt){slow=dt>.026?slow+dt:Math.max(0,slow-dt
 
 // Storage keys stay Polish in all modules: renaming them would wipe players' saves
 let SK=1.3;try{const k=+storage.getItem('auto-skala');if(k>=1&&k<=2)SK=k}catch{} // 1 = real-world size
-const HOME={island:[-92,81.2,Math.PI/2],get poznan(){return[-972*SK,434*SK,Math.atan2(-95,-160)]}},worlds={},NAMES={poznan:'Poznań',island:'Wyspa'};let world='',loading=true,map=null,poznanCity=null,cars=null,garages=null;
+/* ?draft: the map with unpublished changes from the editor, starting where the editor was */
+const trial=new URLSearchParams(location.search).has('draft')?{edits:null,at:placeFromHash()}:null;
+function trialHome(){const q=trial.at,x=q.x*SK,z=q.z*SK,yaw=Math.PI-q.heading*Math.PI/180,r=poznanCity?.road(x,z,3);if(!r||r.d>60*SK)return[x,z,yaw];return[r.x,r.z,Math.cos(r.yaw-yaw)<0?r.yaw+Math.PI:r.yaw]}
+const HOME={island:[-92,81.2,Math.PI/2],get poznan(){return trial?.at?trialHome():[-972*SK,434*SK,Math.atan2(-95,-160)]}},worlds={},NAMES={poznan:'Poznań',island:'Wyspa'};let world='',loading=true,map=null,poznanCity=null,cars=null,garages=null;
 const RP=[[-40,60,0,.4],[-1036,29,0,1.4],[-800,-13,0,.8],[-552,812,0,.3],[-722,757,16,1.2],[987,-356,0,1.2],[2472,596,14,1.57],[1500,330,30,1.57],[77,-1451,26,0],[-5166,1187,0,1.57],[-585,653,0,.6],[-1440,620,0,1.57],[-2226,711,0,.4],[3166,2036,0,.2]]; // x, z, height (0 = above the roof), rotation
 function ringsFit(){for(const o of rings)if(o.wait&&city.at(o.position.x,o.position.z)?.ok){o.wait=false;o.visible=combat?.S.mode!='courier';o.position.y=o.base[1]?Math.max(terrainH(o.position.x,o.position.z),waterY(o.position.x,o.position.z))+o.base[1]*SK:groundH(o.position.x,o.position.z,1e4)+13}}
 function setScale(k){if(k==SK)return;const q=k/SK;SK=k;try{storage.setItem('auto-skala',k)}catch{}if(!poznanCity)return;map.setScale(k);for(const o of worlds.poznan.rings){o.position.set(o.base[0]*k,60,o.base[2]*k);o.wait=true;o.visible=false}if(!city)return;st.p.x*=q;st.p.z*=q;st.p.y=st.p.y*q+.6;for(const t of trails)t.h.length=0;if(combat)for(const e of combat.S.foes){e.p.x*=q;e.p.z*=q}}
 async function setWorld(name,prog){
  if(world==name)return;loading=true;const old=worlds[world];
  if(name=='island'&&!worlds.island){city=null;const n=scene.children.length;rings.length=0;await build(prog);worlds.island={objs:scene.children.slice(n),rings:[...rings]}}
- if(name=='poznan'){if(!worlds.poznan){map=createMap({scene,coarse,scale:SK,water:sea.mesh,driver:st.p,effects:{debris:combat.debris,part:combat.part,rumble:(p,k)=>combat.rumble(p,k),
+ if(name=='poznan'){if(!worlds.poznan){map=createMap({scene,coarse,edits:trial?.edits||null,scale:SK,water:sea.mesh,driver:st.p,effects:{debris:combat.debris,part:combat.part,rumble:(p,k)=>combat.rumble(p,k),
    fell(n,c,t){const s=t?600:Math.min(300,20+c/40|0);gain(s);if(t||c>2500)msg((t?`${n}: wieża runęła`:`${n}: zawalenie`)+(combat.S.mode=='chase'?`  +${s}`:''),1.8)},
    collapse(b,v){const n=v<900?40:v<6000?120:250;gain(n);msg(combat.S.mode=='chase'?`Budynek zburzony  +${n}`:'Budynek zburzony',1.4);combat.rumble(V((b.x0+b.x1)/2,b.gd,(b.z0+b.z1)/2),clamp(v/6000,.4,1.8))},
    boom:(p,k)=>combat.boom(p,k),wreck(k){const n={car:20,b:60,t:80,p:100}[k]||20;gain(n);if(combat.S.mode=='chase')msg(`Staranowany ${{car:'samochód',b:'autobus',t:'tramwaj',p:'pociąg'}[k]}  +${n}`,1.3)},
@@ -596,7 +600,7 @@ async function choose(name){for(const b of document.querySelectorAll('#maps butt
  setTime(0);let hint=0;go=async m=>{if(m=='courier'&&world!='poznan')await choose('poznan');started=true;paused=false;$('start').classList.add('off');$('hud').classList.add('on');$('touch').classList.add('on');audio();au?.a.resume?.();combat.begin(m);document.activeElement?.blur?.();if(m=='courier'&&!courier.begin()){await cars.load;courier.begin()}if(!hint++)setTimeout(()=>{if(showKeys)press.KeyH()},12000)};
  $('go').onclick=()=>go('courier');$('run').onclick=()=>go('chase');$('free').onclick=()=>go('free');for(const b of document.querySelectorAll('#maps button'))b.onclick=()=>choose(b.dataset.m);
  let m='poznan';try{m=storage.getItem('auto-mapa')||m}catch{}if(m=='wyspa')m='island'; // value saved by older versions
- await choose(NAMES[m]?m:'poznan');
+ if(trial){m='poznan';trial.edits=(await draft.read())?.file||null}await choose(NAMES[m]?m:'poznan');
  window.game={free,get garages(){return garages},openPlace,impact,frame,wire,press,get cars(){return cars},waterY,st,inp,step,sim,camera,visuals,hud,basis,toggleFly,setTime,place,cam,renderer,scene,FL,V,f,u,r,rings,traffic,terrainH,groundH,wheels,drawTrails,render:draw,FX,clouds,combat,courier,mouse,blocked,dyn,input,choose,setScale,get SK(){return SK},ringsFit,get city(){return city},get world(){return world},tq:()=>qs,toggleProfiler,get prof(){return prof},get started(){return started}};
- if(!window.__test)requestAnimationFrame(frame);openPlace(placeFromHash())})().catch(e=>{$('go').textContent='Nie udało się uruchomić gry';console.error(e)});
+ if(!window.__test)requestAnimationFrame(frame);if(trial){await go('free');msg(trial.edits?'Mapa z Twoimi zmianami z edytora':'W edytorze nie ma żadnych zmian',4)}else openPlace(placeFromHash())})().catch(e=>{$('go').textContent='Nie udało się uruchomić gry';console.error(e)});
 </script></body></html>

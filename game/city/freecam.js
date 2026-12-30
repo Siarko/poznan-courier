@@ -10,7 +10,7 @@ export function parsePlace(text) {
 }
 
 export function createFreeCam({ cam, floor, scale }) {
-  const v = new THREE.Vector3(), want = new THREE.Vector3(), dir = new THREE.Vector3(), focus = new THREE.Vector3(); let yaw = 0, pitch = 0, speed = SPEED;
+  const v = new THREE.Vector3(), want = new THREE.Vector3(), dir = new THREE.Vector3(), focus = new THREE.Vector3(), turn = new THREE.Quaternion(); let yaw = 0, pitch = 0, speed = SPEED;
   const aim = () => { dir.set(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)); cam.up.set(0, 1, 0); cam.lookAt(focus.copy(cam.position).add(dir)); cam.updateMatrixWorld(); };
   const api = {
     on: false, v,
@@ -18,6 +18,10 @@ export function createFreeCam({ cam, floor, scale }) {
     enter() { api.on = true; v.set(0, 0, 0); cam.getWorldDirection(dir); yaw = atan2(dir.x, dir.z); pitch = asin(clamp(dir.y, -1, 1)); cam.fov = 62; cam.updateProjectionMatrix(); aim(); },
     leave() { api.on = false; },
     look(dx, dy) { yaw -= dx * LOOK; pitch = clamp(pitch - dy * LOOK, -1.55, 1.55); },
+    /* turns around a point in the world */
+    orbit(c, dx, dy) { cam.getWorldQuaternion(turn).invert(); focus.copy(cam.position).sub(c).applyQuaternion(turn); const away = want.copy(focus); yaw -= dx * LOOK * 1.6; pitch = clamp(pitch - dy * LOOK * 1.6, -1.5, 1.2); aim(); cam.position.copy(away.applyQuaternion(cam.quaternion)).add(c); v.set(0, 0, 0); aim(); },
+    /* shifts the view by pixels, so that a point at this distance stays under the pointer */
+    pan(dx, dy, distance) { const m = 2 * distance * Math.tan(cam.fov * DEG / 2) / innerHeight; cam.position.addScaledVector(want.setFromMatrixColumn(cam.matrixWorld, 0), -dx * m).addScaledVector(want.setFromMatrixColumn(cam.matrixWorld, 1), dy * m); aim(); },
     faster(steps) { speed = clamp(speed * 1.25 ** steps, 2, 150); },
     update(dt, { ahead, side, up, fast }) {
       const K = scale(), c = cos(pitch), s = speed * K * (fast ? 4 : 1), n = max(1, hypot(ahead, side, up)) / s;

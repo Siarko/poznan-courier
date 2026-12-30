@@ -1,0 +1,17 @@
+/* what the editor calls the kinds of world.js */
+export const KIND_NAMES = {
+  building: 'Budynek', landmark: 'Zabytek', model: 'Model', fence: 'Płot', wall: 'Mur', retaining_wall: 'Mur oporowy', hedge: 'Żywopłot', guard_rail: 'Bariera drogowa', city_wall: 'Mur miejski', jersey_barrier: 'Bariera betonowa',
+  tree: 'Drzewo', lamp: 'Latarnia', traffic_light: 'Sygnalizator', bus_stop: 'Przystanek', parked_car: 'Zaparkowane auto', bench: 'Ławka', waste_basket: 'Kosz', bollard: 'Słupek', catenary_mast: 'Słup trakcyjny', pylon: 'Słup wysokiego napięcia', chimney: 'Komin', mast: 'Maszt', fountain: 'Fontanna',
+  bush: 'Krzak', dark_bush: 'Krzak iglasty', hydrant: 'Hydrant', parcel_box: 'Paczkomat', advert_column: 'Słup ogłoszeniowy', billboard: 'Billboard', bikes: 'Stojak z rowerami', carpet_frame: 'Trzepak', table: 'Stół', slide_tower: 'Zjeżdżalnia', swings: 'Huśtawki', merry_go_round: 'Karuzela', kiosk: 'Kiosk', gazebo: 'Altana', recycling_bins: 'Pojemniki na odpady', street_box: 'Skrzynka uliczna', info_board: 'Tablica informacyjna', cross: 'Krzyż', vending: 'Automat', flag: 'Flaga', monument: 'Pomnik', sculpture: 'Rzeźba', charger: 'Ładowarka', toilet: 'Toaleta', flower_pot: 'Donica', sunbed: 'Leżak', outdoor_gym: 'Siłownia plenerowa', power_pole: 'Słup energetyczny', gate_arm: 'Szlaban', flowers: 'Kwiaty', boulder: 'Głaz', tall_grass: 'Wysoka trawa',
+};
+/* groups for the filter of the list and of clicks */
+export const GROUPS = {
+  building: 'Budynki', landmark: 'Zabytki', model: 'Modele', tree: 'Drzewa', plant: 'Krzaki i kwiaty', fence: 'Płoty i mury', car: 'Auta', street: 'Wyposażenie ulicy', other: 'Pozostałe',
+};
+const PLANTS = ['bush', 'dark_bush', 'flowers', 'tall_grass', 'flower_pot'], OTHER = ['carpet_frame', 'table', 'slide_tower', 'swings', 'merry_go_round', 'gazebo', 'monument', 'sculpture', 'sunbed', 'outdoor_gym', 'boulder', 'cross', 'flag', 'fountain', 'chimney', 'mast'];
+export const groupOf = kind => GROUPS[kind] ? kind : PLANTS.includes(kind) ? 'plant' : kind == 'parked_car' ? 'car' : OTHER.includes(kind) ? 'other' : 'street';
+export const WALL_NAMES = { plaster: 'tynk', panel: 'wielka płyta', brick: 'cegła', glass: 'szkło', metal: 'blacha', smooth: 'gładkie ściany' };
+export const number = (v, digits = 1) => { const t = v.toFixed(digits); return (+t == 0 ? '0' + t.slice(t.indexOf('.') < 0 ? t.length : t.indexOf('.')) : t).replace('.', ','); };
+export const parseNumber = text => { const v = parseFloat(String(text).replace(',', '.').replace(/[^\d.+-]/g, '')); return Number.isFinite(v) ? v : null; };
+export const counted = (n, one, few, many) => n + ' ' + (n == 1 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? few : many);
+export const newId = () => [...crypto.getRandomValues(new Uint8Array(4))].map(v => v.toString(16).padStart(2, '0')).join('');

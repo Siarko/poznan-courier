@@ -16,6 +16,14 @@ ok('a removed building goes', run([{ id: house.id, home: key, gone: true }]).b.l
 const high = run([{ id: house.id, home: key, set: { height: 40 }, was: { height: house.height } }]).b, at = B.rows.b.indexOf(house); ok('a changed height changes only that', high[at][0] == 400 && near(high[at].slice(1)) == near(D.b[at].slice(1)) && high.filter((b, i) => near(b) != near(D.b[i])).length == 1);
 ok('a thing without an id is found by its place', run([{ id: `tree@${tree.x + .1},${tree.z}`, gone: true }]).t.length == D.t.length - (tree.id[0] == 't' ? 2 : 0), tree.id);
 const next = homeOf(650, 150), outline = house.outline.map(r => r.map((v, i) => i & 1 ? v : v + 500)), e = { id: house.id, home: key, set: { outline } }; ok('a moved building changes tiles', tilesOf(e).includes(key) && tilesOf(e).includes(next) && run([e]).b.length == D.b.length - 1 && run([e], next).b.length == tiles.get(next).b.length + 1); ok('and stands on the ground there', run([e], next).b.some(b => b[8][0] == 200 && b[8][1] == 200));
+{ // placement of things from the map: x, z, rot, y
+  const slid = run([{ id: house.id, home: key, set: { x: 160, z: 150, rot: 0 } }]), t = B.rows.t[1], p = B.rows.p[0], up = run([{ id: t.id, home: key, set: { x: t.x + 3, y: 60 } }]), bench = run([{ id: p.id, home: key, set: { y: 31.5 } }]), copy = run([{ ...t, id: 'u:7', x: t.x + 8, look: [t.x, t.z] }]);
+  const mid = r => [0, 1].map(i => { const v = r.filter((_, j) => (j & 1) == i); return (Math.min(...v) + Math.max(...v)) / 2; }), was = mid(house.outline[0]), row = slid.b.find(b => b.own), D0 = D.b[at];
+  ok('a building slides without changing its shape', slid.b.length == D.b.length && row && row[7].length == D0[7].length && slid.b.filter(b => !b.own).every(b => D.b.some(d => near(d) == near(b))), near(was));
+  ok('a tree moves alone and keeps its look', up.t.length == D.t.length && up.ownTrees.size == 1 && near([...up.ownTrees.values()][0].look) == near([t.x, t.z].map((v, i) => Math.fround(Math.round((v - [...up.ownTrees.values()][0].from[i]) * 10) / 10))) && [...up.ownTrees.values()][0].y == 60, near([...up.ownTrees]));
+  ok('a raised thing knows its height', bench.p.filter(q => q.own).length == 1 && bench.p.find(q => q.own).own.y == 31.5);
+  ok('a copy looks like the original', copy.t.length > D.t.length && copy.ownTrees.size == 1, near([...copy.ownTrees]));
+}
 const added = run([{ id: 'u:1', kind: 'bench', x: 151, z: 152, rot: 90 }, { id: 'u:2', kind: 'building', outline: [[150, 150, 160, 150, 160, 160, 150, 160]], height: 12 }, { id: 'u:3', kind: 'from the future' }]); ok('added objects appear, unknown kinds do no harm', added.p.length == (D.p || []).length + 1 && added.b.at(-1)[7].length == 6, near(added.p.at(-1)));
 
 { // the file with edits: version 1 is taken over, shapes are kept once, unknown things come back

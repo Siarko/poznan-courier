@@ -10,15 +10,14 @@
 ## Mapa jako osobny projekt
 M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Zrobione: mapa wydzielona do `game/city/`, z własnym demem.
-- Zrobione: edytor mapy (`game/city/editor.html`): modele z Blockbench, otwory w budynkach i ziemi, usuwanie pojedynczych obiektów, plik `data/edits.json`.
+- Pełny edytor świata (`game/city/editor.html`), etapami. Projekt zatwierdzony przez M 2026-12-30: https://claude.ai/artifact/KRzh3oEhLbWp7rBvYYo8vL. Każdy etap trafia do podglądu, następny zaczynamy po ocenie M.
+  1. Obiekty i nowy układ ekranu: zrobione, czeka na ocenę M.
+  2. Biblioteka z katalogami, obrót w każdej osi, skalowanie, budynek zamieniany na model.
+  3. Teren. 4. Otwory z zakresem wysokości i tunele. 5. Drogi, tory i mosty. 6. Budowanie od zera i grupy. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
+- Zostało z etapu 1: słup energetyczny przesuwa się bez przewodów; komin, maszt i słup nie mają podglądu w ruchu; sygnalizatory można tylko usuwać; ruch uliczny nie wie o przesuniętych obiektach.
 - Do sprawdzenia na prawdziwym modelu od M. Dotąd edytor widział tylko model próbny, napisany ręcznie według źródeł Blockbench.
-- Pełny edytor świata, etapami. Projekt zatwierdzony przez M: https://claude.ai/artifact/XJ4PbNtLA6GayFXcLihKL7
-  1. Fundament (format, identyfikatory, przeliczanie obiektów): zrobione.
-  2. Atlas modeli i tekstur: zrobione, czeka na ocenę M. Etap 3 zaczynamy dopiero po niej.
-  3. Teren, 4. Obiekty, 5. Drogi i chodniki, 6. Tory, światła i trasy, 7. Mosty i tunele, 8. Bryły, 9. Nowe dane OpenStreetMap i inne światy.
-- Zostało z atlasu: przekroje ulic (razem z etapem 5), tekstury dachów i ziemi, wczytywanie z atlasu tylko modeli z okolicy (dziś wszystkie są w `edits.json`, warto przy kilkudziesięciu dużych).
-- Do etapu 9 mapa zostaje na danych z 26.12.2026.
-- Pomysły na dalej: otwór do wybranej wysokości, usuwanie mostów i torów w edytorze (trzeba je wydzielić z siatki kwadratu), ruch uliczny omijający modele i doły.
+- Zostało z atlasu: przekroje ulic (razem z drogami), tekstury dachów i ziemi, wczytywanie z atlasu tylko modeli z okolicy (dziś wszystkie są w `edits.json`, warto przy kilkudziesięciu dużych).
+- Do etapu 8 mapa zostaje na danych z 26.12.2026.
 - Na końcu: osobne repozytorium z `game/city/`, `map/` i testami mapy. Większość testów mapy nadal uruchamia całą grę, trzeba je wtedy przenieść na demo.
 
 ## Potem: dalsze zmniejszanie liczby wywołań rysowania
