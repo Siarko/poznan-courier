@@ -20,8 +20,12 @@ export function slabY(o, x, z, inset = 0) {
 }
 /* height of the surface of a bridge at a point of the map, or null */
 export function deckAt(b, x, z, inset = 0) { for (const o of slabsOf(b)) { const y = slabY(o, x, z, inset); if (y != null) return y; } return null; }
+/* the same for a point of a street that ends just behind the bridge */
+export function deckBy(b, x, z) { const y = deckAt(b, x, z, -.8); if (y != null) return y; const m = b.deck[b.deck.length >> 1], L = hypot(m[0] - x, m[1] - z); return L < 5 ? null : deckAt(b, x + (m[0] - x) * 2.5 / L, z + (m[1] - z) * 2.5 / L, -.8); }
 export const lengthOf = b => { const o = slabsOf(b).at(-1); return o.s + o.L; };
 export const borderOf = b => { const side = k => b.deck.map(p => [p[0] + p[5] * p[k], p[1] + p[6] * p[k], p[2]]); return [...side(4), ...side(3).reverse()]; };
+/* how a whole bridge was moved: the angle by which it turned (radians, clockwise), its first point before and after */
+export const turnOf = (was, now) => { const dir = b => { const p = b.deck[0], q = b.deck.at(-1); return Math.atan2(q[1] - p[1], q[0] - p[0]); }; return { a: dir(now) - dir(was), from: was.deck[0], to: now.deck[0] }; };
 const touched = new WeakMap(); export function tilesOfBridge(e) { let l = touched.get(e); if (l) return l; const s = new Set(); for (const b of [before(e), after(e)]) if (b?.deck) for (const o of slabsOf(b)) { const w = max(...o.l.map(abs), ...o.r.map(abs)) + 20, at = v => min(NT - 1, max(0, floor((v + R) / T))); for (let i = at(min(o.ax, o.bx) - w); i <= at(max(o.ax, o.bx) + w); i++) for (let j = at(min(o.az, o.bz) - w); j <= at(max(o.az, o.bz) + w); j++) s.add(i + '_' + j); } touched.set(e, l = [...s]); return l; }
 
 /* ---- rows of tiles as spans and slabs in metres ---- */
@@ -48,19 +52,19 @@ export function spanOf(o, c, distance) { if (o.c != c) return false; const a = d
 export function deckUnder(slabs, x, z, y, room = 2.4) { let best = null, d = room; for (const o of slabs) { const h = slabY(o, x, z); if (h != null && abs(h - y) < d) { d = abs(h - y); best = h; } } return best; }
 
 /* ---- heights of a street ---- */
-/* points: { y: height, null = on the ground; g: height of the ground there, remembered for tiles that do not see it }; s: metres of the points along the line.
-   Returns the height at a place along the line, null where the street just follows the ground, or null when it does so everywhere */
+/* points: { y: height, null = on the ground; g: height of the ground there, remembered for tiles that do not see it; deck: id of the bridge it lies on }; s: metres of the points along the line.
+   Returns the height at a place along the line, null where the street just follows the ground, or null when it does so everywhere. Its `carried` tells whether the last place asked for is between two points on one bridge */
 export function risesOf(points, s, H) {
   if (points.every(p => p.y == null)) return null; const n = points.length, y = points.map(p => p.y ?? p.g ?? H(p.x, p.z)), free = i => points[i].y == null && points[i + 1].y == null, k = []; for (let i = 0; i + 1 < n; i++) k.push((y[i + 1] - y[i]) / (s[i + 1] - s[i] || 1));
   const m = y.map((_, i) => { const a = i && !free(i - 1) ? k[i - 1] : null, b = i + 1 < n && !free(i) ? k[i] : null; if (a == null || b == null) return a ?? b ?? 0; return a * b <= 0 ? 0 : 2 * a * b / (a + b); });
-  return v => { let i = 0; while (i < n - 2 && s[i + 1] < v) i++; if (free(i)) return null; const L = s[i + 1] - s[i] || 1, t = min(1, max(0, (v - s[i]) / L)), u = t * t, w = u * t; return (2 * w - 3 * u + 1) * y[i] + (w - 2 * u + t) * L * m[i] + (3 * u - 2 * w) * y[i + 1] + (w - u) * L * m[i + 1]; };
+  const high = v => { let i = 0; while (i < n - 2 && s[i + 1] < v) i++; if (free(i)) return null; high.carried = !!points[i].deck && points[i].deck == points[i + 1].deck; const L = s[i + 1] - s[i] || 1, t = min(1, max(0, (v - s[i]) / L)), u = t * t, w = u * t; return (2 * w - 3 * u + 1) * y[i] + (w - 2 * u + t) * L * m[i] + (3 * u - 2 * w) * y[i + 1] + (w - u) * L * m[i + 1]; }; return high;
 }
 const LIFT = .06, STATION = 6, DEEP = 3; // a street higher above the ground than LIFT gets a slab; metres between its heights; up to DEEP metres it stands on walls
 /* cuts a line with heights into parts on the ground and spans: { ground: [line, …], spans: […] }; high(x, z): height or null */
 export function layLine({ c, w, xy, flags = 0 }, high, A) {
   const P = [], ground = [], spans = []; let run = null, last = null, along_ = 0;
   for (let i = 0; i < xy.length; i++) { const a = xy[i - 1], b = xy[i]; if (a) { const n = ceil(hypot(b[0] - a[0], b[1] - a[1]) / STATION); for (let k = 1; k < n; k++) P.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } P.push(b); }
-  for (const p of P) { let y = high(p[0], p[1]), on = false; if (y != null) { const d = deckUnder(A.slabs, p[0], p[1], y); if (d != null) { y = d + TOP; on = true; } else if (A.inside(p[0], p[1])) y = max(y, A.ground(p[0], p[1]) + .02); } const q = { x: p[0], z: p[1], y, on, g: A.ground(p[0], p[1]) };
+  for (const p of P) { let y = high(p[0], p[1]), on = false; if (y != null) { const d = deckUnder(A.slabs, p[0], p[1], y, high.carried ? 15 : undefined); if (d != null) { y = d + TOP; on = true; } else if (A.inside(p[0], p[1])) y = max(y, A.ground(p[0], p[1]) + .02); } const q = { x: p[0], z: p[1], y, on, g: A.ground(p[0], p[1]) };
     if (last) { const L = hypot(q.x - last.x, q.z - last.z); if (L > .05) { const up = last.y != null && q.y != null && (last.on || q.on || max(last.y - last.g, q.y - q.g) > LIFT);
       if (up) { const on = (last.on || max(0, last.y - last.g) < .5) && (q.on || max(0, q.y - q.g) < .5) && (last.on || q.on) && deckUnder(A.slabs, (last.x + q.x) / 2, (last.z + q.z) / 2, (last.y + q.y) / 2) != null, o = line({ c, on, road: w / 2, w: w / 2 + (on ? 0 : spanGap(c)), ax: last.x, az: last.z, ay: last.y, bx: q.x, bz: q.z, by: q.y, flags, fresh: true, phase: along_, n: spans.length % 4 == 2 ? 1 : 0 }), gap = max(last.y - last.g, q.y - q.g); if (!on && gap < DEEP) o.deep = max(1, gap + .6); spans.push(o); run = null; }
       else { if (!run) ground.push(run = [[last.x, last.z]]); run.push([q.x, q.z]); } along_ += L; } else continue; } last = q; }

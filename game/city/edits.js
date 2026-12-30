@@ -5,7 +5,7 @@
    base of the building (or above the ground where there is none); from 0 = from the very bottom, to 255 = up to the top. */
 import { SITES, Vol } from './landmarks.js';
 import { overGarage } from './garages.js';
-import { FORMAT, tilesOf, WALLS as WALL_KINDS } from './world.js'; import { builtOf } from './built-textures.js'; import { poseOf, UPRIGHT } from './pose.js'; import { setPlans, checkTunnel, modern } from './tunnels.js'; import { isCurve, checkCurve } from './roads.js'; import { isBridge, checkBridge } from './decks.js'; import { relief, covers, palette, groundPictures, SPOTS, nameOf, keyOf, chunkToBytes, chunkFromBytes } from './relief.js';
+import { FORMAT, tilesOf, WALLS as WALL_KINDS } from './world.js'; import { builtOf } from './built-textures.js'; import { poseOf, UPRIGHT } from './pose.js'; import { setPlans, checkTunnel, modern } from './tunnels.js'; import { isCurve, checkCurve } from './roads.js'; import { isBridge, checkBridge, after, turnOf } from './decks.js'; import { relief, covers, palette, groundPictures, SPOTS, nameOf, keyOf, chunkToBytes, chunkFromBytes } from './relief.js';
 export const CELL = .5, WALLS = 1, THINGS = 2, DEEPEST = 31.5, SIDE = 1000;
 const TILE = SIDE * CELL, R = 9000;
 /* the map asks about single points very often, hence the plain array next to the keys */
@@ -13,7 +13,7 @@ const flat = new Array(36 * 36).fill(null), slot = k => { const [i, j] = k.split
 const flatGates = new Array(36 * 36).fill(null), flatDoors = new Array(36 * 36).fill(null);
 class Masks extends Map { constructor(flat) { super(); this.flat = flat; } set(k, m) { this.flat[slot(k)] = m; return super.set(k, m); } delete(k) { this.flat[slot(k)] = null; return super.delete(k); } }
 /* sites: keys of SITES; fences: numbers from fenceId() */
-export const gone = { sites: new Set(), fences: new Set() };
+export const gone = { sites: new Set(), fences: new Set() }, razed = new Set(); // razed: models of bridges that were removed
 const SPAN = 2e5, HALF = SPAN / 2;
 /* a fence is removed by pieces up to 6 m long, each known by its middle in decimetres; x, z in metres of the map */
 export const fenceId = (x, z) => (Math.round(x * 10) + HALF) * SPAN + Math.round(z * 10) + HALF, fencePlace = id => [(Math.floor(id / SPAN) - HALF) / 10, (id % SPAN - HALF) / 10];
@@ -60,9 +60,14 @@ export function makerOf(shape) {
 export function setTexture(key, t) {
   if (!t) { textures.delete(key); return; } let slot = textures.get(key)?.slot ?? t.slot; if (slot == null) { const used = new Set([...textures.values()].map(q => q.slot)); slot = 0; while (used.has(slot)) slot++; } textures.set(key, { ...t, slot });
 }
+/* the model of a bridge goes where its deck went */
+function placeBridge(e) {
+  const k = (e.was || e).model; if (!k || !SITES[k]) return; const b = after(e); if (!b) return razed.add(k); if (!e.was || !e.set?.deck) return; const h = SITES[k], { a, from, to } = turnOf(e.was, b), c = Math.cos(a), s = Math.sin(a), x = h.x - from[0], z = h.z - from[1];
+  placeSite(k, { x: to[0] + x * c - z * s, z: to[1] + x * s + z * c, y: (h.y ?? 0) + to[2] - from[2], rot: angleOf(h) + a * 180 / Math.PI });
+}
 /* the message with which the page tells the worker about a change */
 export function applyEdit({ shapes: s = [], models: a = [], masks: b = [], gone: c, objects: d, kept: e, textures: t = [], materials: w, folders: f, relief: h = [], covers: g = [], palette: l, grounds: q = [], gates: y = [] }) {
-  if (f) Object.assign(folders, f);   if (e) kept = e; if (d) { for (const k of [...homes.keys()]) placeSite(k, null); objects.clear(); objectsAt.clear(); for (const q of d) { objects.set(q.id, q); if (q.set && landmarkOf(q.id)) placeSite(landmarkOf(q.id), q.set); for (const k of tilesOf(q)) objectsAt.has(k) ? objectsAt.get(k).push(q) : objectsAt.set(k, [q]); } setPlans(d.filter(q => q.kind == 'tunnel')); } if (c) { gone.sites = new Set(c.sites); gone.fences = new Set(c.fences); }
+  if (f) Object.assign(folders, f);   if (e) kept = e; if (d) { for (const k of [...homes.keys()]) placeSite(k, null); razed.clear(); objects.clear(); objectsAt.clear(); for (const q of d) { objects.set(q.id, q); if (q.set && landmarkOf(q.id)) placeSite(landmarkOf(q.id), q.set); if (isBridge(q)) placeBridge(q); for (const k of tilesOf(q)) objectsAt.has(k) ? objectsAt.get(k).push(q) : objectsAt.set(k, [q]); } setPlans(d.filter(q => q.kind == 'tunnel')); } if (c) { gone.sites = new Set(c.sites); gone.fences = new Set(c.fences); }
   for (const [k, c] of h) c ? relief.set(k, c) : relief.delete(k); for (const [k, c] of g) c ? covers.set(k, c) : covers.delete(k); if (l) palette.splice(0, palette.length, ...l); for (const [k, p] of q) p ? groundPictures.set(k, p) : groundPictures.delete(k);
   for (const [k, m] of s) setShape(k, m); for (const [id, m] of a) setModel(id, m); for (const [k, m] of b) setMask(k, m); for (const [k, m] of y) setMask(k, m, gates); for (const [k, q] of t) setTexture(k, q); if (w) { for (const k in materials) delete materials[k]; Object.assign(materials, w); }
 }

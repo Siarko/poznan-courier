@@ -56,7 +56,7 @@ export function clip(xy, ox, oz, room = MARGIN) {
 const STRIPS = ['walk', 'cycle', 'parking', 'green', 'track', 'lane']; export const stripName = i => STRIPS[i];
 /* the height of a street at a place near its line, or null when all of it lies on the ground */
 export function heightsOf(q, H) {
-  if (!q.points.some(p => p.y != null)) return null; const { xy, at } = pathOf(q), s = lengths(xy), high = risesOf(q.points, at.map(i => s[i]), H); return (x, z) => { let d = 1e9, v = 0; for (let i = 1; i < xy.length; i++) { const [ax, az] = xy[i - 1], dx = xy[i][0] - ax, dz = xy[i][1] - az, t = min(1, max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), e = hypot(x - ax - dx * t, z - az - dz * t); if (e < d) { d = e; v = s[i - 1] + (s[i] - s[i - 1]) * t; } } return high(v); };
+  if (!q.points.some(p => p.y != null)) return null; const { xy, at } = pathOf(q), s = lengths(xy), high = risesOf(q.points, at.map(i => s[i]), H); const at_ = (x, z) => { let d = 1e9, v = 0; for (let i = 1; i < xy.length; i++) { const [ax, az] = xy[i - 1], dx = xy[i][0] - ax, dz = xy[i][1] - az, t = min(1, max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))), e = hypot(x - ax - dx * t, z - az - dz * t); if (e < d) { d = e; v = s[i - 1] + (s[i] - s[i - 1]) * t; } } const y = high(v); at_.carried = high.carried; return y; }; return at_;
 }
 const RAISED = { walk: 7, cycle: 7, green: 7, parking: 3, lane: 3, track: 9 }; // class of the span that carries a strip beside a carriageway
 /* rows of a tile after the edits of its streets and bridges; H: height of the ground there; near: rows of the tiles around it. New keys: `st` [kind of strip, width, x, z, …] in decimetres */
