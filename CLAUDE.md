@@ -133,7 +133,7 @@ Te trzy dopisuje `map/junctions.mjs`:
 | `history.js`, `draft.js` | wspólne cofanie; wersja robocza w IndexedDB |
 | `surfaces.js` | ściany i dachy jako powierzchnie do malowania: co jest pod kursorem, położenie tekstury, podgląd przy przeciąganiu |
 | `snap.js` | miniatury rzeczy z mapy do biblioteki |
-| `minimap.js` | mapa w rogu: obraz `data/overview.webp`, powiększa się pod kursorem, kliknięcie przenosi kamerę |
+| `minimap.js` | mapa w rogu: obraz `data/overview.webp`, a po przybliżeniu kwadraty rysowane z danych (`map-tile.js` w `map-worker.js`, bez zmian z edytora); powiększa się pod kursorem, kliknięcie przenosi kamerę |
 | `collisions.js`, `places.js` | co stoi w tym samym miejscu; szukanie ulic i zabytków (`data/places.json`) |
 
 - Edytor pokazuje osie jak w Blenderze: X na wschód, Y na północ (`-z` mapy), Z w górę.
