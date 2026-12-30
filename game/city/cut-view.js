@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CELL, WALLS, SIDE, masks, gates, tileKey, cutAt, gateAt, spanOf, depthAt, inside } from './edits.js';
+import { CELL, WALLS, SIDE, masks, gates, doors, tileKey, cutAt, gateAt, spanOf, depthAt, inside } from './edits.js';
 import { T, R, GN, sampler } from './tile.js';
 /* a tile also needs the cut-outs around it, because its buildings and bridges reach beyond its edge */
 const MARGIN = 100, EDGE = MARGIN / CELL, WIDE = SIDE + 2 * EDGE, LOWEST = .3, UV = 1 / 26, PLAIN = 5;
@@ -20,7 +20,7 @@ export function cutDepthMaterial(cutMap, gateMap) {
   m.onBeforeCompile = s => { s.uniforms.cutMap = cutMap; s.uniforms.gateMap = gateMap; s.vertexShader = 'varying vec3 vCut;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCut=position;'); s.fragmentShader = 'varying vec3 vCut;\n' + GATE_GLSL + s.fragmentShader.replace('void main() {', 'void main() {\nif(cutAway(vCut))discard;'); }; return m;
 }
 
-export const touched = (i, j) => reached(masks, i, j) || reached(gates, i, j);
+export const touched = (i, j) => reached(masks, i, j) || reached(gates, i, j) || reached(doors, i, j);
 function reached(masks, i, j) {
   if (!masks.size) return false; if (masks.has(tileKey(i, j))) return true; const x0 = i * T - R - MARGIN, z0 = j * T - R - MARGIN;
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const m = masks.get(tileKey(i + a, j + b)); if (!m) continue; const ox = (i + a) * T - R, oz = (j + b) * T - R, r = [Math.max(0, x0 - ox), Math.max(0, z0 - oz), Math.min(T, x0 + T + 2 * MARGIN - ox), Math.min(T, z0 + T + 2 * MARGIN - oz)].map(v => v / CELL); for (let v = r[1]; v < r[3]; v++) for (let k = v * SIDE + r[0], e = v * SIDE + r[2]; k < e; k++) if (m[k]) return true; } return false;
@@ -33,9 +33,9 @@ export function fillTexture(t, i, j, trenches) {
 
 /* The heights of the gates around a tile, as bytes of half metres of the map; base(x, z): what they are measured from. Returns the texture, `old` when it still fits. */
 export function gateTexture(old, i, j, base) {
-  if (!reached(gates, i, j)) { if (old != NO_GATES) old?.dispose(); return NO_GATES; } const t = old && old != NO_GATES ? old : Object.assign(new THREE.DataTexture(new Uint8Array(WIDE * WIDE * 2), WIDE, WIDE, THREE.RGFormat), { unpackAlignment: 1 }), d = t.image.data; d.fill(0);
-  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-    const m = gates.get(tileKey(i + a, j + b)); if (!m) continue; const X = EDGE + a * SIDE, Z = EDGE + b * SIDE, x0 = Math.max(0, -X), x1 = Math.min(SIDE, WIDE - X), z0 = Math.max(0, -Z), z1 = Math.min(SIDE, WIDE - Z), ox = (i + a) * T - R, oz = (j + b) * T - R;
+  if (!reached(gates, i, j) && !reached(doors, i, j)) { if (old != NO_GATES) old?.dispose(); return NO_GATES; } const t = old && old != NO_GATES ? old : Object.assign(new THREE.DataTexture(new Uint8Array(WIDE * WIDE * 2), WIDE, WIDE, THREE.RGFormat), { unpackAlignment: 1 }), d = t.image.data; d.fill(0);
+  for (const all of [doors, gates]) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+    const m = all.get(tileKey(i + a, j + b)); if (!m) continue; const X = EDGE + a * SIDE, Z = EDGE + b * SIDE, x0 = Math.max(0, -X), x1 = Math.min(SIDE, WIDE - X), z0 = Math.max(0, -Z), z1 = Math.min(SIDE, WIDE - Z), ox = (i + a) * T - R, oz = (j + b) * T - R;
     for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) { const v = m[z * SIDE + x]; if (!v) continue; const [from, to] = spanOf(v, base((x + .5) * CELL + ox, (z + .5) * CELL + oz)), k = ((z + Z) * WIDE + x + X) * 2; d[k] = from < 0 ? 0 : Math.min(254, from / CELL); d[k + 1] = Math.min(255, to / CELL); }
   } t.needsUpdate = true; return t;
 }

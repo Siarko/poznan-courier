@@ -10,7 +10,7 @@ export const CELL = .5, WALLS = 1, THINGS = 2, DEEPEST = 31.5, SIDE = 1000;
 const TILE = SIDE * CELL, R = 9000;
 /* the map asks about single points very often, hence the plain array next to the keys */
 const flat = new Array(36 * 36).fill(null), slot = k => { const [i, j] = k.split('_'); return i * 36 + +j; };
-const flatGates = new Array(36 * 36).fill(null);
+const flatGates = new Array(36 * 36).fill(null), flatDoors = new Array(36 * 36).fill(null);
 class Masks extends Map { constructor(flat) { super(); this.flat = flat; } set(k, m) { this.flat[slot(k)] = m; return super.set(k, m); } delete(k) { this.flat[slot(k)] = null; return super.delete(k); } }
 /* sites: keys of SITES; fences: numbers from fenceId() */
 export const gone = { sites: new Set(), fences: new Set() };
@@ -19,7 +19,7 @@ const SPAN = 2e5, HALF = SPAN / 2;
 export const fenceId = (x, z) => (Math.round(x * 10) + HALF) * SPAN + Math.round(z * 10) + HALF, fencePlace = id => [(Math.floor(id / SPAN) - HALF) / 10, (id % SPAN - HALF) / 10];
 /* edits of single objects of the map by id, and which tiles they change; kept: parts of the file that are only written back */
 export const objects = new Map(), objectsAt = new Map(); let kept = {};
-export const models = new Map(), masks = new Masks(flat), gates = new Masks(flatGates), siteOf = id => 'u-' + id, tileKey = (i, j) => i + '_' + j;
+export const models = new Map(), masks = new Masks(flat), gates = new Masks(flatGates), doors = new Masks(flatDoors) /* gates made by tunnels */, siteOf = id => 'u-' + id, tileKey = (i, j) => i + '_' + j;
 /* The atlas. shapes: { name, author, licence, S, lo, N, pal, cells, source: { scale, size, packed or file } }; pictures: data URLs by content;
    textures: { name, author, licence, picture, px: [width, height], mean: average colour, width in metres, rough, glow, tint, slot: layer on the graphics card };
    materials: { kind of wall: texture used for it in the whole city } */
@@ -29,7 +29,7 @@ export const folders = { models: null, textures: null };
 
 const cell = (x, z, flat_ = flat) => { const u = Math.floor((x + R) / CELL), v = Math.floor((z + R) / CELL); if (u < 0 || v < 0 || u >= 36 * SIDE || v >= 36 * SIDE) return 0; const m = flat_[Math.floor(u / SIDE) * 36 + Math.floor(v / SIDE)]; return m ? m[(v % SIDE) * SIDE + u % SIDE] : 0; };
 /* x, z in metres of the map */
-export const cutAt = (x, z) => masks.size ? cell(x, z) : 0, depthAt = (x, z) => (cutAt(x, z) >> 2) * CELL, gateAt = (x, z) => gates.size ? cell(x, z, flatGates) : 0;
+export const cutAt = (x, z) => masks.size ? cell(x, z) : 0, depthAt = (x, z) => (cutAt(x, z) >> 2) * CELL, gateAt = (x, z) => gates.size && cell(x, z, flatGates) || (doors.size ? cell(x, z, flatDoors) : 0);
 export const gateOf = (from, to) => Math.round(Math.max(0, from) / CELL) | (to == null ? 255 : Math.min(254, Math.max(1, Math.round(to / CELL)))) << 8;
 /* the two heights of a gate, given the base; whole half metres, so that the picture and the walls agree */
 export const spanOf = (gate, base) => { const up = v => Math.max(1, Math.round(base / CELL) + v) * CELL; return [gate & 255 ? up(gate & 255) : -1e4, gate >> 8 == 255 ? 1e4 : up(gate >> 8)]; };
