@@ -1,0 +1,26 @@
+import { SIDE, gone, masks, models, objects, shapes, textures, materials, packMask, unpackMask } from '../edits.js';
+const LONGEST = 200, R = 9000;
+/* the numbers given by edits.js do not count as a difference */
+const same = (a, b) => a == b || !!a && !!b && [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => k == 'rev' || k == 'slot' || a[k] === b[k]);
+const differing = (now, then) => [...new Set([...now.keys(), ...then.keys()])].filter(k => !same(now.get(k), then.get(k)));
+export const areaOf = keys => { const r = [1e9, 1e9, -1e9, -1e9]; for (const k of keys) { const [i, j] = k.split('_').map(q => q * 500 - R); r[0] = Math.min(r[0], i); r[1] = Math.min(r[1], j); r[2] = Math.max(r[2], i + 500); r[3] = Math.max(r[3], j + 500); } return r; };
+
+/* One history for all tools. begin(name) comes before a change; keep(tile) before the first change of its mask within the step. */
+export function createHistory({ city, changed }) {
+  const past = [], future = [], packed = k => [k, masks.has(k) ? packMask(masks.get(k)) : null];
+  const now = (name, keys) => ({ name, models: new Map(models), shapes: new Map(shapes), textures: new Map(textures), materials: { ...materials }, objects: [...objects.values()], masks: keys.map(packed), sites: gone.sites, fences: gone.fences });
+  function restore(s) {
+    const looks = differing(textures, s.textures), shaped = differing(shapes, s.shapes), placed = differing(models, s.models);
+    for (const id of placed) if (!s.models.has(id)) city.removeModel(id); for (const k of shaped) city.setShape(k, s.shapes.get(k) || null); for (const id of placed) if (s.models.has(id)) city.addModel(id, s.models.get(id));
+    if (looks.length || !same(materials, s.materials)) city.setTextures(looks.map(k => [k, s.textures.get(k) || null]), s.materials);
+    if (s.objects.length != objects.size || s.objects.some(q => objects.get(q.id) != q)) city.setObjects(s.objects); if (s.sites != gone.sites || s.fences != gone.fences) city.setGone(s);
+    for (const [k, runs] of s.masks) masks.set(k, runs ? unpackMask(runs) : new Uint8Array(SIDE * SIDE)); const keys = s.masks.map(q => q[0]); if (keys.length) city.applyCuts(areaOf(keys), keys);
+  }
+  const step = (from, to) => { const s = from.pop(); if (!s) return null; to.push(now(s.name, s.masks.map(q => q[0]))); restore(s); changed(); return s.name; };
+  return {
+    past, future,
+    begin(name) { past.push(now(name, [])); if (past.length > LONGEST) past.shift(); future.length = 0; },
+    keep(key) { const l = past.at(-1).masks; if (!l.some(q => q[0] == key)) l.push(packed(key)); },
+    undo: () => step(past, future), redo: () => step(future, past),
+  };
+}

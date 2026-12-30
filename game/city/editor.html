@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Edytor świata</title><link rel="stylesheet" href="./editor/editor.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script></head><body class="shelf">
+<canvas id="c" tabindex="-1"></canvas>
+<header id="top" class="panel"><b>Edytor świata</b><button id="undo" disabled>Cofnij</button><button id="redo" disabled>Ponów</button>
+<div id="modes"><button data-mode="objects">Obiekty</button><button data-mode="terrain" disabled title="Kolejny etap prac">Teren</button><button data-mode="cuts">Otwory i tunele</button><button data-mode="roads" disabled title="Kolejny etap prac">Drogi i tory</button></div><span class="gap"></span>
+<div id="find"><input id="search" type="text" placeholder="Szukaj miejsca" aria-label="Szukaj ulicy, zabytku albo współrzędnych" autocomplete="off"><ul id="found" hidden></ul></div>
+<button id="count">Zmiany: 0</button><button id="open">Otwórz plik</button><button id="save">Zapisz plik</button><button id="play">Zagraj tutaj</button></header>
+<nav id="tools" class="panel" aria-label="Narzędzia">
+<button data-tool="select" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3l11 7-5 1-2 5z"/></svg>Wybierz</button>
+<button data-tool="move" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v16M2 10h16M10 2l-3 3M10 2l3 3M10 18l-3-3M10 18l3-3M2 10l3-3M2 10l3 3M18 10l-3-3M18 10l-3 3"/></svg>Przesuń</button>
+<button data-tool="turn" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 6a7 7 0 1 0 1 6M17 3v4h-4"/></svg>Obróć</button>
+<button data-tool="scale" data-of="objects" disabled title="Kolejny etap prac"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 17L17 3M11 3h6v6M3 11v6h6"/></svg>Skaluj</button>
+<button data-tool="insert" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>Wstaw</button>
+<button data-tool="paint" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 14l8-8 3 3-8 8H3zM12 4l2-2 4 4-2 2"/></svg>Maluj</button>
+<button data-tool="remove" data-of="objects"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M8 6V3h4v3M6 6l1 11h6l1-11"/></svg>Usuń</button>
+<button data-tool="cut" data-of="cuts"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14v10H3zM7 8h6v4H7z"/></svg>Wytnij</button>
+<button data-tool="mend" data-of="cuts"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10a6 6 0 1 1 2 4M4 6v4h4"/></svg>Zamaluj</button>
+</nav>
+<aside id="side" class="panel"><div id="tabs" role="tablist"><button role="tab" data-tab="props">Właściwości</button><button role="tab" data-tab="list">Lista</button><button role="tab" data-tab="changes">Zmiany</button></div>
+<div class="body" data-page="props">
+<div id="nothing"><h2>Nic nie zaznaczono</h2><p class="hint">Kliknij na mapie budynek, zabytek, drzewo, ławkę, płot albo model. Shift dodaje kolejne, a przeciągnięcie po pustym miejscu zaznacza ramką.</p></div>
+<div id="object" hidden><h2><span id="title"></span><span id="tag" class="tag"></span></h2><p id="about" class="hint"></p>
+<div class="xyz"><span>Położenie</span><label><i class="ax">X</i><input id="px" type="text" inputmode="decimal" aria-label="Położenie X, na wschód"></label><label><i class="ay">Y</i><input id="py" type="text" inputmode="decimal" aria-label="Położenie Y, na północ"></label><label><i class="az">Z</i><input id="pz" type="text" inputmode="decimal" aria-label="Wysokość"></label></div>
+<div class="xyz"><span>Obrót</span><label><i class="az">Z</i><input id="rot" type="text" inputmode="decimal" aria-label="Obrót wokół osi pionowej"></label></div>
+<label class="line"><span>Stoi na ziemi</span><span><input type="checkbox" id="grounded">tak</span></label>
+<label class="line"><span>Osie strzałek</span><select id="axes"><option value="world">świata</option><option value="object">obiektu</option></select></label>
+<div id="house"><h3>Budynek</h3><label class="line"><span>Wysokość (m)</span><input id="height" type="text" inputmode="decimal"></label><label class="line"><span>Kondygnacje</span><input id="floors" type="text" inputmode="numeric"></label><label class="line"><span>Ściany</span><select id="wall"></select></label><div class="line"><span id="textured"></span><button id="bare">Zdejmij</button></div></div></div>
+<div id="many" hidden><h2 id="manyTitle"></h2><p id="manyAbout" class="hint"></p></div>
+<div id="actions" hidden><div id="collision" class="collide" hidden><span id="collides"></span><div class="row"><button id="clear">Usuń to, co pod spodem</button><button id="under">Wytnij otwór</button></div></div>
+<div class="row"><button id="copy">Powiel</button><button id="show">Pokaż</button><button id="delete">Usuń</button><button id="revert">Przywróć z mapy</button></div></div>
+<div id="entry" hidden><h3>Z biblioteki</h3><div id="described"><label class="line"><span>Nazwa</span><input id="name" type="text" maxlength="60"></label><label class="line"><span>Autor</span><input id="author" type="text" maxlength="80"></label><label class="line"><span>Licencja</span><input id="licence" type="text" maxlength="80" list="licences"></label><datalist id="licences"><option>własna praca<option>CC0<option>CC BY 4.0<option>CC BY-SA 4.0</datalist></div>
+<div id="shape"><label class="line"><span>Skala</span><input id="scale" type="text" inputmode="decimal"></label><label class="line"><span>Bok kostki (cm)</span><input id="voxel" type="text" inputmode="decimal"></label></div>
+<div id="look"><label class="line"><span>Szerokość na ścianie (m)</span><input id="width" type="text" inputmode="decimal"></label><label>Szorstkość<input type="range" id="rough" min="0" max="1" step="0.05"></label><label>Świecenie w nocy<input type="range" id="glow" min="0" max="1" step="0.05"></label><label><input type="checkbox" id="tint">zabarwiaj kolorem budynku</label><p>W całym mieście zamiast:</p><div id="kinds"></div></div>
+<p id="info" class="hint"></p><div class="row"><button id="use">Ustaw na mapie</button><button id="where">Pokaż na mapie</button><button id="replace">Podmień plik</button><button id="discard">Usuń z biblioteki</button></div></div>
+</div>
+<div class="body" data-page="brush" hidden><h2 id="brushTitle"></h2><label>Szerokość pędzla: <output id="sizeText"></output><input type="range" id="size" min="1" max="40" step="0.5" value="6"></label>
+<div id="layers"><h3>Co wycina</h3><p><label><input type="checkbox" id="walls" checked>budynki, mosty i płoty</label></p><p><label><input type="checkbox" id="things" checked>drzewa, auta, latarnie i drobiazgi</label></p><p><label><input type="checkbox" id="earth">ziemia</label></p><label class="line" id="depthRow" hidden><span>Głębokość dołu (m)</span><input id="depth" type="text" inputmode="decimal" value="2"></label></div>
+<p class="hint">Tunel w górce i otwory z zakresem wysokości dojdą w kolejnym etapie.</p></div>
+<div class="body" data-page="list" hidden><input id="filter" type="text" placeholder="Szukaj na liście" aria-label="Szukaj na liście"><h3>Co można zaznaczać</h3><div id="groups" class="chips"></div><h3>Co widać</h3><p><label><input type="checkbox" data-show="trees" checked>drzewa</label></p><p><label><input type="checkbox" data-show="buildings" checked>budynki i płoty</label></p><p><label><input type="checkbox" data-show="props" checked>drobiazgi i auta</label></p><h3 id="listTitle"></h3><ul id="list" class="items"></ul></div>
+<div class="body" data-page="changes" hidden><p id="noChanges" class="hint">Nie ma jeszcze żadnych zmian.</p><ul id="changes" class="items"></ul><p class="hint">Zmiany zapisują się same w tej przeglądarce. Na mapę dla wszystkich trafiają po wgraniu zapisanego pliku <b>edits.json</b> do repozytorium.</p><button id="reset">Porzuć wszystkie zmiany</button></div>
+</aside>
+<section id="shelf" class="panel" aria-label="Biblioteka"><div id="shelfSide"><div id="kind"><button data-kind="models">Modele</button><button data-kind="textures">Tekstury</button></div><p id="shelfHint" class="hint"></p></div>
+<div id="shelfMain"><div id="shelfBar"><input id="shelfSearch" type="text" placeholder="Szukaj w bibliotece" aria-label="Szukaj w bibliotece"><div class="chips" id="origin"><button data-origin="all">wszystkie</button><button data-origin="built">wbudowane</button><button data-origin="own">moje</button></div><span class="gap"></span><button id="sample">Dodaj przykład</button><button id="load">Dodaj z pliku</button></div><ul id="library"></ul></div></section>
+<footer id="status" class="panel"><button id="shelfToggle" aria-pressed="true">Biblioteka</button><span id="keys"></span><span class="gap"></span><span id="place"></span><a href="index.html" id="demo">Mapa</a><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© autorzy OpenStreetMap, EU-DEM © Copernicus</a></footer>
+<div id="note" role="status"></div><div id="box" hidden></div><div id="value" hidden></div><img id="carry" alt="" hidden><input type="file" id="file" hidden>
+<script type="module" src="./editor/main.js"></script></body></html>

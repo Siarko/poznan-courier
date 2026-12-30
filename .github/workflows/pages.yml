@@ -1,9 +1,8 @@
-# Wystawia folder gra/ na GitHub Pages po każdej zmianie gry na main.
 name: GitHub Pages
 on:
   push:
-    branches: [main]
-    paths: ['gra/**', '.github/workflows/pages.yml']
+    branches: [main, 'release/**']
+    paths: ['game/**', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,12 +16,44 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.redeploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main
+          path: published
+      - id: release
+        working-directory: published
+        run: |
+          ref=$(git ls-remote --heads origin 'refs/heads/release/*' | cut -f2 | sort -V | tail -1)
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - if: steps.release.outputs.ref
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.release.outputs.ref }}
+          path: release
+      # A Pages deployment replaces the whole site, so both versions go into every one
+      - run: |
+          game=published/game
+          [ -d "$game" ] || game=published/gra # main before release/2026-12-29
+          cp -r "$game" site
+          if [ -d release ]; then cp -r release/game site/preview; fi
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: gra
+          # a re-run keeps the artifact of the previous attempt, and deploy-pages rejects two with one name
+          name: github-pages-${{ github.run_attempt }}
+          path: site
+      # GitHub sometimes lists a fresh artifact only after a delay, and deploy-pages does not wait for it
       - id: deploy
+        continue-on-error: true
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+      - id: redeploy
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}

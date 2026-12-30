@@ -2,14 +2,27 @@
 
 ## Teraz: garaże podziemne
 - Immersyjny start i meta zleceń oraz punkt naprawy.
-- Najpierw jeden garaż wzorcowy ze zdjęć: wjazd, rampa, piętro, stanowisko naprawy.
-- Potem 3–4 odtworzone (kandydaci: plac Wolności, rondo Kaponiera, Za Bramką, MTP), reszta z trzech wzorów: miejski, pod blokiem, pod galerią.
+- Garaż wzorcowy ze zdjęć M jest gotowy do oceny: Inflancka 20 (`garages.js`). M ocenił(a) go dobrze; w niższej hali są dwa rzędy miejsc. Do potwierdzenia przez M: hala południowo-wschodnia (bez zdjęć, odbicie północno-zachodniej, więc też z dwoma rzędami).
+- Potem 3–4 odtworzone ze zdjęć i danych od M (kandydaci: plac Wolności, rondo Kaponiera, Za Bramką, MTP), reszta z trzech wzorów: miejski, pod blokiem, pod galerią.
 - W OpenStreetMap jest 250 oznaczonych wjazdów podziemnych i 243 bez typu. Obrysów prawie nie ma.
 - Dziewięć obecnych garaży naziemnych jest w `courier.js` (`PL`).
 
-## Potem: LOD
-- Po dodaniu mostów i detali: +13% trójkątów, +30–50% wywołań rysowania.
-- Pomysły: wspólna siatka na detale kwadratu, krótszy zasięg detali, uproszczone zabytki z daleka, wyłączanie miasta pod ziemią.
+## Mapa jako osobny projekt
+M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
+- Zrobione: mapa wydzielona do `game/city/`, z własnym demem.
+- Pełny edytor świata (`game/city/editor.html`), etapami. Projekt zatwierdzony przez M 2026-12-30: https://claude.ai/artifact/KRzh3oEhLbWp7rBvYYo8vL. Każdy etap trafia do podglądu, następny zaczynamy po ocenie M.
+  1. Obiekty i nowy układ ekranu: zrobione, czeka na ocenę M.
+  2. Biblioteka z katalogami, obrót w każdej osi, skalowanie, budynek zamieniany na model.
+  3. Teren. 4. Otwory z zakresem wysokości i tunele. 5. Drogi, tory i mosty. 6. Budowanie od zera i grupy. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
+- Zostało z etapu 1: słup energetyczny przesuwa się bez przewodów; komin, maszt i słup nie mają podglądu w ruchu; sygnalizatory można tylko usuwać; ruch uliczny nie wie o przesuniętych obiektach.
+- Do sprawdzenia na prawdziwym modelu od M. Dotąd edytor widział tylko model próbny, napisany ręcznie według źródeł Blockbench.
+- Zostało z atlasu: przekroje ulic (razem z drogami), tekstury dachów i ziemi, wczytywanie z atlasu tylko modeli z okolicy (dziś wszystkie są w `edits.json`, warto przy kilkudziesięciu dużych).
+- Do etapu 8 mapa zostaje na danych z 26.12.2026.
+- Na końcu: osobne repozytorium z `game/city/`, `map/` i testami mapy. Większość testów mapy nadal uruchamia całą grę, trzeba je wtedy przenieść na demo.
+
+## Potem: dalsze zmniejszanie liczby wywołań rysowania
+- Zostały głównie dalekie budynki i teren (po jednym na kwadrat) oraz auto gracza (ok. 33 części).
+- Pomysły: łączenie dalekich budynków z kilku kwadratów, jedna siatka auta, wyłączanie miasta pod ziemią.
 
 ## Znane uproszczenia
 - Rozstaw filarów mostów Chrobrego, Mieszka I i Królowej Jadwigi jest przybliżony, mosty Berdychowskie są za niskie.
@@ -17,4 +30,4 @@
 - Wydajność mierzona tylko programowym rysowaniem, nie na prawdziwej karcie.
 
 ## Zrobione
-Miasto, ruch, niszczenie, kurier, 50 modeli zabytków i mostów, mapa z 26.12.2026, detale.
+Miasto, ruch, niszczenie, kurier, 50 modeli zabytków i mostów, mapa z 26.12.2026, detale, poziomy szczegółów (LOD).

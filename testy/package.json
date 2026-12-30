@@ -1,6 +1,0 @@
-{
-  "name": "latajace-auto-testy",
-  "private": true,
-  "type": "module",
-  "dependencies": { "playwright": "*", "three": "0.170.0" }
-}

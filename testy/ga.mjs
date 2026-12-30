@@ -1,9 +1,0 @@
-import {pre} from './pre.mjs';import {tools} from './lib2.mjs';
-export default async(q)=>{const{p,ev,shot}=q;await pre(p);const L=await tools(q);await p.evaluate("game.cars.load");await p.evaluate("game.setTime(1);game.courier.wipe()");
-await p.evaluate("game.combat.begin('courier');game.courier.begin(0);0");await L.fill(...await p.evaluate("[game.st.p.x,game.st.p.z]"),900);await p.waitForTimeout(200);await p.click('#j-go');await p.evaluate("run(.35,{});game.courier.drawNav(0)");
-await shot('g1',"(()=>{game.visuals(1/60);const s=game.st;game.cam.position.copy(s.p).addScaledVector(game.f,5.5).addScaledVector(game.r,3.4);game.cam.position.y+=1.6;game.cam.lookAt(s.p.x+game.r.x,s.p.y+.4,s.p.z+game.r.z);game.cam.updateMatrixWorld()})()");
-let n=1;for(const k of ['katedra','staroleka','stadion','dworzec','jezyce','wilda','rataje','ogrody','centrum']){await p.evaluate(`game.courier.JOBS[1].a='${k}';game.courier.JOBS[1].b='${k=='rataje'?'wilda':'rataje'}';game.courier.begin(1);0`);await L.fill(...await p.evaluate("[game.courier.J.ga.ex*1.3,game.courier.J.ga.ez*1.3]"),700);await p.waitForTimeout(250);
-console.log(k,await p.evaluate("(()=>{const G=game.courier.J.ga;return JSON.stringify([!!G.o,document.getElementById('j-go').textContent,G.x|0,G.y,G.z|0])})()"));await p.click('#j-go');await p.evaluate("run(1.7,{});0");
-await shot('g'+(++n),"(()=>{const G=game.courier.J.ga;game.visuals(1/60);game.courier.drawNav(1/60);game.cam.position.set(G.x+G.s*17+G.c*8,G.y+5.5,G.z+G.c*17-G.s*8);game.cam.lookAt(G.x,G.y+1.5,G.z);game.cam.updateMatrixWorld()})()");
-if(k=='katedra'){await shot('g0',"(()=>{game.camera(1);game.camera(1);game.visuals(1/60)})()");
-console.log('wyjazd',await p.evaluate("(()=>{const o=[];for(let i=0;i<8;i++){run(.5,{gas:.7});o.push([game.courier.J.state,game.st.p.y.toFixed(1),(game.st.v.length()*3.6)|0,game.combat.S.hp|0])}return JSON.stringify(o)})()"))}}};

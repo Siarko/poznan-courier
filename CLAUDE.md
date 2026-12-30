@@ -1,9 +1,26 @@
 # Zasady i budowa projektu
 
-Odpowiadamy po polsku. Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693ea-d0f7-4736-844c-2f219c77a5e5`). Pliki w artefakcie to zawartość `gra/` bez `package.json`.
+Odpowiadamy po polsku.
+
+## Język i komentarze
+- Kod jest po angielsku: nazwy plików i katalogów, identyfikatory, komentarze, komunikaty testów i skryptów. Nazwy własne miejsc zostają (`rocha`, `jezyce`, `okraglak`).
+- Po polsku są: zarządzanie projektem (dokumenty, zadania, opisy commitów i pull requestów) oraz teksty, które widzi gracz.
+- Komentarz ma prawo bytu tylko wtedy, gdy wnosi informację, której nie da się wyczytać z kodu: jednostki, układ danych, źródło wartości, powód nieoczywistej decyzji. Każdy inny usuwamy.
+- Klucze `localStorage` (`auto-…`) zostają po polsku, bo ich zmiana skasowałaby graczom zapisy.
+
+## Branche
+- Pracujemy na branchach feature i release. `main` to wersja opublikowana: każda zmiana w `game/` na `main` trafia od razu na stronę gry.
+- Najnowszy release jest do sprawdzenia przed scaleniem pod https://siarko.github.io/poznan-courier/preview/, aktualizuje go każda zmiana w `game/` na release. Podgląd ma osobne zapisy gry (`storage.js`), więc w kodzie gry nie używamy `localStorage` bezpośrednio.
+- Release (`release/RRRR-MM-DD`) powstaje z `main`. Feature powstaje z bieżącego release i jego PR idzie do tego release, nigdy prosto do `main`.
+- Claude sam scala feature do release oraz tworzy i usuwa branche.
+- Release do `main` scala tylko M. Claude przygotowuje PR.
+- Hotfix powstaje z `main`. Claude może go scalić sam, ale dopiero gdy M to potwierdzi. Potem hotfix trafia też do bieżącego release.
+
+## Artefakt
+Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693ea-d0f7-4736-844c-2f219c77a5e5`). Pliki w artefakcie to zawartość `game/` bez `package.json`, razem z katalogiem `city/`.
 
 ## Założenia gry
-- Model lotu jak w GTA San Andreas z kodem na latające auta: auto umie stać w powietrzu, samo się poziomuje, ma odczuwalny środek masy. Q/E to odchylenie.
+- Model lotu jak w GTA San Andreas z kodem na latające auta: auto umie stać w powietrzu, samo się poziomuje, ma odczuwalny środek masy. Q/E to odchylenie. Wyjątek od San Andreas (życzenie M): S w locie hamuje do ok. 62 km/h, a po puszczeniu auto trzyma prędkość i leci poziomo, dopóki nie dostanie W albo turbo. Kto nie używa S, leci dokładnie jak wcześniej.
 - Wszystko z kostek: miasto, wrogowie, zabytki. Wszystko da się rozbić.
 - Tryb kuriera: jazda z A do B, zawsze ktoś ściga, ulepszenia dochodzą po jednym (działko, potem turbo). Pierwsze zlecenie jest krótkie i zaczyna się od koperty na ulicy. Im bliżej celu, tym trudniej.
 - Garaże są startem, metą i miejscem naprawy.
@@ -13,45 +30,202 @@ Odpowiadamy po polsku. Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6C
 ## Układ współrzędnych
 - Metry od Starego Rynku (52.4083, 16.9340): x na wschód, z na południe. Wysokość względem 52 m n.p.m., woda Warty ma 0.
 - Świat gry = metry × K (SK, domyślnie 1,3).
-- Kwadraty 500 m, promień danych 9000 m, 81 plików `poznan/rI_J.json` po 4×4 kwadraty i `ruch.json` z siecią ulic.
+- Kwadraty 500 m, promień danych 9000 m, 81 plików `city/data/rI_J.json` po 4×4 kwadraty, `traffic.json` z siecią ulic, `signals.json` z liniami zatrzymania, sygnalizatorami i przejazdami przez tory oraz `flow.json` z natężeniem ruchu na nich (dziesiątki aut na dobę, dwie liczby na odcinek: zgodnie z jego kierunkiem i przeciwnie).
 
-## Pliki gry
+## Podział na mapę i grę
+`game/city/` to mapa Poznania do użycia w innych projektach, reszta `game/` to gra. Decyzja M z 2026-12-29: mapa ma w przyszłości trafić do własnego repozytorium razem z `map/` i narzędziami do edycji.
+- Mapa nie importuje niczego spoza `game/city/` (sprawdza to `node city.mjs`). Gra korzysta z mapy przez `createMap` w `map.js` i dostaje od niej zdarzenia (`effects`): punkty, napisy i dźwięki należą do gry.
+- Ruch uliczny i garaże podziemne to warstwy: `traffic: false` i `garages: false` je wyłączają. Bez garaży ulica nad nimi jest cała.
+- Światło, niebo i pory dnia (`sky.js`) oraz woda (`water.js`) są osobno, bo projekt może mieć własne.
+- `game/city/index.html` to demo samej mapy: https://siarko.github.io/poznan-courier/preview/city/. Tam sprawdzaj zmiany mapy, które nie dotyczą gry. Edytor mapy jest obok: `editor.html`.
+
+### Pliki gry (`game/`)
 | Plik | Rola |
 |---|---|
-| `index.html` | silnik, model jazdy i lotu, sterowanie, interfejs |
+| `index.html` | silnik, model jazdy i lotu, sterowanie, interfejs, wyspa |
+| `combat.js` | wrogowie, pociski, tryby |
+| `rack.js` | szuflady z rakietami po bokach auta i model rakiety gracza |
+| `courier.js` | zlecenia, garaże, nawigacja (`PL` = garaże, `JOBS` = zlecenia) |
+| `profiler.js` | profiler (klawisz B): czas procesora i karty, przycięcia z przyczyną. Doczytywany przy włączeniu, podmienia mierzone funkcje i oddaje je po wyłączeniu |
+| `storage.js` | zapisy gry, osobne dla podglądu release |
+
+### Pliki mapy (`game/city/`)
+| Plik | Rola |
+|---|---|
+| `map.js` | wejście: `createMap` łączy miasto, ruch i garaże |
+| `index.html` | demo: pory dnia, warstwy, siatka, wybuch pod X |
+| `editor.html`, `editor/` | edytor świata, podział na pliki niżej |
+| `atlas-worker.js`, `thumb.js` | miniatury modeli do atlasu, rysowane bez karty graficznej |
+| `wall-textures.js` | tekstury ścian z atlasu na karcie graficznej: warstwa na teksturę, 256 × 256 px |
+| `viewer.js` | wspólna podstawa dema i edytora: scena, wolna kamera, szukanie punktu pod kursorem |
+| `highlight.js` | podświetlenie w edytorze: barwi wszystko w zasięgu narzędzia (bufor szablonu), różowe = zniknie, niebieskie = wróci |
+| `bbmodel.js` | `.bbmodel` → kostki (`parse`, `loadTextures`, `voxelize`) |
+| `edits.js` | zmiany z edytora: modele dopisywane do `SITES`, maski otworów, format pliku; działa na stronie i w workerze |
+| `world.js` | obiekty świata ze stałymi identyfikatorami, odczyt bazy, przeliczanie obiektów na wiersze kwadratu; działa na stronie, w workerze i w node |
+| `earcut.js` | biblioteka do dzielenia dachów na trójkąty, wersja 3.3.0 bez zmian (tylko ona daje te same trójkąty co skrypty w Pythonie) |
+| `cut-view.js` | wygląd i kolizje otworów: wycinanie w shaderze, doły, ściany przeciętych budynków |
+| `examples/` | model i tekstura próbna, używa ich też test `editor` |
+| `sky.js`, `water.js` | słońce, niebo, odbicia i pory dnia (`TIMES`); woda |
+| `batch.js` | składanie brył z trójkątów (`Batch`, `M4`, `CYL`) |
+| `solids.js` | czy punkt leży w bryle zwróconej przez `city.near` |
+| `data/` | dane miasta z `map/` |
 | `city.js` | doczytywanie kwadratów, kolizje, niszczenie, drobne obiekty |
 | `tile.js` | geometria i tekstura jednego kwadratu, działa w `city-worker.js` |
+| `terrain-mesh.js` | siatka terenu: rzadka na płaskim, gęsta przy nierównościach i lejach; cztery poziomy (`TOLERANCE`), progi odległości w `TERRAIN_LOD` w `city.js` |
+| `lod.js` | poziomy szczegółów: `IndexLevel` wybiera części jednej siatki (budynki, zabytki), `Pool` rysuje jednym wywołaniem ten sam model z całego miasta (drzewa, detale, auta), `buildKit` łączy kilka modeli w jeden. Progi w `FADE` w `city.js` (jednostki świata gry) |
 | `traffic.js` | ruch uliczny, tramwaje, pociągi |
-| `combat.js` | wrogowie, pociski, tryby |
-| `courier.js` | zlecenia, garaże, nawigacja (`PL` = garaże, `JOBS` = zlecenia) |
+| `flow.js` | ile aut ma być na której ulicy o danej godzinie (`HOURS`), wybór skrętów, omijanie ślepych ulic |
+| `junctions.js` | skrzyżowania: które węzły sieci tworzą jedno, tory przejazdu i ich kolizje, fazy świateł, pierwszeństwo, pasy ruchu |
+| `signals.js` | lampy sygnalizatorów: jedno wywołanie rysowania, kolor liczy karta graficzna |
+| `fleet.js` | rodzaje pojazdów w ruchu: tabela `FLEET` (udziały według klasy ulicy, wymiary, odporność) i ich modele |
+| `garages.js` | garaże podziemne: plan (`plan()` i funkcja na każdy garaż w `GARAGES`), wysokość podłogi, wycięcie rampy z danych mapy; bez three.js, bo używa go też `city-worker.js` |
+| `garage-view.js` | bryły i kolizje garażu, światło jarzeniówek, brama, zarys na radarze |
 | `clouds.js`, `voxel.js` | chmury; kostkowanie siatek i odłamki |
-| `zabytki.js` | silnik modeli (`Vol`), paleta, pierwsze zabytki |
-| `zabytki2.js`, `zabytki3.js` | dalsze modele, w `zabytki3.js` chlebak, Posnania, Bałtyk, Altum, Arena |
-| `zabytki-widok.js` | pokazywanie, kolizje i walenie się modeli |
-| `mosty.js`, `mosty-dane.js` | mosty z własnym modelem; dane generuje `mapa/dane.py` |
-| `detale.js` | 32 rodzaje drobiazgów |
+| `wireframe.js` | podgląd siatki trójkątów (klawisz G) |
+| `freecam.js` | wolna kamera (klawisz K): auto i pościg stoją, a miasto, ruch i cienie idą za kamerą. Położenie to `x,wysokość,z,kierunek,pochylenie` w metrach mapy i stopniach (kierunek 0 = północ, 90 = wschód); link `…/#poznan=położenie` otwiera grę w tym miejscu |
+| `landmarks.js` | silnik modeli (`Vol`), paleta, pierwsze zabytki |
+| `landmarks2.js`, `landmarks3.js` | dalsze modele, w `landmarks3.js` chlebak, Posnania, Bałtyk, Altum, Arena |
+| `landmark-view.js` | pokazywanie, kolizje i walenie się modeli |
+| `bridges.js`, `bridge-data.js` | mosty z własnym modelem; dane generuje `map/bridge_data.py` |
+| `details.js` | 32 rodzaje drobiazgów |
 
 ### Klucze w danych kwadratu
-`b` budynki, `r` drogi, `l` zieleń i place, `w` woda, `t` drzewa, `k` pasy na przęsłach (10. pole = leży na płycie), `m` płyty mostów, `q` filary, `h` teren, `f` płoty, `p` ławki, kosze i słupy, `z` detale `[rodzaj, x, z, kąt]`, `d` wysokości rzeczy stojących na mostach, `o` latarnie, `s` sygnalizacja, `u` przystanki, `c` auta, `x` przejścia, `e` linie energetyczne, `n` nazwy.
+`b` budynki, `r` drogi, `l` zieleń i place, `w` woda, `t` drzewa, `k` pasy na przęsłach (10. pole = leży na płycie), `m` płyty mostów, `q` filary, `h` teren, `f` płoty, `p` ławki, kosze i słupy, `z` detale `[rodzaj, x, z, kąt]`, `d` wysokości rzeczy stojących na mostach, `o` latarnie, `s` sygnalizacja (gra bierze sygnalizatory z `signals.json`, stąd tylko odległość linii zatrzymania), `u` przystanki, `c` auta, `x` przejścia, `e` linie energetyczne, `n` nazwy, `rt` tory na ziemi `[klasa, początek x, z, y, koniec x, z, y]` (decymetry, wysokość w centymetrach): leżą na własnym gładkim profilu, bo siatka terenu co 5 m tylko go przybliża.
+
+Tunele (robi je `map/tunnels.py`, rysuje `tile.js`):
+- `h` to teren z wykopem na tunel (po nim jeździ auto), `v` to powierzchnia nad tunelem tam, gdzie się od niego różni: `[punkt siatki, cm, …]`.
+- `g`: odcinki rury do 5,5 m `[klasa, bity (1 i 2 = ściana z lewej i prawej, dalej pasy jak w `r`), droga od wlotu, połowa szerokości, początek x, z, y, koniec x, z, y, normalne, przesunięcia w poprzek, wysokości ziemi nad nimi na początku i na końcu]`; `gw`: mury przy wlotach `[x, z, kierunek, połowa długości, dół, góra]`.
+- Tunelem jest droga lub tor z `tunnel` i `layer` poniżej zera. Przejścia piesze, drogi serwisowe i przejazdy pod budynkami pomijamy.
+
+Czwarte pole drogi w `r`: 1 jednokierunkowa, 2 most (także odcinek drogi, który biegnie płytą ponad 1 m nad ziemią; nie malujemy go wtedy na skarpie), liczba pasów zgodnie z kierunkiem `<< 2` i przeciwnie `<< 5`, 256 linie na jezdni, 512 zjazd do tunelu. W odcinkach `traffic.json` pasy są w bitach `<< 6` i `<< 9` trzeciego pola. Szerokości i pasy liczy `map/lanes.py` z tagów OSM (`lanes`, `width`), a gdzie ich brak, z sąsiednich odcinków tej samej ulicy albo z klasy drogi.
+
+Te trzy dopisuje `map/junctions.mjs`:
+- `y`: linie na jezdni `[rodzaj, x, z, …]`; 0 środek drogi, 1 między pasami, 2 podwójna ciągła. Urywają się na skrzyżowaniach i przy zebrach.
+- 11. i 12. pole `k`: krawędzie przęsła `[strona, rodzaj, od, do, …]` (1 krawężnik, 2 murek z barierką, brak wpisu = nic) i linie na przęśle `[faza, rodzaj, przesunięcie, od, do, …]`, w decymetrach.
+- `me`: barierki płyt z `m`, w tej samej kolejności: `[strona, od, do, …]` w tysięcznych długości.
+
+### Edytor i `data/edits.json`
+- `edits.json` to jedyne miejsce na zmiany M. Edytor zapisuje pracę w przeglądarce, a na mapę dla wszystkich trafia ona dopiero po podmianie tego pliku w repo.
+- Gdy M przyśle pobrany plik, wgraj go przez `node publish.mjs PLIK` w `map/`, nie przez zwykłe podmienienie: projekty Blockbench trafiają wtedy do `data/atlas/` i gra ich nie pobiera. Skrypt wypisuje też wpisy bez autora albo licencji; repozytorium jest publiczne, więc trzeba je uzupełnić.
+- Plik ma wersję 2: `atlas` to modele i tekstury, każde raz (opis niżej); `objects` to ustawione modele i zmiany pojedynczych obiektów (format niżej); `cuts` to na kwadrat maska co 0,5 m, bajt = 1 budynki, mosty i płoty + 2 drobiazgi + głębokość dołu w półmetrach `<< 2`, zapisana jako `[ile pominąć, ile, wartość, …]`. Wersja 1 wczytuje się sama, nowsza niż znana jest odrzucana, nieznane pola i rodzaje obiektów wracają do pliku bez zmian.
+- Ustawiony model: klucz z atlasu (`model`), położenie `x`, `z` w metrach mapy, `y` = `null` stawia na ziemi, `rot` w stopniach zgodnie z zegarem.
+- W Blockbench 16 jednostek to 1 m, północ to -z, poziom 0 to ziemia. Obroty liczymy w kolejności ZYX.
+- Otwór w budynku wycina go na całej wysokości. Budynek zakryty maską w całości worker usuwa z danych, przecięty dostaje ściany z `cap`.
+- Każdy obiekt (budynek, zabytek, drzewo, drobiazg, płot, model) ma to samo położenie: `x`, `z`, `rot`, `y` (`null` = na ziemi). Dla budynku i płotu `x`, `z` to środek obrysu, a `settle` w `world.js` przelicza je na obrys. Usunięty obiekt to `gone`, nie maska. Zabytek: `{ id: 'landmark:klucz z SITES', set, was }`. Rzeczy postawione ręcznie są odporne na maski.
+- `look: [x, z]` w kopii to miejsce, którego wygląd ma ta kopia, bo wygląd drzew, aut i krzaków jest losowany z położenia.
+- Kawałek płotu ma identyfikator `osm:w…/x,z` (pierwszy punkt kawałka). Stare wpisy `fence@x,z` nadal działają.
+- Zmiana podziału płotów na odcinki albo przeliczenie mapy, które je przesunie, unieważnia wpisy płotów.
+- Po usuniętym zabytku zostaje pusty plac: jego listy `skip`, `NODECK`, `NOFENCE` i `NOTREE` w kodzie nadal działają. Mostów i torów edytor nie usuwa.
+- Ruch uliczny nie wie o modelach ani dołach.
+- `city.H` w dole daje jego dno, `city.ground` zawsze teren sprzed kopania.
+
+### Pliki edytora (`game/city/editor/`)
+| Plik | Rola |
+|---|---|
+| `main.js` | wejście: tryby, narzędzia, mysz i klawisze |
+| `objects.js` | obiekty pod kursorem i w ramce, zapis ich zmian do `edits` |
+| `bodies.js`, `outline.js` | bryły zaznaczonych obiektów i podgląd w ruchu; obrys widoczny przez ściany |
+| `gizmo.js`, `transform.js` | strzałki i pierścień obrotu; przesuwanie, obrót, skoki i wpisywane liczby |
+| `brush.js` | malowanie i zamalowywanie otworów |
+| `library.js`, `panels.js`, `names.js` | biblioteka modeli i tekstur; panele; polskie nazwy rodzajów |
+| `history.js`, `draft.js` | wspólne cofanie; wersja robocza w IndexedDB |
+| `collisions.js`, `places.js` | co stoi w tym samym miejscu; szukanie ulic i zabytków (`data/places.json`) |
+
+- Edytor pokazuje osie jak w Blenderze: X na wschód, Y na północ (`-z` mapy), Z w górę.
+- „Zagraj tutaj” otwiera grę z `?draft`: gra bierze wtedy zmiany z wersji roboczej w przeglądarce zamiast z `edits.json` i stawia auto w miejscu z adresu.
+
+### Atlas
+- `atlas.models`: kostki, nazwa, autor, licencja i `source` (projekt Blockbench, skala, bok kostki), dzięki któremu kostki można przeliczyć na nowo. Klucz jest stały, nie zależy od treści: podmiana pliku zmienia wszystkie kopie. `landmark:klucz` zamiast klucza z atlasu to kopia zabytku, którego kształt bierze się z kodu.
+- `atlas.textures`: obraz (klucz z `atlas.pictures`, każdy obraz raz), ile metrów ściany zajmuje w poziomie, szorstkość, świecenie w nocy, `tint` (mnożenie przez kolor budynku) i średni kolor na attyki, cokoły i gruz. Najwyżej 64.
+- `atlas.materials`: rodzaj ściany (`WALLS` w `world.js`) → tekstura w całym mieście. Kamienice na Starym Rynku zostają przy swoich kolorach. Pojedynczy budynek ma zmianę `set: { texture }`, w wierszu `b` klucz tekstury jest trzecim elementem pola z wysokościami. Taka ściana traci balkony i gzymsy, bo pasowały do okien z dawnej tekstury.
+- Kopie jednego modelu mają wspólne kostki i jeden `Pool` na poziom szczegółów (`shapes` w `landmark-view.js`). Trafiona kopia dostaje własne kostki i siatkę (`detach`). `SITES[…].shape` to `klucz@numer`, numer rośnie przy zmianie kształtu.
+
+### Świat: baza, zmiany, kwadraty
+Projekt formatu i etapy (zatwierdzone przez M 2026-12-29): https://claude.ai/artifact/XJ4PbNtLA6GayFXcLihKL7. Kolejność etapów i wygląd edytora ustala nowszy projekt, zatwierdzony przez M 2026-12-30: https://claude.ai/artifact/KRzh3oEhLbWp7rBvYYo8vL. Zrobiony jest jego etap 1 (obiekty). Następny etap zaczynamy, gdy M oceni poprzedni.
+- `data/base/I_J.json` to baza: obiekty z importu, których nikt nie edytuje ręcznie. Budynki, płoty, obszary i krzywe są w tabelach (`columns`, `rows`), rzeczy (drzewa, latarnie, detale) w listach liczb z identyfikatorami tam, gdzie zna je OpenStreetMap. `ground` to teren bez dróg, zapisany jak `h`. `base/world.json` ma punkt zero, datę danych i trasy.
+- Czytaj bazę tylko przez `readBase`. Krzywa ma tam punkty (identyfikator punktu jest wspólny dla ulic, które się w nim łączą) i odcinki z pasami od lewej do prawej.
+- Identyfikator: `osm:w…`/`r…`/`n…`, `u:…` dodane ręcznie, `rodzaj@x,z` dla rzeczy bez własnego numeru (krzaki, auta), `landmark:klucz` dla zabytków, `osm:w…/x,z` dla kawałka płotu.
+- Zmiana: `{ id, gone: true }`, `{ id, set, was }` (`was` = wartości z mapy w chwili edycji, potrzebne przy nowym imporcie) albo cały nowy obiekt z `kind`. Zmiana obiektu z bazy ma też `home`, czyli kwadrat, w którego pliku on leży.
+- `compileTile` przelicza na wiersze: `b`, `f`, `t`, `o`, `s`, `u`, `c`, `x`, `p`, `z`. Pozostałe klucze (teren, ulice, tory, mosty, tunele, linie, zieleń) przechodzą z kwadratu bez zmian, dopóki nie powstaną ich etapy. Worker robi to tylko dla kwadratów, w których są zmiany obiektów, reszta gry nie pobiera bazy.
+
+### Poziomy szczegółów
+- Najwięcej kosztuje procesor, czyli liczba wywołań rysowania i obiektów w scenie, a nie trójkąty. Nowy drobiazg dopisuj do `PROPS`, nie twórz dla niego osobnej siatki w kwadracie.
+- Sąsiednie poziomy przenikają się wzorem punktów według odległości od kamery. Cień rzuca tylko to, co leży w zasięgu mapy cienia.
+
+### Materiały a wydajność
+three.js przelicza ustawienia materiału przy każdej zmianie rodzaju obiektu lub zestawu świateł, więc:
+- osobny materiał dla siatek zwykłych, `InstancedMesh` i `InstancedMesh` z kolorami (każdy `Pool` ma własny), a dla `InstancedMesh` rzucających cień `shadowInstanced`;
+- nowe światło ma być na warstwach 0 i 1 (`layers.enable(1)`);
+- przezroczysty materiał dwustronny z mieszaniem addytywnym ma `forceSinglePass`.
+
+### Ruch uliczny
+- Rozkład dobowy (`HOURS`) jest zmierzony: kordon centralny Poznania, 8 maja 2019. Natężenie na poszczególnych ulicach jest oszacowane przez `map/flow.mjs`: podróże między budynkami i wlotami na mapę, najszybszą trasą z omijaniem korków. Sprawdzają je pomiary na mostach i ulicach centrum (`COUNTS`), model myli się na nich zwykle do dwóch razy, a na kilku ulicach (Święty Marcin, Strzelecka) dużo bardziej.
+- Gra nie ma zegara. Pora dnia w `TIMES` ma godzinę `hr`: złota godzina 16 (szczyt), południe 12, noc 23.
+- Auto nie jedzie wprost po linii ulicy (ma ona załamania i uskoki): przednia oś goni punkt przed sobą, tylna jest ciągnięta (`steer`). Bliżej niż `look` metrów przed zakrętem auto już skręca, a przy dużym skręcie (`bend`) zwalnia.
+- `SHOWN` to liczba aut w grze na jedno prawdziwe. Limit aut (`NC`) jest osiągany tylko w szczycie w centrum.
+
+### Trudność kuriera
+- Liczby są w `CC` w `courier.js`, liczba ścigających i blokady w `JOBS` (`caps`, `blocks`). Zlecenie ma być napięte, ale do przejścia, także dla kogoś, kto strzela przez połowę czasu.
+- Ścigający ginie, gdy skończy mu się wytrzymałość albo zostanie mu mniej niż połowa kostek (`CFG.wreck`). Ranny jest wolniejszy, lżejszy i słabiej taranuje (`vigour`).
+- Gdy auto stoi dociśnięte do przeszkody, pościg po `pin.after` sekundach cofa się na `pin.room` sekund i daje się odepchnąć (`pinTick`).
+
+### Garaże podziemne
+- Powstają tylko ze zdjęć i danych od M. Repozytorium jest publiczne: zdjęć do niego nie dodajemy, prawdziwych tablic rejestracyjnych i osób nie odtwarzamy.
+- Nowy garaż to funkcja w `garages.js` złożona z gotowych elementów (`pillar`, `bays`, `lockers`, `stairs`, `tubes`, `grate`…) i wpis w `GARAGES`. Kurier dostaje go sam (`PL`), osobno dopisuje się tylko zlecenie. Plan ma własne osie: u od bramy w głąb, v w prawo, wysokości od podłogi głównej hali.
+- Prześwit jest większy niż w rzeczywistości (3 m zamiast ok. 2,2 m), żeby zmieściła się kamera za autem.
+- `city.H(x, z, y)` bez `y` daje ulicę, z `y` podłogę garażu pod nią. Kto pyta o teren dla czegoś, co może być pod ziemią, podaje `y`.
+- Wnętrze nie używa świateł: jasność liczy raz `bake`, dlatego jest niezależna od pory dnia. Auta w środku oświetla tylko światło nieba, które `index.html` podnosi, gdy gracz jest pod ziemią.
+- Ściany, słupy i komórki są niezniszczalne, zaparkowane auta nie. Wybuch na powierzchni nie robi leja nad garażem.
+
+### Skrzyżowania i światła
+- Skrzyżowanie to grupa bliskich węzłów (`LINK_LIT`, `LINK`, `SPAN` w `junctions.js`), np. obie jezdnie razem. Wjeżdża się w nie z linii zatrzymania dopiero wtedy, gdy jest zielone, tor nie przecina się z torem kogoś, kto już jedzie, a za skrzyżowaniem jest miejsce (`mayEnter` w `traffic.js`). Dotyczy to też autobusów i tramwajów.
+- Bez świateł kolejno: rondo, klasa ulicy, dużo większy ruch, prawa ręka; skręcający w lewo ustępuje jadącym z naprzeciwka. Kto utknął przed linią, traci kolejkę (`revoke`).
+- Autobus i tramwaj zajmują naraz kilka skrzyżowań, jeśli nie mieszczą się między nimi (`enterAll`). Linia zatrzymania może leżeć na wcześniejszym odcinku (`way`, `room` w `junctions.js`), bo mapa dzieli ulice na krótkie kawałki. Autobus lub tramwaj, który utknął na ponad 80 s z dala od gracza, przenosi się w inne miejsce trasy (`leave`).
+- Każde skrzyżowanie ma ten sam cykl 60 s i własne przesunięcie. Fazy (1 do 3) wynikają z tego, które wloty na wprost się nie przecinają, a długość zielonego z natężenia ruchu. Regułę `light` powtarza shader w `signals.js`: zmieniaj obie naraz.
+- `signals.json` pasuje tylko do `traffic.json`, z którego powstał; po każdej zmianie mapy uruchom `map/signals.mjs`.
+
+### Nowy pojazd
+Wpis w `FLEET` i funkcja modelu w `buildVehicle`. Nie przybywa od tego wywołań rysowania, ale każde auto przelicza wierzchołki całego swojego zestawu, więc z daleka podobne rodzaje pożyczają model (`far`). Udziały może podmienić drugi argument `pickKind`.
 
 ### Nowy model
-Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, promień `r`, budynki do pominięcia `skip` i wieże do zwalenia `tow`. `gl` to gładka powierzchnia pod koła, bo stopnie kostek zatrzymują auto. Duże obrysy wypełniaj `bryla`, nie `Vol.poly`.
+Funkcja zwraca `Vol(...).finish(h)`, a wpis w `SITES3` podaje środek, oś `a`, promień `r`, budynki do pominięcia `skip` i wieże do zwalenia `tow`. `gl` to gładka powierzchnia pod koła, bo stopnie kostek zatrzymują auto. Duże obrysy wypełniaj `prism`, nie `Vol.poly`.
 
 ## Przeliczanie mapy
-1. `pip install -r mapa/requirements.txt`, potem w `mapa/`: `gcc -O3 -shared -fPIC burn.c -o burn.so -lm`.
-2. Do `mapa/` wrzuć `poznan.osm.pbf` (wycinek BBBike, ok. 43 MB, nie trzymamy go w repo).
-3. `python3 prep.py` (ok. 2,5 min) tworzy `out/`. Woła `ruch.py` i `detale.py`.
-4. `python3 dane.py` odświeża `gra/mosty-dane.js`.
-5. W `testy/`: `node czysc.mjs ../mapa/out` usuwa drobiazgi stojące w modelach.
-6. Skopiuj `mapa/out` do `gra/poznan`.
+1. `pip install -r map/requirements.txt`, potem w `map/`: `gcc -O3 -shared -fPIC burn.c -o burn.so -lm`.
+2. Do `map/` wrzuć `poznan.osm.pbf` (wycinek BBBike, ok. 43 MB, nie trzymamy go w repo).
+3. `python3 prep.py` (ok. 2,5 min) tworzy `out/`. Woła `traffic.py` i `details.py`.
+4. `python3 bridge_data.py` odświeża `game/city/bridge-data.js`.
+5. `node flow.mjs out --streets` (ok. 45 s) tworzy `out/flow.json` i porównuje go z pomiarami. `flow.json` musi pochodzić z tego samego przebiegu co `traffic.json`.
+6. W `tests/`: `node clean.mjs ../map/out` usuwa drobiazgi stojące w modelach.
+7. W `map/`: `node junctions.mjs out` porządkuje skrzyżowania i mosty: linie, barierki, płoty, sygnalizację i słupy na jezdni, wjazdy. Uruchamiaj raz, na świeżych danych.
+8. W `map/`: `node signals.mjs out` (ok. 10 s) tworzy `out/signals.json`.
+9. Skopiuj `map/out` do `game/city/data`, ale nie kasuj tam `edits.json` ani `atlas/`: to zmiany z edytora, `map/` ich nie tworzy.
+10. W `map/`: `node base.mjs ../game/city/data ../game/city/data/base` tworzy bazę z gotowych kwadratów i pliku `source.json`, który zapisuje `prep.py` (`source.py`). Potem `node places.mjs ../game/city/data` (nazwy ulic do szukania w edytorze) i `node world.mjs` w `tests/`. Datę danych popraw w `base.mjs`.
 
 Rozkład krzaków zależy od przebiegu, więc po zmianie w kolejności losowań drzewa mogą stanąć w modelu. Sprawdza to `pr.mjs`, a wyjątki są w `NOTREE`.
 
 ## Testy
-`cd testy && npm install`, potem `bash t.sh NAZWA`:
+`cd tests && npm install`, potem `bash t.sh NAZWA`:
 - `fin`: trzy zlecenia do garażu; `reg`: trasy, pościg, wyspa; `ga`: garaże
-- `m2`: zrzuty z `views.mjs` do `wynik/n_*.jpg` (`T=2` = noc); `z3`: jazda, lądowanie i walenie z `cases.mjs`; `dbg`: przejazd po mostach
+- `gar`: garaże podziemne (`PART=view|flat|drive|over|job` = zrzuty `output/gar_*.jpg`, migoczące ściany w jednej płaszczyźnie, przejazd przez hale, upadki na dach i lot pod sufitem, zlecenie do garażu i z garażu; `T=2` = noc, `W=gate,aisle` = wybrane widoki)
+- `m2`: zrzuty z `views.mjs` do `output/n_*.jpg` (`T=2` = noc); `z3`: jazda, lądowanie i walenie z `cases.mjs`; `dbg`: przejazd po mostach
 - `pf`: trójkąty i wywołania rysowania; `brk`: rozbijanie detali
-- bez przeglądarki: `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../gra/poznan/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../gra/poznan/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
+- `foe`: czas zniszczenia ścigających działkiem, szkody od muru, wyjazd spod ściany przy 0–3 ścigających (`PART=gun|wall|pin`)
+- `bot`: całe zlecenia przejechane przez automat, z przyczynami strat (`JOBS=0,1,2`, `V=` prędkość w m/s, `DUTY=.5` = strzela przez połowę czasu, `LIM=` limit w sekundach; stadion trwa ok. 9 min, więc uruchamiaj `node test.mjs bot`, bo `t.sh` przerywa po 290 s)
+- `fleet`: zrzuty wszystkich pojazdów do `output/fleet_*.jpg`, strzały i siła zderzenia potrzebne do rozbicia każdego rodzaju
+- `rk`: celność rakiet względem celownika i zrzuty szuflad do `output/rk_*.jpg` (`PART=aim|foes|fly|road` = jedna część)
+- `slow`: wolny lot, hamowanie i lądowanie na S; linie `untouched` (lot bez S) mają być identyczne przed zmianą i po niej
+- `tun`: przejazd autem przez każdy tunel i lądowanie nad nim (`FROM=0 W=3` = co trzeci)
+- `wire`: zrzuty podglądu siatki i zgodność krawędzi z trójkątami (`W=park` = jeden widok)
+- `traf`: ruch przy Kaponierze o trzech porach dnia, zrzuty `output/traf_*.jpg`
+- `lights-view`: zrzuty po podanym czasie ruchu (`F=widoki.json` jak w `spot`, `S=60,80` sekundy, `T=2` = noc)
+- `free`: wolna kamera: sterowanie, zatrzymana gra, doczytywanie wokół kamery, link do miejsca i powrót, zrzuty `output/free_*.jpg` (`PART=play|link` = jedna część)
+- `prof`: profiler znajduje podłożone przycięcia i sprząta po sobie (`FLY=20` = dodatkowo 20 s lotu)
+- `lod`: trójkąty, wywołania i obiekty w siedmiu miejscach z podziałem na rodzaje, zrzuty do `output/lod_*.jpg` (`W=park` = jedno miejsce, `P=` przedrostek, `T=2` = noc); `lodfly`: koszt wybierania poziomów w szybkim locie
+- `spot`: zrzuty dowolnych miejsc z pliku `F=widoki.json`, `{nazwa: [x, y, z, cel x, y, z]}`
+- `gt`: trójkąty terenu, zrzuty z siatką i leje po wybuchach (`W=crater` = jeden widok)
+- `node editor.mjs` (ok. 10 min, `PART=select|kinds|cuts|library|play` = jedna część, `KINDS=tree,bench` = wybrane rodzaje; najwyżej dwie części naraz, bo inaczej miasto nie zdąży się wczytać): edytor świata: zaznaczanie, przesuwanie, obrót, powielanie, usuwanie i przywracanie każdego rodzaju obiektu, otwory, atlas ze stu kopiami i teksturami, zapis, odczyt i `publish.mjs`, „Zagraj tutaj”, zrzuty `output/editor_*`
+- `node city.mjs` (ok. 1 min): mapa bez gry: granica importów, demo z warstwami i bez, zrzuty `output/city_*.jpg`
+- bez przeglądarki: `node world.mjs` (ok. 5 s) baza przeliczona na kwadraty ma dać dokładnie te same wiersze, do tego zmiany obiektów i odczyt `edits.json` w wersji 1, `node jn.mjs ../game/city/data` barierki w poprzek jezdni, sygnalizatory i latarnie na jezdni (mają być zera), `node lights.mjs [minuty] [miejsce]` skrzyżowania: pojazdy wjeżdżające w siebie, przejazdy na czerwonym, przepustowość, czekanie i czas procesora (`WHERE=5` = najgorsze miejsca, `PAIRS=1` = opis par, `SEED=1` = powtarzalny przebieg; zatory widać dopiero po ok. 10 minutach ruchu na Kaponierze), `node flow.mjs [minuty] [miejsce]` ruch uliczny: liczba aut o trzech porach, postoje, zawracanie, kolejki na bocznych, przeskoki pozycji i obrotu, `node smooth.mjs ../game/city/data [-v]` równość dróg i torów: odstępstwo nawierzchni od profilu, zmiana nachylenia na 8 m, spadki (`-v` = 30 najgorszych miejsc; przy tunelach bywają fałszywe trafienia), `node terrain.mjs` dokładność i szczelność siatki terenu na wszystkich kwadratach, `node bt.mjs [modele]` rozmiary, `node sk2.mjs ../game/city/data/` budynki wchodzące w modele, `node rd.mjs [modele]` drogi i tory przez modele, `node pr.mjs ../game/city/data/` rzeczy w modelach, `node gb.mjs` garaże w budynkach
 
 Po większej zmianie: `fin`, `reg` i zrzuty miejsc, których dotyczyła.

@@ -1,0 +1,6 @@
+import {pre} from './pre.mjs';import {tools} from './lib2.mjs';
+export default async(q)=>{const{p,ev}=q;await pre(p);const L=await tools(q);await p.evaluate("game.setTime(1);game.combat.begin('free');run(.3,{})");
+const views={park:[170,7,-1440,130,4,-1480],rynek:[-20,14,20,30,4,-15],wall:[-1036,6,60,-1036,4,0],lot:[-300,120,700,-900,10,0]};
+for(const[n,v]of Object.entries(views).filter(([n])=>!process.env.W||process.env.W==n))for(const m of ['off','overlay','mesh']){await p.evaluate(`while(game.wire.mode!='${m}')game.press.KeyG()`);await L.V('wire_'+n+'_'+m,...v,{t:5,cl:1});await ev(n+' '+m,"JSON.stringify({triangles:game.wire.triangles,glError:game.renderer.getContext().getError()})")}
+// three edges per triangle: a mismatch means a stale edge list, e.g. after a terrain LOD change
+if(!process.env.W||process.env.W=='edges')for(const x of [-1036,-300,900]){await L.fill(x*1.3,60*1.3,1500);await ev('edges at '+x,`(()=>{const g=game,w=g.wire;g.cam.position.set(${x}*1.3,120,60*1.3);g.cam.lookAt(${x}*1.3+300,0,60*1.3);g.cam.updateMatrixWorld();w.mode='mesh';w.render(g.cam);const lines=g.renderer.info.render.lines;return(lines==w.triangles*3?'ok ':'MISMATCH ')+w.triangles+' '+lines})()`)}};
