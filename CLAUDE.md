@@ -71,7 +71,7 @@ Artefakt z grą: https://claude.ai/artifact/9UEcK4dKkCy6CqyYfkdhGG (slug `449693
 | `cut-view.js` | wygląd i kolizje otworów: wycinanie w shaderze, doły, ściany przeciętych budynków |
 | `roads.js` | ulice, ścieżki i tory jako krzywe: przekrój, przebieg, wiersze `r`, `rt`, `st` w kwadratach po zmianach; bez three.js |
 | `markings.js` | linie na jezdni (`y`) po zmianie ulic; ta sama reguła co w `map/junctions.mjs`, zmieniaj obie naraz |
-| `tunnels.js`, `tunnel-view.js` | tunele z edytora: przebieg podłogi, części pod ziemią i otwarte, wykop; siatka i kolizje |
+| `tunnels.js`, `tunnel-view.js`, `tunnel-styles.js` | tunele z edytora: krzywa z przekrojami, części pod ziemią i otwarte, wykop; siatka i kolizje; kształty przekroju |
 | `examples/` | model i tekstura próbna, używa ich też test `editor` |
 | `sky.js`, `water.js` | słońce, niebo, odbicia i pory dnia (`TIMES`); woda |
 | `batch.js` | składanie brył z trójkątów (`Batch`, `M4`, `CYL`) |
@@ -136,7 +136,7 @@ Te trzy dopisuje `map/junctions.mjs`:
 | `bodies.js`, `outline.js` | bryły zaznaczonych obiektów i podgląd w ruchu; obrys widoczny przez ściany |
 | `gizmo.js`, `transform.js` | strzałki, trzy pierścienie obrotu i uchwyty skali; przesuwanie, obrót, skala, skoki i wpisywane liczby |
 | `brush.js` | malowanie i zamalowywanie otworów |
-| `bore.js` | narzędzie „Tunel”: dwa kliknięcia, przeciąganie wlotów, ustawienia z panelu |
+| `bore.js`, `bore-view.js`, `bore-profile.js` | narzędzia „Tunel” i „Nowy tunel”: wybieranie i przeciąganie; tunel widoczny przez ziemię, punkty i uchwyty; przekrój podłużny na dole |
 | `streets.js` | tryb „Drogi i tory”: wybieranie krzywej i punktów, przesuwanie, rysowanie, odcinki i pasy |
 | `sculpt.js` | pędzle terenu: podnieś, obniż, wygładź, wyrównaj, rampa, garby, maluj, przywróć |
 | `library.js`, `shelf.js`, `panels.js`, `names.js` | biblioteka modeli i tekstur; półka na dole z katalogami; panel z prawej; polskie nazwy rodzajów |
@@ -168,7 +168,8 @@ Te trzy dopisuje `map/junctions.mjs`:
 - Za ziemią idzie wszystko bez własnej wysokości `y`, a także ulice, tory, przewody i ruch (`riseAt`, `city.rise`). Mosty zostają. Nad tunelami i garażami pędzel nie działa (`t.held`, `city.fixedAt`).
 
 ### Tunele z edytora
-- Obiekt `kind: 'tunnel'` w `objects`: wloty `a`, `b`, wysokość ziemi przy nich `ya`, `yb`, `width`, `height`, `shape`, `depth` (o ile środek schodzi pod linię między wlotami), `texture`, `lamps`. Tunele drogowe z OpenStreetMap to co innego: robi je `map/tunnels.py`.
+- Obiekt `kind: 'tunnel'` w `objects`: `points`, czyli przekroje `{ x, z, y, g, r, h }`: `y` = wysokość nawierzchni (`null` = na ziemi, wtedy `g` pamięta wysokość ziemi), `r` = promień, `h` = wysokość sklepienia (`null` = ze stylu), `corner` = załom zamiast łuku, `mode` = `under` albo `open` dla odcinka za punktem (brak = dobiera się sam). Do tego `style`, `texture`, `lamps`. Tunele zapisane dawniej (`a`, `b`, `width`…) zamienia `modern`. Tunele drogowe z OpenStreetMap to co innego: robi je `map/tunnels.py`.
+- `planOf` liczy przebieg i przekrój co `STEP` metrów; `along` zamienia miejsce na mapie na drogę od wlotu i odległość od osi, `place` odwrotnie. `outline` w stylu jest w jednostkach promienia.
 - Teren jest cały, a wykop to komórki bez ziemi w masce otworów (`trenches`). Pod ziemią jest ta część, nad którą zostaje co najmniej `ROOF` metrów; reszta to otwarty wykop z murkami. `survey` liczy to na nowo po każdej zmianie terenu.
 - `city.H(x, z)` bez wysokości daje nad tunelem powierzchnię, z wysokością podłogę tunelu. Tunel działa dopiero, gdy wczytane są wszystkie kwadraty, na których leży. Kolejność: `createTunnels(…).sync` w `city.update`.
 - Tam, gdzie tunel przy ziemi trafia na budynek z mapy, powstaje przejazd: `house` w `survey`, otwór w ścianach z `doors` w `edits.js` (liczony z tuneli, nie zapisywany). Klik w ścianę robi przejazd na wylot (`through` w `bore.js`). Zabytków i modeli z kostek tunel nie wycina.
