@@ -14,7 +14,7 @@ import { GROUND_LAYERS, LINING_LAYERS } from './built-textures.js';
 import { createWallTextures } from './wall-textures.js';
 import { usesOf } from './surface.js';
 import { isBridge } from './decks.js'; import { gone, razed, objectsAt, fencePlace, WALLS, THINGS, masks, gates, doors, tileKey, cutAt, gateAt, setMask, placeSite, siteHome, landmarkOf, MOST_TEXTURES, applyEdit, decodeEdits, siteOf, models, shapes, textures, materials, pictures, objects } from './edits.js';
-import { CUT_GLSL, GATE_GLSL, cutTexture, gateTexture, leftOf, cutDepthMaterial, fillTexture, touched, pits, cap, pitFloor } from './cut-view.js'; import { inBox, polyIn } from './solids.js'; import { createTunnels } from './tunnel-view.js'; import { plans, tilesOfPlan, tunnelUnder, inTunnel, overTunnel, trenches } from './tunnels.js';
+import { CUT_GLSL, GATE_GLSL, cutTexture, gateTexture, leftOf, cutDepthMaterial, fillTexture, touched, pits, cap, pitFloor } from './cut-view.js'; import { inBox, polyIn } from './solids.js'; import { createTunnels } from './tunnel-view.js'; import { linings, portals } from './tunnel-styles.js'; import { plans, tilesOfPlan, tunnelUnder, inTunnel, overTunnel, trenches } from './tunnels.js';
 import { FULL, withBand, createView, buildKit, Scatter, Pool, IndexLevel } from './lod.js';
 import { unlean } from './pose.js';
 import { voxelize, meshVox, voxGeo, carve, voxMaterial, VOXFRAG } from './voxel.js';
@@ -354,7 +354,9 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   /* m: see setModel() in edits.js */
   function addModel(id, m) { const k = siteOf(id), old = models.get(id)?.model; tell({ models: [[id, m]] }); if (old != m.model) forget(k); else if (lm.L[k]) lm.move(k); }
   function removeModel(id) { forget(siteOf(id)); tell({ models: [[id, null]] }); }
-  function setShape(key, s) { const { rev } = shapes.get(key) || {}, users = [...models].filter(([, m]) => m.model == key); tell({ shapes: [[key, s]] }); if (shapes.get(key)?.rev !== rev) for (const [id] of users) forget(siteOf(id)); }
+  /* styles of tunnels and of their mouths: [[key, style or null], …] */
+  function setStyles(linings, portals = []) { const before = new Map(plans); tell({ linings, portals }); const l = new Set(); for (const [id, q] of before) if (plans.get(id) != q) for (const p of [q, plans.get(id)]) if (p) for (const k of tilesOfPlan(p)) l.add(k); if (linings.length) for (const t of tiles.values()) if (l.has(t.i + '_' + t.j)) refresh(t); }
+  function setShape(key, s) { const { rev } = shapes.get(key) || {}, users = [...models].filter(([, m]) => m.model == key); tell({ shapes: [[key, s]] }); if (shapes.get(key)?.rev !== rev) { for (const [id] of users) forget(siteOf(id)); if ([...linings.values()].some(s => s.prop?.model == key) || [...portals.values()].some(s => s.model?.model == key)) tubes.refresh(); } }
   /* list: [[key, texture or null]]; walls: see materials in edits.js; builds the walls again only where they look different */
   const FACES = ['picture', 'width', 'tint', 'slot'];
   async function setTextures(list, walls = null) {
@@ -437,7 +439,7 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   const api = { details: DE, pools,
     /* pixels of one layer of the walls, first row at the bottom, four floors by four windows of a layer of eight by eight; glass: pixels that are panes; layers from OWN up hold the textures of the atlas */
     wallPixels: layer => layer < OWN ? { size: N, data: col.subarray(layer * N * N * 4, (layer + 1) * N * N * 4), glass: panes.subarray(layer * N * N, (layer + 1) * N * N) } : own.pixels(layer - OWN), lm, group, house, setSignals, update, lod, H, W, smash, bump, collapse, breakFence, breakCar: (b, v) => breakProp(b.t, 'c', b.ci, v), tick: tick_, dead: DEAD, near5, put(b) { addSol({}, [b], false); return b; }, unput: unSol, debris: null, part: null, road, at, tiles, grid, err: '', near: (x, z) => { const l = grid.get(ck(Math.floor(x / CELL), Math.floor(z / CELL))) || NONE; if (!l.length || !masks.size && !gates.size && !doors.size) return l; const other = b => b.vx || b.cut || b.ci != null || b.t.i == null; if (cutAt(x / K, z / K) & WALLS) return l.filter(other); const g = gateAt(x / K, z / K); return g ? l.flatMap(b => other(b) ? [b] : leftOf(b, g, K, () => ground(x, z) / K)) : l; },
-    editsReady, ground, pick, conceal, bodyOf, thingAt, sample, shapeOf, see, slide, rebuild, setGone, setObjects, addModel, removeModel, setShape, setTextures, showCuts, applyCuts, setRelief, setCovers, showRelief, showGrounds, heights, fixedAt, rise, shaping: false,
+    editsReady, ground, pick, conceal, bodyOf, thingAt, sample, shapeOf, see, slide, rebuild, setGone, setObjects, addModel, removeModel, setShape, setStyles, setTextures, showCuts, applyCuts, setRelief, setCovers, showRelief, showGrounds, heights, fixedAt, rise, shaping: false,
     showCovers(r) { for (const t of tiles.values()) { const q = touching(t, r); if (q) showCovers(t, q); } },
     setTime(t) { lm.setTime(t); U.emk.value = t.em; const k = t.st ? 1 : t.sun[1] < .4 ? .3 : 0; poolM.opacity = k * .55; headM.color.set(0xffd9a0).multiplyScalar(k ? .9 + k * 2.4 : .75); lamps.power(1.3 + k * .4); glows.enabled = k > 0; glows.dirty = true; },
     progress(x, z, r) { x /= K; z /= K; r /= K; let a = 0, b = 0; const n = Math.ceil(r / T) + 1, I = Math.floor((x + R) / T), J = Math.floor((z + R) / T); for (let i = I - n; i <= I + n; i++) for (let j = J - n; j <= J + n; j++) if (rectD(i, j, x, z) < r) { b++; if (tiles.get(KEY(i, j))?.ok) a++; } return a / b; },

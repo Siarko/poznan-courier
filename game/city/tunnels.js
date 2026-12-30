@@ -76,7 +76,9 @@ export function passages(q, ground, f) {
 
 /* the tunnels on the map now */
 export const plans = new Map(); let drawn = [];
-export function setPlans(list) { let same = list.length == plans.size; for (const o of list) if (plans.get(o.id)?.o != o) same = false; if (same) return; const old = new Map(plans); plans.clear(); for (const o of list) plans.set(o.id, old.get(o.id)?.o == o ? old.get(o.id) : planOf(o)); drawn = drawn.filter(q => plans.get(q.id) == q); }
+/* keys of styles that an object uses; changed: keys of styles that look different now */
+export const looksOf = o => [o.style, ...(o.points || []).map(p => p.style), ...(o.ends || [])].filter(Boolean);
+export function setPlans(list, changed = []) { if (changed.length) for (const o of list) if (looksOf(o).some(k => changed.includes(k))) plans.delete(o.id); let same = list.length == plans.size; for (const o of list) if (plans.get(o.id)?.o != o) same = false; if (same) return; const old = new Map(plans); plans.clear(); for (const o of list) plans.set(o.id, old.get(o.id)?.o == o ? old.get(o.id) : planOf(o)); drawn = drawn.filter(q => plans.get(q.id) == q); }
 /* only surveyed tunnels answer the questions below */
 export function open(q, on) { drawn = drawn.filter(p => p != q); if (on) drawn.push(q); }
 const within = (q, x, z, room = 0) => { if (x < q.area[0] - room || z < q.area[1] - room || x > q.area[2] + room || z > q.area[3] + room) return null; const p = along(q, x, z); return p && p[0] >= -room && p[0] <= q.L + room && abs(p[1]) <= (covered(q, p[0]) ? wideHalf : floorHalf)(q, p[0]) + room ? p : null; };
