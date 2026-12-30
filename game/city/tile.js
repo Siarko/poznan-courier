@@ -5,8 +5,8 @@ import { NOTREE } from './landmarks2.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
 import { faceOf, mapper, repeatOf, roofFrame, onRoof, plain, ROOF_FACE } from './surface.js';
 import { applyCuts, gone, fenceId, objectsAt, makerOf, textures, materials } from './edits.js';
-import { readBase, compileTile, WALLS } from './world.js'; import { builtOf } from './built-textures.js';
-import { terrainLevels, levelIndex } from './terrain-mesh.js'; import { boxAround } from './pose.js';
+import { readBase, compileTile, sitsOn, WALLS } from './world.js'; import { builtOf } from './built-textures.js';
+import { terrainLevels, levelIndex } from './terrain-mesh.js'; import { boxAround } from './pose.js'; import { refine, shapeGrid, isShaped, riseAt, drawCovers } from './relief.js';
 export const T = 500, R = 9000, NT = 36, REG = 4;   // tile edge, data radius, ground level, tile count, tiles per file
 const hex = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), pal = a => a.map(hex);
 export const WALL = [pal(['#ead9bd', '#e2c9a0', '#d9b98c', '#e8dccb', '#d3c8b4', '#dcb7a0', '#cdd1bd', '#e6cf9a', '#d8c3b0', '#f2e9da']), pal(['#ebe7dd', '#dcd6ca', '#e9dfc8', '#d6dbd8', '#efe3cf', '#ddc9b0']), pal(['#ffffff', '#e8d6cc', '#ffe6d6', '#dccac4']), pal(['#ffffff', '#dfe9f2', '#f2e6d8']), pal(['#d3d6d6', '#bcc5c9', '#dcd7cb', '#aab6b0']), pal(['#cfc8ba', '#b9b1a3', '#d8cfbd', '#a99f90'])];
@@ -22,7 +22,9 @@ export async function terrain(D) {
   for (let j = 0, k = 0; j < n; j++) for (let i = 0, s = 0; i < n; i++, k++) { s += d[k]; a[k] = s + (j ? a[k - n] : 0); }
   for (let k = 0; k < a.length; k++) o[k] = a[k] / 100; return o;
 }
-export const sampler = h => (x, z) => { const u = Math.min(GN - 1e-4, Math.max(0, x / T * GN)), v = Math.min(GN - 1e-4, Math.max(0, z / T * GN)), i = u | 0, j = v | 0, f = u - i, g = v - j, k = j * (GN + 1) + i, a = h[k], b = h[k + 1], c = h[k + GN + 1], d = h[k + GN + 2]; return f + g <= 1 ? a + (b - a) * f + (c - a) * g : d + (c - d) * (1 - f) + (b - d) * (1 - g); };
+/* cells along the edge of a height grid: GN, or FINE where the ground was changed by hand */
+export const cellsOf = h => Math.round(Math.sqrt(h.length)) - 1;
+export const sampler = h => { const N = cellsOf(h), M = N - 1e-4; return (x, z) => { const u = Math.min(M, Math.max(0, x / T * N)), v = Math.min(M, Math.max(0, z / T * N)), i = u | 0, j = v | 0, f = u - i, g = v - j, k = j * (N + 1) + i, a = h[k], b = h[k + 1], c = h[k + N + 1], d = h[k + N + 2]; return f + g <= 1 ? a + (b - a) * f + (c - a) * g : d + (c - d) * (1 - f) + (b - d) * (1 - g); }; };
 
 /* first layer of the textures from the atlas, see city.js */
 export const FH = [1.5, 1.8, 1.4, 1.4, .8, 4.5, .9]; // metres, usual heights of FENCES
@@ -33,9 +35,21 @@ const LV = (m, sd, lev) => m == 0 ? (lev <= 2 ? 12 : [0, 8, 9][sd % 3]) : m == 1
 const surfaceOf = (D, HM) => { if (!D.v) return HM; const o = HM.slice(); for (let i = 0; i < D.v.length; i += 2) o[D.v[i]] = D.v[i + 1] / 100; return o; };
 const TUBE = 4.9;   // clearance, as CLEAR in map/tunnels.py
 
-export function buildTile(D, HM, hi = false) {
+/* { h: ground to drive on, top: with what lies above the tunnels, flat: 5 m grid without the changes, only where there are any, base: the same for h } */
+async function groundOf(D, i, j) { const h = await terrain(D), top = D ? surfaceOf(D, h) : h; if (!isShaped(i, j)) return { h, top }; const f = shapeGrid(refine(h), null, i, j), t = top == h ? f : shapeGrid(refine(top), null, i, j); return { h: f, top: t, flat: top, base: h }; }
+/* rows that hold heights of their own go up and down with the ground, except what is not lying on it */
+function raise(D, { top, flat }) {
+  if (!flat) return D; const ox = D.i * T - R, oz = D.j * T - R, was = sampler(flat), now = sampler(top), up = (x, z, y) => riseAt(x + ox, z + oz, y), lies = (x, z, y) => Math.abs(y - was(x, z)) < 1.2;
+  const b = D.b.map(q => { if (q.fresh || !q[9].some((v, i) => i % 2 == 0 && up(v / 10, q[9][i + 1] / 10, -999))) return q; const outline = [q[9].map(v => v / 10)], a = sitsOn(outline, was), c = sitsOn(outline, (x, z) => { const y = was(x, z); return y + up(x, z, y); }), r = Object.assign(q.slice(), { own: q.own }); r[8] = [Math.round(q[8][0] + (c[0] - a[0]) * 10), Math.round(q[8][1] + (c[1] - a[1]) * 10), ...q[8].slice(2)]; return r; });
+  const rt = (D.rt || []).flatMap(q => { const [c, x0, z0, y0, x1, z1, y1] = q, n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 20) || 1, P = []; let any = false; for (let i = 0; i <= n; i++) { const t = i / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, y = y0 + (y1 - y0) * t, d = lies(x / 10, z / 10, y / 100) ? up(x / 10, z / 10, y / 100) : 0; any ||= d != 0; P.push([x, z, y + d * 100]); } return any ? P.slice(1).map((p, i) => [c, ...P[i], ...p]) : [q]; });
+  const lift = (x, z, y) => y + up(x / 10, z / 10, y / 10) * 10, e = D.e?.map(([ax, az, ay, bx, bz, by]) => [ax, az, lift(ax, az, ay), bx, bz, lift(bx, bz, by)]); return { ...D, b, ...(D.rt && { rt }), ...(e && { e }) };
+}
+
+/* TOP: the ground above the tunnels, when it is not to be worked out from D.v */
+export function buildTile(D, HM, hi = false, TOP = null) {
+  const N = cellsOf(HM), SIZE = T / N;
   D.k = D.k.filter(q => !NODECK.some(([x, z, r]) => Math.hypot((q[2] + q[5]) / 20 + D.i * T - R - x, (q[3] + q[6]) / 20 + D.j * T - R - z) < r));
-  const DB = D.b.filter(b => b.own || keep(b, D.i * T - R, D.j * T - R)), SURF = surfaceOf(D, HM), hAt = sampler(SURF), trenchAt = sampler(HM); let ymin = 1e9; for (let k = 0; k < HM.length; k++) if (HM[k] < ymin) ymin = HM[k];
+  const DB = D.b.filter(b => b.own || keep(b, D.i * T - R, D.j * T - R)), SURF = TOP || surfaceOf(D, HM), hAt = sampler(SURF), trenchAt = sampler(HM); let ymin = 1e9; for (let k = 0; k < HM.length; k++) if (HM[k] < ymin) ymin = HM[k];
   let cap = 4096, nv = 0, ni = 0, pos = new Float32Array(cap * 3), nor = new Int8Array(cap * 4), uv = new Float32Array(cap * 2), cl = new Uint8Array(cap * 4), idx = new Uint32Array(cap * 3), top = ymin + 4;
   const grow = () => { cap *= 2; const f = (T_, a, n) => { const b = new T_(cap * n); b.set(a); return b; }; pos = f(Float32Array, pos, 3); nor = f(Int8Array, nor, 4); uv = f(Float32Array, uv, 2); cl = f(Uint8Array, cl, 4); idx = f(Uint32Array, idx, 3); };
   const v = (x, y, z, nx, ny, nz, u, w, c, l) => { if (nv + 1 > cap) grow(); pos[nv * 3] = x; pos[nv * 3 + 1] = y; pos[nv * 3 + 2] = z; nor[nv * 4] = nx * 127; nor[nv * 4 + 1] = ny * 127; nor[nv * 4 + 2] = nz * 127; uv[nv * 2] = u; uv[nv * 2 + 1] = w; cl[nv * 4] = c[0]; cl[nv * 4 + 1] = c[1]; cl[nv * 4 + 2] = c[2]; cl[nv * 4 + 3] = l; if (y > top) top = y; return nv++; };
@@ -200,7 +214,7 @@ export function buildTile(D, HM, hi = false) {
     for (const r of D.r) {
       const c = r[0], br = r[3] & 2, hAt_ = r[3] & 512 ? trenchAt : hAt; if (br || c > 3) continue; const w = r[1] / 20;
       for (let i = 6; i < r.length; i += 2) {
-        const ax = r[i - 2] / 10, az = r[i - 1] / 10, bx = r[i] / 10, bz = r[i + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < .3) continue; const n = Math.ceil(L / 5), dx = (bx - ax) / n, dz = (bz - az) / n, l = L / n, nx = -dz / l, nz = dx / l;
+        const ax = r[i - 2] / 10, az = r[i - 1] / 10, bx = r[i] / 10, bz = r[i + 1] / 10, L = Math.hypot(bx - ax, bz - az); if (L < .3) continue; const n = Math.ceil(L / (N > GN ? 2 : 5)), dx = (bx - ax) / n, dz = (bz - az) / n, l = L / n, nx = -dz / l, nz = dx / l;
         for (let q = 0; q < n; q++) {
           const x0 = ax + dx * q, z0 = az + dz * q, x1 = x0 + dx, z1 = z0 + dz, mx = x0 + dx / 2, mz = z0 + dz / 2; if (!inT(mx, mz)) continue;
           for (const s of [-1, 1]) { const o = s * (w + .14), X0 = x0 + nx * o, Z0 = z0 + nz * o; for (const [p, q] of openRoadside(X0, Z0, dx / l, dz / l, l, r, mx, mz)) { const a = X0 + dx / l * p, b = Z0 + dz / l * p, e = X0 + dx / l * q, f = Z0 + dz / l * q; beam(a, hAt_(a, b), b, e, hAt_(e, f), f, .15, -.1, .15, KERB, 5); } }
@@ -243,9 +257,12 @@ export function buildTile(D, HM, hi = false) {
   if (roof.idx.length) out.roof = { pos: new Float32Array(roof.pos), uv: new Float32Array(roof.uv), idx: new Uint32Array(roof.idx) };
   if (wl.length) { out.wm = wm; out.wl = wl; out.wp = Float32Array.from(wp); }
   /* the skirt hides gaps between levels of detail */
-  { const n = GN + 1, V = n * n + 4 * n, gp = new Float32Array(V * 3), gn = new Int8Array(V * 4), h = (i, j) => HM[Math.min(GN, Math.max(0, j)) * n + Math.min(GN, Math.max(0, i))]; let k = 0; const put = (i, j, d) => { const q = 1 / Math.hypot((h(i - 1, j) - h(i + 1, j)) / 10, 1, (h(i, j - 1) - h(i, j + 1)) / 10) * 127; gp[k * 3] = i * 5; gp[k * 3 + 1] = h(i, j) - d; gp[k * 3 + 2] = j * 5; gn[k * 4] = (h(i - 1, j) - h(i + 1, j)) / 10 * q; gn[k * 4 + 1] = q; gn[k * 4 + 2] = (h(i, j - 1) - h(i, j + 1)) / 10 * q; k++; };
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) put(i, j, 0); for (let i = 0; i < n; i++) put(i, 0, 7); for (let i = 0; i < n; i++) put(i, GN, 7); for (let i = 0; i < n; i++) put(0, i, 7); for (let i = 0; i < n; i++) put(GN, i, 7); out.gp = gp; out.gn = gn; let shade = gn; if (D.v) { const S = (i, j) => SURF[Math.min(GN, Math.max(0, j)) * n + Math.min(GN, Math.max(0, i))]; shade = gn.slice(); for (let q = 0; q < D.v.length; q += 2) for (const e of [0, 1, -1, n, -n]) { const p = D.v[q] + e; if (p < 0 || p >= n * n) continue; const i = p % n, j = p / n | 0, a = (S(i - 1, j) - S(i + 1, j)) / 10, b = (S(i, j - 1) - S(i, j + 1)) / 10, l = 127 / Math.hypot(a, 1, b); shade[p * 4] = a * l; shade[p * 4 + 1] = l; shade[p * 4 + 2] = b * l; } } out.normalMap = Uint8Array.from(shade.subarray(0, n * n * 4), v => Math.round((v / 127 + 1) * 127.5));
-    const levels = terrainLevels(HM, n), { index, ranges } = levelIndex(levels); out.gi = index; out.ranges = ranges; out.levels = levels.map(t => ({ tri: Uint16Array.from(t.tri), half: Int32Array.from(t.half) })); }
+  { const n = N + 1, V = n * n + 4 * n, D2 = 2 * SIZE, gp = new Float32Array(V * 3), gn = new Int8Array(V * 4); let k = 0;
+    const slope = (H, i, j, to, at) => { const r = j * n, a = (H[r + Math.max(0, i - 1)] - H[r + Math.min(N, i + 1)]) / D2, b = (H[Math.max(0, j - 1) * n + i] - H[Math.min(N, j + 1) * n + i]) / D2, q = 127 / Math.hypot(a, 1, b); to[at] = a * q; to[at + 1] = q; to[at + 2] = b * q; };
+    const put = (i, j, d) => { slope(HM, i, j, gn, k * 4); gp[k * 3] = i * SIZE; gp[k * 3 + 1] = HM[j * n + i] - d; gp[k * 3 + 2] = j * SIZE; k++; };
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) put(i, j, 0); for (let i = 0; i < n; i++) put(i, 0, 7); for (let i = 0; i < n; i++) put(i, N, 7); for (let i = 0; i < n; i++) put(0, i, 7); for (let i = 0; i < n; i++) put(N, i, 7); out.gp = gp; out.gn = gn;
+    let shade = gn; if (SURF != HM) { shade = gn.slice(); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) slope(SURF, i, j, shade, (j * n + i) * 4); } out.normalMap = Uint8Array.from(shade.subarray(0, n * n * 4), v => Math.round((v / 127 + 1) * 127.5));
+    const levels = terrainLevels(HM, n), { index, ranges } = levelIndex(levels); out.gi = index; out.ranges = ranges; out.levels = levels.map(t => ({ tri: (n > 255 ? Uint32Array : Uint16Array).from(t.tri), half: Int32Array.from(t.half) })); }
   D.t = D.t.filter((v, i) => { i &= ~1; const x = D.t[i] + D.i * T - R, z = D.t[i + 1] + D.j * T - R; return D.ownTrees?.has(D.t[i] + ',' + D.t[i + 1]) || !NOTREE.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2]); });
   out.trees = new Float32Array(D.t.length / 2 * 3); for (let i = 0; i < D.t.length / 2; i++) { const x = D.t[i * 2], z = D.t[i * 2 + 1], own = D.ownTrees?.get(x + ',' + z); if (own) { out.look.t[i] = [...own.look, own.rot || 0]; if (own.lean) out.lean.t[i] = own.lean; } out.trees.set([x, z, own?.y ?? hAt(x, z)], i * 3); } out.h = HM; out.names = D.n; out.rs = [];
   for (const r of D.r) if (r[0] < 5) { const c = new Float32Array(r.length - 4); for (let i = 4; i < r.length; i += 2) { c[i - 4] = r[i] / 10 + ox; c[i - 3] = r[i + 1] / 10 + oz; } out.rs.push([r[0], r[2], c]); }
@@ -280,6 +297,9 @@ export function drawGround(g, S, D) {
   }
 }
 
+/* colour of the ground with a texture drawn by code */
+export const groundColor = key => { const q = builtOf(key); return q?.use == 'ground' ? q.land != null ? LAND[q.land] : ROAD[q.road] : null; };
+
 const cache = new Map();
 let most = 34;
 /* one file of the data; called ahead of time it starts the download */
@@ -292,16 +312,16 @@ export const keepRegions = n => { most = n; };
 export async function tileData(base, i, j) { const D = (await region(base, i, j))?.get(i + ',' + j); return D ? furnish(D) : null; }
 /* rows of a tile with the edits of its objects; only edited tiles need the base */
 const bases = new Map(), baseOf = (base, key) => { let p = bases.get(key); if (!p) { bases.set(key, p = fetch(`${base}data/base/${key}.json`).then(r => { if (!r.ok) throw new Error('missing base ' + key); return r.json(); }).then(readBase)); p.catch(() => bases.delete(key)); if (bases.size > 12) bases.delete(bases.keys().next().value); } return p; };
-async function edited(base, D) {
+async function edited(base, D, { top }) {
   const key = D.i + '_' + D.j, l = objectsAt.get(key); if (!l) return D; const files = new Map(); for (const k of new Set([key, ...l.map(e => e.home).filter(Boolean)])) files.set(k, await baseOf(base, k));
-  const h = sampler(surfaceOf(D, await terrain(D))), ox = D.i * T - R, oz = D.j * T - R; return compileTile(key, D, files, l, (x, z) => h(x - ox, z - oz));
+  const h = sampler(top), ox = D.i * T - R, oz = D.j * T - R; return compileTile(key, D, files, l, (x, z) => h(x - ox, z - oz));
 }
 export const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
 export async function job(m) {
   if (m.garages === false) dropGarages();
   if (m.op == 'lm') return { id: m.id, op: 'lm', k: m.k, i: -1, j: -1, lm: build(m.k, m.k.includes('@') ? makerOf(m.k) : undefined) };
-  const data = await tileData(m.base, m.i, m.j), D = data && applyCuts(await edited(m.base, data)), out = { id: m.id, op: m.op, i: m.i, j: m.j, S: m.S, swap: m.swap }; if (m.op == 'hi') { out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D), true); return out; }
+  const data = await tileData(m.base, m.i, m.j), G = m.op == 'tex' && !objectsAt.has(m.i + '_' + m.j) ? null : await groundOf(data, m.i, m.j), D = data && applyCuts(G ? raise(await edited(m.base, data, G), G) : data), out = { id: m.id, op: m.op, i: m.i, j: m.j, S: m.S, swap: m.swap }, shape = hi => { const t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, G.h, hi, G.top); if (!hi) { t.flat = G.base; t.held = D?.v?.filter((_, i) => i % 2 == 0); } return t; }; if (m.op == 'hi') { out.t = shape(true); return out; }
   const cv = typeof OffscreenCanvas == 'function' ? new OffscreenCanvas(m.S, m.S) : Object.assign(document.createElement('canvas'), { width: m.S, height: m.S });
-  if (m.op == 'tile') out.t = buildTile(D || { ...EMPTY, i: m.i, j: m.j }, await terrain(D));
-  drawGround(cv.getContext('2d'), m.S, D); out.bmp = cv.transferToImageBitmap ? cv.transferToImageBitmap() : await createImageBitmap(cv); return out;
+  if (m.op == 'tile') out.t = shape(false);
+  { const g = cv.getContext('2d'); drawGround(g, m.S, D); drawCovers(g, m.S, m.i, m.j, groundColor); } out.bmp = cv.transferToImageBitmap ? cv.transferToImageBitmap() : await createImageBitmap(cv); return out;
 }

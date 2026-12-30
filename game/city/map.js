@@ -21,7 +21,7 @@ export function createMap({ scene, coarse = false, scale = 1, water = null, driv
   const none = () => { }, city = createCity({ scene, coarse, scale, water, garages, edits, eager });
   Object.assign(city, { debris: effects.debris || null, part: effects.part || null, rumble: effects.rumble, onFell: effects.fell || none, onCollapse: effects.collapse || none });
   const halls = garages ? createGarages({ scene, city, sound: effects.gate || none }) : null;
-  const cars = traffic ? createTraffic({ scene, driver, smashFx: { deb: (...a) => effects.debris?.add(...a), boom: effects.boom || none, score: effects.wreck || none } }) : null;
+  const cars = traffic ? createTraffic({ scene, driver, rise: city.rise, smashFx: { deb: (...a) => effects.debris?.add(...a), boom: effects.boom || none, score: effects.wreck || none } }) : null;
   if (cars) { cars.setScale(scale); cars.load.then(() => city.setSignals(cars.signals())); }
   return {
     city, cars, garages: halls, groups: [city, halls, cars].filter(Boolean).map(l => l.group),
