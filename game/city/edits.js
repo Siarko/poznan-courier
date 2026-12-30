@@ -3,7 +3,7 @@
    (trees, cars, benches, lamps), the rest is the depth of a pit in the ground in half metres. */
 import { SITES, Vol } from './landmarks.js';
 import { overGarage } from './garages.js';
-import { FORMAT, tilesOf, WALLS as WALL_KINDS } from './world.js'; import { builtOf } from './built-textures.js';
+import { FORMAT, tilesOf, WALLS as WALL_KINDS } from './world.js'; import { builtOf } from './built-textures.js'; import { poseOf, UPRIGHT } from './pose.js';
 export const CELL = .5, WALLS = 1, THINGS = 2, DEEPEST = 31.5, SIDE = 1000;
 const TILE = SIDE * CELL, R = 9000;
 /* the map asks about single points very often, hence the plain array next to the keys */
@@ -29,18 +29,18 @@ const cell = (x, z) => { const u = Math.floor((x + R) / CELL), v = Math.floor((z
 export const cutAt = (x, z) => masks.size ? cell(x, z) : 0, depthAt = (x, z) => (cutAt(x, z) >> 2) * CELL;
 
 export function setMask(key, mask) { mask ? masks.set(key, mask) : masks.delete(key); }
-/* m: { model: key in shapes or `landmark:key`, x, z, y, rot } */
+/* m: { model: key in shapes or `landmark:key`, x, z, y, rot, and pitch, roll, scale of pose.js } */
 export function setModel(id, m) {
-  const k = siteOf(id); if (!m) { models.delete(id); delete SITES[k]; return; } models.set(id, m); const a = m.rot * Math.PI / 180, own = shapes.get(m.model), of = own ? null : SITES[landmarkOf(m.model)], r = own ? Math.max(2, Math.min(own.N[0], own.N[2]) * own.S / 2) : of?.r;
-  if (!own && !of) return delete SITES[k]; SITES[k] = Object.assign(SITES[k] || {}, { n: own ? own.name : of.n, x: m.x, z: m.z, y: m.y ?? undefined, a: [Math.cos(a), Math.sin(a)], r, skip: [], tow: of?.tow || [], gl: of?.gl, added: id, shape: m.model + '@' + (own?.rev || 0) });
+  const k = siteOf(id); if (!m) { models.delete(id); delete SITES[k]; return; } models.set(id, m); const a = m.rot * Math.PI / 180, own = shapes.get(m.model), of = own ? null : SITES[landmarkOf(m.model)], r = own ? Math.max(2, Math.min(own.N[0], own.N[2]) * own.S / 2) : of?.r, size = m.scale ?? 1;
+  if (!own && !of) return delete SITES[k]; SITES[k] = Object.assign(SITES[k] || {}, { n: own ? own.name : of.n, x: m.x, z: m.z, y: m.y ?? undefined, a: [Math.cos(a), Math.sin(a)], ...UPRIGHT, ...poseOf(m), r: r * size, own: r, skip: [], tow: of?.tow || [], gl: of?.gl, added: id, shape: m.model + '@' + (own?.rev || 0) });
 }
 /* landmarks moved from the place given in SITES: key → that place */
 const homes = new Map(); export const siteHome = k => homes.get(k) || SITES[k];
 export const angleOf = s => { const a = Math.round(Math.atan2(s.a[1], s.a[0]) * 1800 / Math.PI) / 10; return a < 0 ? a + 360 : a; };
-/* p: { x, z, y, rot }, all but the changed ones may be missing; null puts a landmark back. This alone does not reach the worker, which needs only the first places. */
+/* p: { x, z, y, rot, pitch, roll, scale }, all but the changed ones may be missing; null puts a landmark back. This alone does not reach the worker, which needs only the first places. */
 export function placeSite(k, p) {
-  const s = SITES[k]; if (!s) return; if (!s.added && !homes.has(k)) homes.set(k, { x: s.x, z: s.z, y: s.y, a: s.a, r: s.r }); const h = homes.get(k) || s; if (!p) { Object.assign(s, h); homes.delete(k); return; }
-  s.x = p.x ?? h.x; s.z = p.z ?? h.z; s.y = 'y' in p ? p.y ?? undefined : h.y; if (p.rot != null) { const a = p.rot * Math.PI / 180; s.a = [Math.cos(a), Math.sin(a)]; } else s.a = h.a;
+  const s = SITES[k]; if (!s) return; if (!s.added && !homes.has(k)) homes.set(k, { x: s.x, z: s.z, y: s.y, a: s.a, r: s.r, ...UPRIGHT }); const h = homes.get(k) || s; if (!p) { Object.assign(s, h); homes.delete(k); return; }
+  s.x = p.x ?? h.x; s.z = p.z ?? h.z; s.y = 'y' in p ? p.y ?? undefined : h.y; if (p.rot != null) { const a = p.rot * Math.PI / 180; s.a = [Math.cos(a), Math.sin(a)]; } else s.a = h.a; Object.assign(s, UPRIGHT, poseOf(p)); s.r = s.added ? s.own * s.scale : h.r;
 }
 export const landmarkOf = key => key.startsWith('landmark:') ? key.slice(9) : null;
 /* answers for a shape that has changed since are told apart by the number */
@@ -81,7 +81,7 @@ const toText = b => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += 
 /* The file: { version, atlas: { models, textures, pictures, materials }, objects, cuts: { tile: runs } }
    atlas.models: { key: { name, author, licence, S, lo, N, pal, cells, source } }, where source is the Blockbench project: { scale, size, packed } or, in the published file, { scale, size, file }
    atlas.textures and materials: as above; atlas.pictures: { key: data URL }, also for pictures taken out of the projects
-   objects: placed models { id, kind: 'model', model, x, z, y (null = on the ground), rot (degrees clockwise) }, and edits of map objects (see world.js),
+   objects: placed models { id, kind: 'model', model, x, z, y (null = on the ground), rot (degrees clockwise), pitch, roll, scale (see pose.js) }, and edits of map objects (see world.js),
    where `landmark:key` is a model from SITES (set: x, z, y, rot) and `fence@x,z` a piece of a fence with this middle. What this version does not understand is kept and written back. */
 export function print(...parts) { let a = 2166136261, b = 5381; const add = v => { a = Math.imul(a ^ v, 16777619); b = Math.imul(b, 33) + v | 0; }; for (const p of parts) if (typeof p == 'string') for (let i = 0; i < p.length; i++) add(p.charCodeAt(i)); else p.forEach(add); return [a, b].map(v => (v >>> 0).toString(16).padStart(8, '0')).join(''); }
 const pack = async bytes => toText(await through(bytes, new CompressionStream('deflate'))), unpack = text => through(Uint8Array.from(atob(text), c => c.charCodeAt(0)), new DecompressionStream('deflate')), packed = new WeakMap();
@@ -99,7 +99,7 @@ export async function encodeEdits(models, masks) {
     if (!inProject.has(p)) inProject.set(p, await picturesOf(p)); for (const q of inProject.get(p)) if (pictures.has(q)) out.pictures[q] = pictures.get(q);
   }
   for (const [k, { slot, ...t }] of textures) { out.textures[k] = t; out.pictures[t.picture] = pictures.get(t.picture); }
-  if (folders.models || folders.textures) out.folders = Object.fromEntries(Object.entries(folders).filter(f => f[1])); for (const [id, { model, x, z, y, rot }] of models) list.push({ id: 'u:' + id, kind: 'model', model, x, z, y, rot });
+  if (folders.models || folders.textures) out.folders = Object.fromEntries(Object.entries(folders).filter(f => f[1])); for (const [id, { model, x, z, y, rot, ...m }] of models) list.push({ id: 'u:' + id, kind: 'model', model, x, z, y, rot, ...poseOf(m) });
   for (const k of gone.sites) list.push({ id: 'landmark:' + k, gone: true }); for (const id of gone.fences) list.push({ id: 'fence@' + fencePlace(id).join(), gone: true });
   return { ...kept, version: FORMAT, atlas: { ...kept.atlas, ...out }, objects: [...list, ...objects.values()], cuts };
 }
@@ -118,7 +118,7 @@ export async function decodeEdits(file) {
   const folders = Object.fromEntries(['models', 'textures'].map(k => [k, Array.isArray(sorted[k]) ? sorted[k].filter(f => typeof f?.id == 'string' && typeof f.name == 'string' && Array.isArray(f.items)) : null]));
   for (const q of all) {
     if (typeof q.id != 'string') throw new Error('object without an id'); const landmark = landmarkOf(q.id);
-    if (q.kind == 'model') { if (typeof q.model != 'string' || !shapes.has(q.model) && !SITES[landmarkOf(q.model)] || ![q.x, q.z, q.rot].every(Number.isFinite)) throw new Error('damaged model ' + q.id); models.push([q.id.replace(/^u:/, ''), { model: q.model, x: q.x, z: q.z, y: q.y ?? null, rot: q.rot }]); }
+    if (q.kind == 'model') { if (typeof q.model != 'string' || !shapes.has(q.model) && !SITES[landmarkOf(q.model)] || ![q.x, q.z, q.rot].every(Number.isFinite)) throw new Error('damaged model ' + q.id); models.push([q.id.replace(/^u:/, ''), { model: q.model, x: q.x, z: q.z, y: q.y ?? null, rot: q.rot, ...poseOf(q) }]); }
     else if (q.gone && landmark && SITES[landmark] && !SITES[landmark].added) sites.push(landmark); else if (q.gone && q.id.startsWith('fence@')) fences.push(fenceId(...q.id.slice(6).split(',').map(Number))); else objects.push(q);
   }
   for (const k in cuts || {}) if (/^\d+_\d+$/.test(k) && k.split('_').every(n => n < 36)) masks.push([k, unpackMask(cuts[k])]);

@@ -19,6 +19,7 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Uwagi M z 2026-12-30, zrobione: szybsze wczytywanie, mapa 2D w rogu, drzewa, auta i słupy w bibliotece, malowanie teksturami (ściana, wszystkie ściany, cały budynek, rodzaj ścian w całym mieście; przesunięcie, obrót, skala, dopasowanie).
 - Tekstury, zostało: malowanie ziemi pędzlem (etap 3), zabytki i modele Blockbench (etap 7). Balkony i gzymsy znikają pod teksturą, która nie jest ścianą z miasta.
 - Katalogi w bibliotece, zakraplacz (I) i kopia wbudowanej tekstury zrobione 2026-12-30.
+- Przechylanie w każdej osi i skalowanie zrobione 2026-12-30. Budynków nie da się przechylić wprost, zrobi to zamiana na model z kostek. Skalowanie zabytków dopiero po takiej zamianie albo w etapie 7.
 - Z biblioteki nie da się postawić sygnalizatorów, przejść dla pieszych, przewodów i fontann, a budynki z mapy tylko się powiela.
 - Zostało z atlasu: przekroje ulic (razem z drogami), wczytywanie z atlasu tylko modeli z okolicy (dziś wszystkie są w `edits.json`, warto przy kilkudziesięciu dużych).
 - Do etapu 8 mapa zostaje na danych z 26.12.2026.
