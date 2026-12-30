@@ -14,12 +14,14 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
   1. Obiekty i nowy układ ekranu: zrobione, czeka na ocenę M.
   2. Biblioteka z katalogami, obrót w każdej osi, skalowanie, budynek zamieniany na model: zrobione, czeka na ocenę M.
   3. Teren: pędzle, rampa, garby, malowanie nawierzchni: zrobione, czeka na ocenę M.
-  4. Otwory z zakresem wysokości i tunele. 5. Drogi, tory i mosty. 6. Budowanie od zera i grupy. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
+  4. Otwory z zakresem wysokości i tunele: zrobione, czeka na ocenę M.
+  5. Drogi, tory i mosty. 6. Budowanie od zera i grupy. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
 - Zostało z etapu 1: słup energetyczny przesuwa się bez przewodów; komin, maszt i słup nie mają podglądu w ruchu; sygnalizatory można tylko usuwać; ruch uliczny nie wie o przesuniętych obiektach.
 - Do sprawdzenia na prawdziwym modelu od M. Dotąd edytor widział tylko model próbny, napisany ręcznie według źródeł Blockbench.
 - Uwagi M z 2026-12-30, zrobione: szybsze wczytywanie, mapa 2D w rogu, drzewa, auta i słupy w bibliotece, malowanie teksturami (ściana, wszystkie ściany, cały budynek, rodzaj ścian w całym mieście; przesunięcie, obrót, skala, dopasowanie).
 - Tekstury, zostało: zabytki i modele Blockbench (etap 7). Balkony i gzymsy znikają pod teksturą, która nie jest ścianą z miasta.
-- Teren, zostało: nad tunelami i garażami nie da się go zmieniać (tunele w etapie 4), a mosty nie idą za ziemią (etap 5).
+- Otwory i tunele, zostało: tunel jest prosty, bez zakrętów i rozgałęzień; pod budynkiem przechodzi, ale jego fundamentów nie widać; ruch uliczny nim nie jeździ (etap 5); tunel nie omija tuneli drogowych i garaży, na które trafi.
+- Teren, zostało: nad tunelami drogowymi i garażami nie da się go zmieniać, a mosty nie idą za ziemią (etap 5).
 - Katalogi w bibliotece, zakraplacz (I) i kopia wbudowanej tekstury zrobione 2026-12-30.
 - Przechylanie w każdej osi i skalowanie zrobione 2026-12-30. Skalowanie zabytków dopiero w etapie 7.
 - Budynek zamienia się na model z kostek przyciskiem albo przy pierwszym przechyleniu (2026-12-30). W budynkach powyżej ok. 100 m kostka ma ponad 20 cm, więc okna są mniej równe.

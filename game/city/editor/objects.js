@@ -1,6 +1,6 @@
 import { SITES, isBridge, replaced } from '../landmarks.js';
 import { readBase, eachObject, settle, middleOf, tileOf, tilesOf, homeOf, known, THINGS, FENCES } from '../world.js';
-import { THINGS as SMALL, SIDE, CELL, gone, masks, models, folders, objects, objectsAt, shapes, cutAt, WALLS as HOLES, siteOf, siteHome, angleOf, landmarkOf } from '../edits.js';
+import { THINGS as SMALL, SIDE, CELL, gone, masks, models, folders, objects, objectsAt, shapes, cutAt, gates, gateAt, spanOf, WALLS as HOLES, siteOf, siteHome, angleOf, landmarkOf } from '../edits.js';
 import { poseOf, UPRIGHT, tilted, matrixOf, anglesOf, times, across } from '../pose.js';
 import { voxelizeBuilding } from '../building-model.js';
 import { FH } from '../tile.js';
@@ -41,7 +41,7 @@ export function createObjects({ city, history, changed, titleOf = o => o.name, r
   const tileFor = o => { const [i, j] = o.tile.split('_').map(Number); for (const t of city.tiles.values()) if (t.i == i && t.j == j) return t.ok ? t : null; return null; };
   const same = (m, b) => { const K = city.scale, d = hypot((b.x0 + b.x1) / 2 / K - m.x, (b.z0 + b.z1) / 2 / K - m.z); return d < .2 ? d + abs((b.y1 - b.gd) / K - m.height) * .1 : 9; };
   const spotOf = o => ({ ...middleOf(settle(o.q)), height: o.q.height });
-  function ofBuilding(b) { const key = b.t.i + '_' + b.t.j, l = list(key); if (!l) return null; const old = solids.get(b); if (old && l.includes(old)) return old; let best = null, d = 1; for (const o of l) if (o.kind == 'building') { if (abs(o.x - (b.x0 + b.x1) / 2 / city.scale) > 60) continue; const e = same(spotOf(o), b); if (e < d) { d = e; best = o; } } if (best) solids.set(b, best); return best; }
+  function ofBuilding(b) { b = b.whole || b; const key = b.t.i + '_' + b.t.j, l = list(key); if (!l) return null; const old = solids.get(b); if (old && l.includes(old)) return old; let best = null, d = 1; for (const o of l) if (o.kind == 'building') { if (abs(o.x - (b.x0 + b.x1) / 2 / city.scale) > 60) continue; const e = same(spotOf(o), b); if (e < d) { d = e; best = o; } } if (best) solids.set(b, best); return best; }
   const offLine = (l, x, z) => { let m = 1e9; for (let i = 2; i < l.length; i += 2) { const dx = l[i] - l[i - 2], dz = l[i + 1] - l[i - 1], t = Math.min(1, Math.max(0, ((x - l[i - 2]) * dx + (z - l[i - 1]) * dz) / (dx * dx + dz * dz || 1))); m = Math.min(m, hypot(l[i - 2] + dx * t - x, l[i - 1] + dz * t - z)); } return m; };
   /* q: as returned by city.pick() */
   function ofThing(q) {
@@ -77,7 +77,7 @@ export function createObjects({ city, history, changed, titleOf = o => o.name, r
   /* Puts a model of voxels in the place of a building, within a step already begun; returns the edit that takes the building away.
      p: as in place(); p.along: its angles are counted from the walls, not from the axes the building has on the map */
   function solidify(o, p = null) {
-    const K = city.scale, H = (x, z) => city.ground(x * K, z * K) / K, foot = heightOf(o), { rot, ...v } = voxelizeBuilding(o.q, o.was || o.q, { x: o.x, z: o.z, H, base: foot, pixels: city.wallPixels, open: masks.size && o.q === o.was ? (x, z) => cutAt(x, z) & HOLES : null }), id = newId(), key = newId(), y = p ? p.y ?? null : o.y;
+    const K = city.scale, H = (x, z) => city.ground(x * K, z * K) / K, foot = heightOf(o), { rot, ...v } = voxelizeBuilding(o.q, o.was || o.q, { x: o.x, z: o.z, H, base: foot, pixels: city.wallPixels, open: (masks.size || gates.size) && o.q === o.was ? (x, z) => { const g = gateAt(x, z); return cutAt(x, z) & HOLES ? [-1e4, 1e4] : g ? spanOf(g, foot).map(v => v - foot) : null; } : null }), id = newId(), key = newId(), y = p ? p.y ?? null : o.y;
     const at = !p || !tilted(p) || p.along ? { rot: p?.rot != null ? rot + p.rot - o.rot : rot, pitch: p?.pitch || 0, roll: p?.roll || 0 } : anglesOf(times(times(matrixOf(p), across(matrixOf({ rot: o.rot }))), matrixOf({ rot }))); city.setShape(key, { name: titleOf(o), author: 'OpenStreetMap', licence: 'ODbL', building: true, ...v }); if (folders.models) folders.models = folders.models.map(f => f.id == 'buildings' ? { ...f, items: [...f.items, 'models:' + key] } : f);
     city.addModel(id, { model: key, x: cm(p?.x ?? o.x), z: cm(p?.z ?? o.z), y, ...poseOf({ ...at, scale: p?.scale ? p.scale / o.scale : 1 }), rot: turned(at.rot) });
     /* on the ground a model stands at the average height around it, a building at that of its door */

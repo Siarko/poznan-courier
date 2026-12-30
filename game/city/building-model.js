@@ -11,7 +11,7 @@ export function facingOf(outline) { const r = outline[0]; let far = 0, a = 0; fo
 
 /* A building of world.js as voxels of an atlas model: { S, lo, N, pal, cells, glass, rot }, standing at x, z when turned by rot.
    was: the building before any change; H: height of the ground, base: height of the foot of the model (metres);
-   pixels(layer): { size, data, glass } with the first row at the bottom; open(x, z): this column has been cut out */
+   pixels(layer): { size, data, glass } with the first row at the bottom; open(x, z): null or the two heights above the base between which this column has been cut out */
 export function voxelizeBuilding(q, was, { x, z, H, base, pixels, open = null }) {
   const key = tileOf(q), [ti, tj] = key.split('_').map(Number), { outline } = settle(q), rot = facingOf(outline), d = buildTile({ ...EMPTY, i: ti, j: tj, b: [buildingAlone(key, q, was, H)] }, new Float32Array((GN + 1) ** 2), true), m = matrixOf({ rot }), n = d.idx.reduce((a, v) => max(a, v + 1), 0), P = new Float32Array(n * 3);
   const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < n * 3; i += 3) { const a = d.pos[i] + ti * T - R - x, b = d.pos[i + 1] - base, c = d.pos[i + 2] + tj * T - R - z; P[i] = m[0] * a + m[6] * c; P[i + 1] = b; P[i + 2] = m[2] * a + m[8] * c; }
@@ -37,7 +37,7 @@ export function voxelizeBuilding(q, was, { x, z, H, base, pixels, open = null })
   while (top) { const i = todo[--top], x = i % X, y = (i / X | 0) % Y, z = i / step[2] | 0; if (x) visit(i - 1); if (x < X - 1) visit(i + 1); if (y) visit(i - X); if (y < Y - 1) visit(i + X); if (z) visit(i - step[2]); if (z < Z - 1) visit(i + step[2]); }
   const around = [1, -1, step[2], -step[2], step[2] + 1, step[2] - 1, 1 - step[2], -1 - step[2], X, -X], bare = []; for (let i = step[2]; i < rgb.length - step[2]; i++) if (rgb[i] < 0 && !air[i] && (air[i - 1] || air[i + 1] || air[i - step[2]] || air[i + step[2]] || air[i + X])) { const c = around.map(d => rgb[i + d] ?? -1).find(c => c >= 0 && !(c & GLASS)); if (c != null) bare.push(i, c); } for (let i = 0; i < bare.length; i += 2) rgb[bare[i]] = bare[i + 1];
   let last = 0x808080; for (let i = 0; i < rgb.length; i++) if (rgb[i] >= 0) last = rgb[i] & GLASS ? last : rgb[i]; else if (!air[i]) rgb[i] = last;
-  if (open) for (let k = 0; k < Z; k++) for (let i = 0; i < X; i++) { const u = (i + L[0] + .5) * S, v = (k + L[2] + .5) * S; if (open(x + m[0] * u + m[2] * v, z + m[6] * u + m[8] * v)) for (let y = 0; y < Y; y++) rgb[k * step[2] + y * X + i] = -1; }
+  if (open) for (let k = 0; k < Z; k++) for (let i = 0; i < X; i++) { const u = (i + L[0] + .5) * S, v = (k + L[2] + .5) * S; const cut = open(x + m[0] * u + m[2] * v, z + m[6] * u + m[8] * v); if (cut) for (let y = 0; y < Y; y++) if ((y + L[1] + .5) * S > cut[0] && (y + L[1] + .5) * S < cut[1]) rgb[k * step[2] + y * X + i] = -1; }
   const { keep, index } = palette(rgb, COLOURS, GAP), pal = [], glass = []; keep.forEach((c, i) => { let q = c & 0xffffff, s; while (pal.includes(s = '#' + q.toString(16).padStart(6, '0'))) q ^= 1 + (i & 3); pal.push(s); if (c & GLASS) glass.push(i); });
   const cells = new Uint8Array(rgb.length); for (let i = 0; i < rgb.length; i++) if (rgb[i] >= 0) cells[i] = 4 + index.get(rgb[i]); return { S, lo: L, N, pal, cells, glass, rot };
 }
