@@ -41,8 +41,16 @@
 <div class="body" data-page="list" hidden><input id="filter" type="text" placeholder="Szukaj na liście" aria-label="Szukaj na liście"><h3>Co można zaznaczać</h3><div id="groups" class="chips"></div><h3>Co widać</h3><p><label><input type="checkbox" data-show="trees" checked>drzewa</label></p><p><label><input type="checkbox" data-show="buildings" checked>budynki i płoty</label></p><p><label><input type="checkbox" data-show="props" checked>drobiazgi i auta</label></p><h3 id="listTitle"></h3><ul id="list" class="items"></ul></div>
 <div class="body" data-page="changes" hidden><p id="noChanges" class="hint">Nie ma jeszcze żadnych zmian.</p><ul id="changes" class="items"></ul><p class="hint">Zmiany zapisują się same w tej przeglądarce. Na mapę dla wszystkich trafiają po wgraniu zapisanego pliku <b>edits.json</b> do repozytorium.</p><button id="reset">Porzuć wszystkie zmiany</button></div>
 </aside>
+<section id="moves" class="panel" aria-label="Poruszanie się po mapie"><button id="movesClose" aria-label="Zamknij">×</button><h3>Poruszanie się</h3><dl>
+<dt>WSAD albo strzałki</dt><dd>w przód, w tył, na boki</dd>
+<dt>Q i E</dt><dd>w dół, w górę</dd>
+<dt>Shift</dt><dd>szybciej</dd>
+<dt>Spacja + lewy przycisk</dt><dd>przeciąganie mapy</dd>
+<dt>Prawy przycisk</dt><dd>rozglądanie się</dd>
+<dt>Alt + lewy przycisk</dt><dd>krążenie wokół miejsca</dd>
+<dt>Kółko</dt><dd>bliżej, dalej</dd></dl></section>
 <section id="shelf" class="panel" aria-label="Biblioteka"><div id="shelfSide"><div id="kind"><button data-kind="models">Modele</button><button data-kind="textures">Tekstury</button></div><p id="shelfHint" class="hint"></p></div>
 <div id="shelfMain"><div id="shelfBar"><input id="shelfSearch" type="text" placeholder="Szukaj w bibliotece" aria-label="Szukaj w bibliotece"><div class="chips" id="origin"><button data-origin="all">wszystkie</button><button data-origin="built">wbudowane</button><button data-origin="own">moje</button></div><span class="gap"></span><button id="sample">Dodaj przykład</button><button id="load">Dodaj z pliku</button></div><ul id="library"></ul></div></section>
-<footer id="status" class="panel"><button id="shelfToggle" aria-pressed="true">Biblioteka</button><span id="keys"></span><span class="gap"></span><span id="place"></span><a href="index.html" id="demo">Mapa</a><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© autorzy OpenStreetMap, EU-DEM © Copernicus</a></footer>
+<footer id="status" class="panel"><button id="shelfToggle" aria-pressed="true">Biblioteka</button><button id="movesToggle" aria-pressed="true">Poruszanie się</button><span id="keys"></span><span class="gap"></span><span id="place"></span><a href="index.html" id="demo">Mapa</a><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© autorzy OpenStreetMap, EU-DEM © Copernicus</a></footer>
 <div id="note" role="status"></div><div id="box" hidden></div><div id="value" hidden></div><img id="carry" alt="" hidden><input type="file" id="file" hidden>
 <script type="module" src="./editor/main.js"></script></body></html>

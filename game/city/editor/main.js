@@ -17,10 +17,10 @@ import { inTheWay } from './collisions.js';
 import { findPlaces } from './places.js';
 import { parseNumber, number, counted } from './names.js';
 
-const $ = id => document.getElementById(id), canvas = $('c'), { cos, sin, PI, min, max, hypot, round } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), MOST = 500; // objects selected at once
+const $ = id => document.getElementById(id), canvas = $('c'), { abs, cos, sin, PI, min, max, hypot, round } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), MOST = 500; // objects selected at once
 let noteTimer = 0; const note = (text, stay = false) => { $('note').textContent = text; clearTimeout(noteTimer); if (!stay) noteTimer = setTimeout(() => { $('note').textContent = ''; }, 6000); };
 const saved = await draft.read(); let looking = null;
-const view = createViewer({ canvas, traffic: false, stencil: true, edits: saved?.file || null, flying: () => looking?.fly, wheel }), { map, cam, free, scene } = view, { city } = map; view.setTime(1);
+const view = createViewer({ canvas, traffic: false, stencil: true, edits: saved?.file || null, flying: code => looking?.fly || code != 'Space' && !transform.op, level: () => !looking?.fly, pace: () => pace(), wheel }), { map, cam, free, scene } = view, { city } = map; view.setTime(1);
 
 /* ---- state shared by the tools ---- */
 let mode = 'objects', tool = 'move', brushTool = 'cut', selection = [], records = [], axes = 'world', press = null, hover = null, carried = null, clipboard = [], facing = 0; const locked = new Set();
@@ -33,7 +33,7 @@ function look() { records = selection.map(objects.get).filter(Boolean); selectio
 function select(ids, more = false) { if (transform.op) return; const was = more ? selection : [], next = more ? [...was.filter(id => !ids.includes(id)), ...ids.filter(id => !was.includes(id))] : ids; if (next.length > MOST) note(`Naraz można zaznaczyć najwyżej ${MOST} obiektów.`); selection = next.slice(0, MOST); look(); if (selection.length && panels.chosen && tool != 'insert' && tool != 'paint') panels.choose(null); refresh(); }
 const undo = () => { if (busy()) return; const n = history.undo(); if (n) note('Cofnięto: ' + n.toLowerCase() + '.'); }, redo = () => { if (busy()) return; const n = history.redo(); if (n) note('Ponowiono: ' + n.toLowerCase() + '.'); }, busy = () => !!(transform.op || brush.stroke || press);
 
-const app = {
+const app = { pointAt: way => pointAt(way),
   objects, library, note, locked, select, selected: () => records, get mode() { return mode; }, get axes() { return axes; }, set axes(v) { axes = v; }, setTool, see: (what, on) => city.see(what, on), flyTo, inView, duplicate, pickEntry, carry, clearUnder, goToChange,
   streetAt(x, z) { const K = city.scale, q = city.road(x * K, z * K, 4, true); return q && q.d < 150 * K ? q.name : ''; },
   removeSelected() { if (!records.length || busy()) return; const n = records.length, { name } = records[0]; objects.remove(records); note(n > 1 ? 'Usunięto: ' + counted(n, 'obiekt', 'obiekty', 'obiektów') + '.' : `Usunięto: ${name}.`); },
@@ -68,17 +68,30 @@ function inView(rect = null, reach = 700) {
 
 /* ---- pointer ---- */
 canvas.oncontextmenu = e => e.preventDefault(); const onAxis = () => records.length == 1 && axes == 'object' ? records[0].rot : 0, movable = () => records.filter(o => !o.fixed);
-const orbitPoint = () => { const l = movable(); return l.length ? transform.world(transform.pivotOf(l)) : view.trace(cam.getWorldDirection(V())) || cam.position.clone().addScaledVector(cam.getWorldDirection(V()), 60 * city.scale); };
+/* ---- one distance rules zooming, dragging and flying, so that they feel the same at every height ---- */
+const NEAR = 60, FLAT = 4, TALL = 150, NOTCH = .85; // metres; most distance in heights of the camera; metres above ground where nothing stands; what a notch of the wheel leaves of the distance
+const height = () => { const K = city.scale, p = cam.position; return max(1, p.y / K - groundAt(p.x / K, p.z / K)) * K; };
+function distance(way) {
+  const K = city.scale, h = height(), far = max(h * FLAT, NEAR * K), from = way.y < 0 ? max(0, (h - TALL * K) / -way.y) : 0, p = from < far && view.trace(way, far, undefined, from);
+  return p ? p.distanceTo(cam.position) : min(far, way.y < 0 ? h / -way.y : far);
+}
+const pointAt = way => cam.position.clone().addScaledVector(way, distance(way)), ahead = () => cam.getWorldDirection(V());
+const pace = () => { const d = ahead(); return max(12, height() / city.scale / max(.4, -d.y) * .6) / 25; }; // 25 m/s is the plain speed of the free camera
+function orbitPoint() { const l = movable(), c = l.length && transform.world(transform.pivotOf(l)), q = c && c.clone().project(cam); return q && abs(q.x) < 1 && abs(q.y) < 1 && q.z < 1 ? c : pointAt(ahead()); }
+function wheel(e) {
+  if (looking?.fly) return free.faster(-Math.sign(e.deltaY)); const n = max(-3, min(3, e.deltaY * (e.deltaMode ? 33 : 1) / 100)), way = wayOf(e); if (n > 0) { way.y = min(way.y, -.15); way.normalize(); }
+  const d = max(n < 0 ? 0 : 3, distance(way) - free.glide.dot(way)); free.glide.addScaledVector(way, n < 0 ? max(city.scale / 2 * -n, d * (1 - NOTCH ** -n)) : -d * (NOTCH ** -n - 1)); aimed = null;
+}
 canvas.onpointerdown = async e => {
   document.activeElement?.blur(); canvas.setPointerCapture(e.pointerId); const at = { x: e.clientX, y: e.clientY }; if (e.button == 2 && transform.op) return cancelMove();
-  if (e.button == 2) { looking = { ...at, fly: true }; status(); return; } if (e.button == 1 || e.altKey) { e.preventDefault(); looking = { ...at, around: orbitPoint(), pan: e.button == 1 && e.shiftKey }; return; } if (e.button) return; if (transform.op) return finishMove(); const way = wayOf(e);
+  if (e.button == 2) { looking = { ...at, fly: true }; status(); return; } if (gripping && !e.button || e.button == 1 && e.shiftKey) { e.preventDefault(); free.glide.set(0, 0, 0); const p = pointAt(wayOf(e)); looking = { ...at, pan: p.sub(cam.position).dot(ahead()) }; showCursor(); return; } if (e.button == 1 || e.altKey) { e.preventDefault(); looking = { ...at, around: orbitPoint() }; return; } if (e.button) return; if (transform.op) return finishMove(); const way = wayOf(e);
   if (mode == 'cuts') { const p = view.trace(way); if (p) brush.begin(metres(p), p.y, brushTool == 'mend'); return; }
   if (tool == 'insert') { const model = panels.chosen && library.modelOf(panels.chosen), p = view.trace(way); if (!model) return note('Najpierw wybierz model w bibliotece.'); if (p) { const q = metres(p); select([insert(model, q.x, q.z)]); } return; }
   const grip = gizmo.pick(cam.position, way); if (grip) { if (!movable().length) return; transform.begin(grip == 'turn' ? 'turn' : 'move', records, { axis: grip == 'plane' || grip == 'turn' ? null : grip, rot: onAxis(), way, at }); press = { ...at, drag: true }; status(); return; }
   press = { ...at, way, shift: e.shiftKey || e.ctrlKey, box: tool == 'select' }; const mine = press; if (tool != 'move') return; const q = targetAt(way); if (press == mine && q?.o && !q.o.fixed) press.on = q.o; else press.box = true;
 };
 canvas.onpointermove = e => {
-  if (looking) { const dx = e.clientX - looking.x, dy = e.clientY - looking.y; if (looking.pan) free.pan(dx, dy, looking.around.distanceTo(cam.position)); else if (looking.around) free.orbit(looking.around, dx, dy); else free.look(dx, dy); looking.x = e.clientX; looking.y = e.clientY; return; }
+  if (looking) { const dx = e.clientX - looking.x, dy = e.clientY - looking.y; if (looking.pan) free.pan(dx, dy, looking.pan); else if (looking.around) free.orbit(looking.around, dx, dy); else free.look(dx, dy); looking.x = e.clientX; looking.y = e.clientY; return; }
   hover = e; aimed = null; const keys = { fine: e.shiftKey, snap: e.ctrlKey || e.metaKey }; if (transform.op) { transform.follow(wayOf(e), { x: e.clientX, y: e.clientY }, keys); return; }
   if (brush.stroke) { /* the plane of the first touch: what is under the pointer changes while it is being cut away */ const d = wayOf(e), t = (brush.stroke.y - cam.position.y) / d.y; if (t > 0 && t < 3000) brush.to(metres(cam.position.clone().addScaledVector(d, t))); return; }
   if (!press || press.drag) return; if (!press.boxed && hypot(e.clientX - press.x, e.clientY - press.y) < 5) return;
@@ -86,11 +99,11 @@ canvas.onpointermove = e => {
   else if (press.box) { press.boxed = true; const r = [min(press.x, e.clientX), min(press.y, e.clientY), max(press.x, e.clientX), max(press.y, e.clientY)]; press.rect = r; Object.assign($('box').style, { left: r[0] + 'px', top: r[1] + 'px', width: r[2] - r[0] + 'px', height: r[3] - r[1] + 'px' }); $('box').hidden = false; }
 };
 canvas.onpointerup = canvas.onpointercancel = async e => {
-  if (looking) { looking = null; status(); return; } if (brush.stroke) return brush.end(); const p = press; press = null; $('box').hidden = true; if (!p) return; if (p.drag) return finishMove(); if (p.boxed) { const l = inView(p.rect, 500).filter(o => !locked.has(o.group)); return select(l.map(o => o.id), p.shift); }
+  if (looking) { looking = null; showCursor(); status(); return; } if (brush.stroke) return brush.end(); const p = press; press = null; $('box').hidden = true; if (!p) return; if (p.drag) return finishMove(); if (p.boxed) { const l = inView(p.rect, 500).filter(o => !locked.has(o.group)); return select(l.map(o => o.id), p.shift); }
   const q = await known(p.way); if (q?.blocked) return note(`${q.name}. ${q.blocked}.`); if (tool == 'remove') return q?.o ? (objects.remove([q.o]), note(`Usunięto: ${q.o.name}. Ctrl+Z cofa.`)) : note('Tu nie ma obiektu do usunięcia. Ulice i trawniki są częścią terenu.');
   if (tool == 'paint') { if (q?.o?.kind != 'building') return note('Kliknij budynek.'); const key = panels.chosen?.type == 'textures' ? panels.chosen.key : null; return key ? dress([q.o], key) : note('Najpierw wybierz teksturę w bibliotece.'); } select(q?.o ? [q.o.id] : p.shift ? selection : [], p.shift && !!q?.o);
 };
-canvas.onpointerleave = () => { hover = null; aimed = null; }; function wheel(e) { if (looking?.fly) return free.faster(-Math.sign(e.deltaY)); const way = wayOf(e), p = view.trace(way, 1500), d = p ? p.distanceTo(cam.position) : 60 * city.scale; cam.position.addScaledVector(way, e.deltaY < 0 ? min(d * .18, max(0, d - 2)) : -max(d, 8) * .2); aimed = null; }
+canvas.onpointerleave = () => { hover = null; aimed = null; }
 /* moving is one step together with the insertion or duplication that began it */
 let joined = null; function finishMove() { press = null; const p = history.past, n = p.length, done = transform.finish(); if (done && joined && p[n - 1] == joined) p.length = n; joined = null; look(); refresh(); status(); }
 function cancelMove() { press = null; transform.cancel(); if (joined && history.past.at(-1) == joined) { history.undo(); history.future.pop(); } joined = null; refresh(); status(); }
@@ -105,12 +118,15 @@ addEventListener('pointermove', e => {
 function dropCarried() { const c = carried; carried = null; $('carry').hidden = true; if (c?.id && transform.op) finishMove(); } addEventListener('pointerup', dropCarried);
 
 /* ---- keys ---- */
+/* the space bar held down turns the left button into a hand that drags the view */
+let gripping = false; const grip = on => { if (gripping != on) { gripping = on; showCursor(); } };
+addEventListener('keyup', e => { if (e.code == 'Space') grip(false); }); addEventListener('blur', () => grip(false));
 addEventListener('keydown', e => {
-  if (view.typing(e) && e.target.type != 'range') return; const ctrl = e.ctrlKey || e.metaKey, { code } = e, op = transform.op;
+  if (view.typing(e) && e.target.type != 'range') return; const ctrl = e.ctrlKey || e.metaKey, { code } = e, op = transform.op; if (code == 'Space' && !op && !press && !brush.stroke && !looking?.fly) return grip(true);
   if (op) { const axis = { KeyX: 'x', KeyY: 'y', KeyZ: 'z' }[code]; if (axis && op.kind == 'move') transform.lock(axis); else if (/^[\d.,-]$/.test(e.key)) transform.type(e.key); else if (code == 'Backspace') transform.type('⌫'); else if (code == 'Enter' || code == 'NumpadEnter') finishMove(); else if (code == 'Escape') cancelMove(); else return; e.preventDefault(); return; }
   if (ctrl) { const f = { KeyZ: () => e.shiftKey ? redo() : undo(), KeyY: redo, KeyC: () => { clipboard = records.map(o => objects.template(o)).filter(Boolean); if (clipboard.length) note('Skopiowano: ' + counted(clipboard.length, 'obiekt', 'obiekty', 'obiektów') + '.'); }, KeyV: paste, KeyD: () => { duplicate(); }, KeyS: () => $('save').click() }[code]; if (f) { e.preventDefault(); f(); } return; }
   if (looking?.fly) return; const digit = ['objects', null, 'cuts', null][+code.slice(5) - 1]; if (code.startsWith('Digit') && digit) return setMode(digit); if (code == 'BracketLeft' || code == 'BracketRight') { $('size').value = +$('size').value * (code == 'BracketLeft' ? .8 : 1.25); sizeText(); return; } if (mode != 'objects') return;
-  const f = { KeyG: () => grab('move'), KeyR: () => { if (tool == 'insert') { facing = (facing + 15) % 360; note(`Następny model będzie obrócony o ${facing}°.`); } else grab('turn'); }, KeyS: () => note('Skalowanie dojdzie w następnym etapie.'), KeyF: () => flyTo(records), Delete: () => app.removeSelected(), KeyX: () => app.removeSelected(), KeyD: () => { if (e.shiftKey && duplicate()) { joined = history.past.at(-1); grab('move'); } }, Escape: () => { if (tool == 'insert' || tool == 'paint') { panels.choose(null); setTool('move'); } else select([]); } }[code]; if (f && !e.repeat) { e.preventDefault(); f(); }
+  const f = { KeyG: () => grab('move'), KeyR: () => { if (tool == 'insert') { facing = (facing + 15) % 360; note(`Następny model będzie obrócony o ${facing}°.`); } else grab('turn'); }, KeyF: () => flyTo(records), Delete: () => app.removeSelected(), KeyX: () => app.removeSelected(), KeyD: () => { if (e.shiftKey && !free.v.lengthSq() && duplicate()) { joined = history.past.at(-1); grab('move'); } }, Escape: () => { if (tool == 'insert' || tool == 'paint') { panels.choose(null); setTool('move'); } else select([]); } }[code]; if (f && !e.repeat) { e.preventDefault(); f(); }
 });
 function paste() { if (busy() || !clipboard.length) return; const p = view.trace(wayOf(hover || { clientX: innerWidth / 2, clientY: innerHeight / 2 })); if (!p) return; const q = metres(p), n = clipboard.length, x = clipboard.reduce((s, o) => s + o.x, 0) / n, z = clipboard.reduce((s, o) => s + o.z, 0) / n; select(objects.add(clipboard.map(o => ({ ...o, x: o.x - x + q.x, z: o.z - z + q.z })), 'Wklejenie')); }
 
@@ -126,11 +142,15 @@ async function goToChange(id, at) {
 /* ---- bars ---- */
 function setMode(m) { if (busy()) return; mode = m; for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.mode == m); for (const b of $('tools').children) b.hidden = b.dataset.of != m; showTool(); refresh(); }
 function setTool(t) { if (busy()) return; if (t == 'cut' || t == 'mend') brushTool = t; else tool = t; showTool(); refresh(); }
-function showTool() { const t = mode == 'cuts' ? brushTool : tool; for (const b of $('tools').children) b.setAttribute('aria-pressed', b.dataset.tool == t); $('layers').hidden = t != 'cut'; $('brushTitle').textContent = t == 'mend' ? 'Zamaluj otwór z powrotem' : 'Wytnij otwór'; canvas.style.cursor = mode == 'cuts' || tool == 'insert' || tool == 'paint' ? 'crosshair' : 'default'; aimed = null; status(); }
+function showTool() { const t = mode == 'cuts' ? brushTool : tool; for (const b of $('tools').children) b.setAttribute('aria-pressed', b.dataset.tool == t); $('layers').hidden = t != 'cut'; $('brushTitle').textContent = t == 'mend' ? 'Zamaluj otwór z powrotem' : 'Wytnij otwór'; showCursor(); aimed = null; status(); }
+function showCursor() { canvas.style.cursor = looking?.pan ? 'grabbing' : gripping ? 'grab' : mode == 'cuts' || tool == 'insert' || tool == 'paint' ? 'crosshair' : 'default'; }
+const MOVES = 'editor-moves', showMoves = on => { $('moves').hidden = !on; $('movesToggle').setAttribute('aria-pressed', on); try { localStorage.setItem(MOVES, on ? 1 : 0); } catch { } };
+let wanted = true; try { wanted = localStorage.getItem(MOVES) != 0 || localStorage.getItem(MOVES) == null; } catch { } showMoves(wanted);
+$('movesToggle').onclick = e => { showMoves($('moves').hidden); e.currentTarget.blur(); }; $('movesClose').onclick = () => showMoves(false);
 const HELP = {
-  objects: [['G', 'przesuń'], ['R', 'obróć'], ['Shift+D', 'powiel'], ['Del', 'usuń'], ['F', 'pokaż'], ['Prawy przycisk + WSAD', 'lot'], ['Alt', 'obracaj widok']], empty: [['Klik', 'zaznacz'], ['Przeciągnij', 'ramka'], ['Shift', 'dodaj do zaznaczenia'], ['Prawy przycisk + WSAD', 'lot'], ['Kółko', 'przybliż']],
+  objects: [['G', 'przesuń'], ['R', 'obróć'], ['Shift+D', 'powiel'], ['Del', 'usuń'], ['F', 'pokaż']], empty: [['Klik', 'zaznacz'], ['Przeciągnij', 'ramka'], ['Shift', 'dodaj do zaznaczenia']],
   move: [['X Y Z', 'jedna oś'], ['0–9', 'wpisz metry'], ['Ctrl', 'skok co 0,5 m'], ['Shift', 'dokładniej'], ['Enter', 'gotowe'], ['Esc', 'anuluj']], turn: [['0–9', 'wpisz stopnie'], ['Ctrl', 'skok co 15°'], ['Shift', 'dokładniej'], ['Enter', 'gotowe'], ['Esc', 'anuluj']],
-  cuts: [['Przeciągnij', 'maluj'], ['[ ]', 'szerokość pędzla'], ['Ctrl+Z', 'cofnij'], ['Prawy przycisk + WSAD', 'lot']], insert: [['Klik', 'postaw'], ['R', 'obróć następny o 15°'], ['Esc', 'zakończ']], paint: [['Klik', 'nałóż na budynek'], ['Esc', 'zakończ']], fly: [['W S A D', 'lot'], ['E Q', 'góra, dół'], ['Shift', 'szybciej'], ['Kółko', 'prędkość']],
+  cuts: [['Przeciągnij', 'maluj'], ['[ ]', 'szerokość pędzla'], ['Ctrl+Z', 'cofnij']], insert: [['Klik', 'postaw'], ['R', 'obróć następny o 15°'], ['Esc', 'zakończ']], paint: [['Klik', 'nałóż na budynek'], ['Esc', 'zakończ']], fly: [['W S A D', 'lot tam, gdzie patrzysz'], ['E Q', 'góra, dół'], ['Shift', 'szybciej'], ['Kółko', 'prędkość']],
 };
 function status() { const op = transform.op, k = looking?.fly ? 'fly' : op ? op.kind : mode == 'cuts' ? 'cuts' : HELP[tool] && tool != 'move' ? tool : records.length ? 'objects' : 'empty'; $('keys').replaceChildren(...HELP[k].map(([a, b]) => { const s = document.createElement("span"), k = document.createElement("b"); k.textContent = a; s.append(k, " " + b); return s; })); }
 function refresh() { $('undo').disabled = !history.past.length; $('redo').disabled = !history.future.length; $('undo').title = history.past.length ? 'Cofnij: ' + history.past.at(-1).name : ''; $('redo').title = history.future.length ? 'Ponów: ' + history.future.at(-1).name : ''; panels.refresh(); status(); }
