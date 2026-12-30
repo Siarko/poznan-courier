@@ -1,0 +1,12 @@
+import * as THREE from 'three';
+const W = 128, H = 96, FINER = 2;
+/* pictures of things for the library, drawn by the renderer of the page: snap(mesh) returns the address of a picture */
+export function createSnap(renderer) {
+  let target = null; const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(), sun = new THREE.DirectionalLight(0xffffff, 2.2), box = new THREE.Box3(), c = document.createElement('canvas'), g = c.getContext('2d'), small = document.createElement('canvas'), s = small.getContext('2d'), corner = new THREE.Vector3(); sun.position.set(1.2, 2, 1.6); scene.add(sun, new THREE.HemisphereLight(0xffffff, 0x9a958c, 1.9)); c.width = W * FINER; c.height = H * FINER; small.width = W; small.height = H; s.imageSmoothingQuality = 'high';
+  return mesh => {
+    target ||= new THREE.WebGLRenderTarget(W * FINER, H * FINER, { samples: 4 }); scene.add(mesh); mesh.updateMatrixWorld(true); box.setFromObject(mesh, true); const m = box.getCenter(new THREE.Vector3()), r = box.getSize(new THREE.Vector3()).length() / 2; cam.position.copy(m).add(new THREE.Vector3(.75, .6, .9).setLength(r * 3)); cam.lookAt(m); cam.updateMatrixWorld();
+    let w = 0, h = 0; for (let i = 0; i < 8; i++) { corner.set(i & 1 ? box.min.x : box.max.x, i & 2 ? box.min.y : box.max.y, i & 4 ? box.min.z : box.max.z).applyMatrix4(cam.matrixWorldInverse); w = Math.max(w, Math.abs(corner.x)); h = Math.max(h, Math.abs(corner.y)); } h = Math.max(h, w * H / W) * 1.04; w = h * W / H; Object.assign(cam, { left: -w, right: w, top: h, bottom: -h, near: r * .5, far: r * 6 }); cam.updateProjectionMatrix();
+    const alpha = renderer.getClearAlpha(), shadows = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; renderer.setClearAlpha(0); renderer.setRenderTarget(target); renderer.clear(); renderer.render(scene, cam); const px = new Uint8Array(c.width * c.height * 4); renderer.readRenderTargetPixels(target, 0, 0, c.width, c.height, px); renderer.setRenderTarget(null); renderer.setClearAlpha(alpha); renderer.shadowMap.autoUpdate = shadows; scene.remove(mesh);
+    const out = g.createImageData(c.width, c.height), row = c.width * 4; for (let y = 0; y < c.height; y++) for (let i = 0; i < row; i++) { const v = px[(c.height - 1 - y) * row + i]; out.data[y * row + i] = i % 4 == 3 ? v : 255 * (v / 255) ** (1 / 2.2); } g.putImageData(out, 0, 0); s.clearRect(0, 0, W, H); s.drawImage(c, 0, 0, W, H); return small.toDataURL();
+  };
+}

@@ -11,7 +11,7 @@ const corner = key => key.split('_').map(v => v * T - R);
 export const WALLS = ['plaster', 'panel', 'brick', 'glass', 'metal', 'smooth'], ROOFS = ['flat', 'gabled', 'hipped'], COVERS = ['felt', 'tiles', 'dark-tiles', 'brown-tiles'];
 export const FENCES = ['fence', 'wall', 'retaining_wall', 'hedge', 'guard_rail', 'city_wall', 'jersey_barrier'];
 export const FURNITURE = ['bench', 'waste_basket', 'bollard', 'catenary_mast', 'pylon', 'chimney', 'mast', 'fountain'];
-export const DETAILS = ['bush', 'dark_bush', 'hydrant', 'parcel_box', 'advert_column', 'billboard', 'bikes', 'carpet_frame', 'table', 'slide_tower', 'swings', 'merry_go_round', 'kiosk', 'gazebo', 'recycling_bins', 'street_box', 'info_board', 'cross', 'vending', 'flag', 'monument', 'sculpture', 'charger', 'toilet', 'flower_pot', 'sunbed', 'outdoor_gym', 'power_pole', 'gate_arm', 'flowers', 'boulder', 'tall_grass'];
+export const DETAILS = ['bush', 'dark_bush', 'hydrant', 'parcel_box', 'advert_column', 'billboard', 'bikes', 'carpet_frame', 'table', 'slide_tower', 'swings', 'merry_go_round', 'kiosk', 'gazebo', 'recycling_bins', 'street_box', 'info_board', 'cross', 'vending', 'flag', 'monument', 'sculpture', 'charger', 'toilet', 'flower_pot', 'sunbed', 'outdoor_gym', 'power_pole', 'gate_arm', 'flowers', 'tall_grass', 'boulder'];
 
 /* how a number of a row turns into a property and back; rows keep angles in hundredths of a radian from south towards east */
 const X = { to: (v, o) => dm(v / 10 + o[0]), from: (v, o) => round((v - o[0]) * 10) }, Z = { to: (v, o) => dm(v / 10 + o[1]), from: (v, o) => round((v - o[1]) * 10) };
@@ -22,7 +22,7 @@ export const THINGS = {
   t: { kinds: ['tree'], fields: { x: XM, z: ZM } }, o: { kinds: ['lamp'], fields: { x: X, z: Z, rot: ROT } }, s: { kinds: ['traffic_light'], fields: { x: X, z: Z, rot: ROT } }, u: { kinds: ['bus_stop'], fields: { x: X, z: Z, rot: ROT } },
   c: { kinds: ['parked_car'], fields: { x: X, z: Z, rot: ROT } }, x: { kinds: ['crossing'], fields: { x: X, z: Z, rot: ROT, width: DM } }, p: { kinds: FURNITURE, typed: true, fields: { x: X, z: Z, rot: ROT, height: DM } }, z: { kinds: DETAILS, typed: true, fields: { x: X, z: Z, rot: ROT } },
 };
-const KEY_OF = new Map(Object.entries(THINGS).flatMap(([key, d]) => d.kinds.map((k, i) => [k, [key, i]])));
+export const KEY_OF = new Map(Object.entries(THINGS).flatMap(([key, d]) => d.kinds.map((k, i) => [k, [key, i]])));
 export const placeId = o => `${o.kind}@${o.x},${o.z}`;
 const rowSize = d => Object.keys(d.fields).length + (d.typed ? 1 : 0);
 /* trees are one flat list, all others are lists of rows */
@@ -84,6 +84,8 @@ export function settle(q) {
   if (q.line) { if (!still) r.line = put(q.line); return r; } if (!still) { r.outline = q.outline.map(put); if (q.ridge) r.ridge = [...put(q.ridge.slice(0, 2)), q.ridge[2], q.ridge[3], q.ridge[4] + a]; }
   if (q.y != null) r.sits = [q.y, q.y - (q.sits ? q.sits[0] - q.sits[1] : 0)]; else if (!still) delete r.sits; return r;
 }
+/* a place whose look a thing has, as the rows of tiles know it: metres from the corner of its tile */
+export const lookAt = (x, z) => { const from = corner(homeOf(x, z)); return [x, z].map((v, i) => Math.fround(round((v - from[i]) * 10) / 10)); };
 /* what the row of a placed object cannot say: { y, look: place in its first tile, from: corner of that tile, rot, up: metres above the ground } */
 function ownOf(q, was, H) {
   if (q.line) return q.y != null ? { up: q.y - H((q.x ?? middleOf(q).x), (q.z ?? middleOf(q).z)) } : null; const place = q.outline ? (moved(q) ? q.outline[0] : null) : q.look || (q !== was && was.x != null ? [was.x, was.z] : null); if (!place && q.y == null) return null;

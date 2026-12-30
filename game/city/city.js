@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createLandmarks } from './landmark-view.js';
-import { T, R, GN, OWN, job, sampler } from './tile.js';
+import { T, R, GN, OWN, EMPTY, job, sampler, buildTile } from './tile.js';
 import { Triangulation, TOLERANCE, levelIndex } from './terrain-mesh.js';
 import { createLamps } from './signals.js';
 import { CYCLE, YELLOW } from './junctions.js';
@@ -8,7 +8,7 @@ import { createDetails } from './details.js';
 import { Batch, M4, CYL } from './batch.js';
 import { floorUnder, overGarage, dropGarages } from './garages.js';
 import { SITES } from './landmarks.js';
-import { tilesOf, WALLS as WALL_KINDS } from './world.js';
+import { tilesOf, middleOf, lookAt, FENCES, KEY_OF, WALLS as WALL_KINDS } from './world.js';
 import { createWallTextures } from './wall-textures.js';
 import { gone, objectsAt, fencePlace, WALLS, THINGS, masks, tileKey, cutAt, setMask, placeSite, siteHome, landmarkOf, MOST_TEXTURES, applyEdit, decodeEdits, siteOf, models, shapes, textures, materials, pictures, objects } from './edits.js';
 import { CUT_GLSL, cutTexture, cutDepthMaterial, fillTexture, touched, pits, cap, pitFloor } from './cut-view.js';
@@ -103,17 +103,20 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   const scatter = (t, n, matrix, color, radius) => { if (!n) return null; const m = new Float32Array(n * 16), colors = color && new Float32Array(n * 3), X = (t.i * T - R) * K, Z = (t.j * T - R) * K; for (let i = 0; i < n; i++) { const o = i * 16; matrix(i).toArray(m, o); for (let q = 0; q < 15; q++) if (q % 4 < 3) m[o + q] *= K; m[o + 12] += X; m[o + 14] += Z; color?.(i).toArray(colors, i * 3); } return new Scatter(m, colors, radius * K); };
   const inPools = (s, list) => { if (s) for (const [p, o] of list) p.add(s, o); return s; };
   const at4 = a => k => M4(a[k * 4], a[k * 4 + 3], a[k * 4 + 1], 0, a[k * 4 + 2]), place = (t, list, a, f = null) => inPools(scatter(t, a.length / 4, at4(a), f, 9), list);
+  /* r, a: the lot drawn for one thing, 0 to 1 */
+  const detailM = (e, r, x, y, z, turn) => { const q = e.s ? 1 + (r - .45) * e.s * 1.7 : 1; return M4(x, y - (e.s ? .06 : .02), z, 0, turn, 0, q, q * (e.s ? .85 + r * 7 % 1 * .35 : 1), q); }, detailC = (e, r, c) => { const u = r * 31 % 1; return c.setRGB(1 + (u - .5) * e.t * 1.4, 1 + (r * 17 % 1 - .5) * e.t, 1 - u * e.t * .6); };
+  const species = a => a < .6 ? 0 : a < .8 ? 1 : 2, treeM = (a, x, y, z, turn) => { const q = .8 + a * .65; return M4(x, y - .15, z, 0, Math.floor(a * 4) * Math.PI / 2 + turn, 0, q, q * (.92 + a * .25), q); }, treeC = (a, c) => c.setRGB(.82 + a * .3, .88 + (a * 7 % 1) * .2, .85);
   const placeD = (t, k, a, looks = NOTHING) => { const e = DE[k]; if (!e) return null; const c = new THREE.Color(), r = i => e.s ? looks[i] ? h1(...looks[i]) : h1(a[i * 4], a[i * 4 + 1]) : .5;
-    return inPools(scatter(t, a.length / 4, i => { const q = e.s ? 1 + (r(i) - .45) * e.s * 1.7 : 1; return M4(a[i * 4], a[i * 4 + 3] - (e.s ? .06 : .02), a[i * 4 + 1], 0, a[i * 4 + 2], 0, q, q * (e.s ? .85 + r(i) * 7 % 1 * .35 : 1), q); }, e.t ? i => { const u = r(i) * 31 % 1; return c.setRGB(1 + (u - .5) * e.t * 1.4, 1 + (r(i) * 17 % 1 - .5) * e.t, 1 - u * e.t * .6); } : null, e.h + e.w), PROPS['z' + k]); };
+    return inPools(scatter(t, a.length / 4, i => detailM(e, r(i), a[i * 4], a[i * 4 + 3], a[i * 4 + 1], a[i * 4 + 2]), e.t ? i => detailC(e, r(i), c) : null, e.h + e.w), PROPS['z' + k]); };
   /* far away all trees share one shape, stretched and tinted to resemble the poplar and the spruce */
   const FAR_TREE = [[1, 1], [.55, 1.2], [.72, 1.05]], FAR_TINT = [[1, 1, 1], [1.2, 1.1, 1.1], [.45, .58, 1.2]].map(c => new THREE.Color(...c)), NEAR_TREES = TREES.map(g => { const [a, b, e] = FADE.trees; return [[-2, -1, ...a], [...a, ...b], [...b, ...e]].map((band, k) => voxPool(g[k], band)); });
   function forest(t) {
-    const by = [[], [], []], d = t.trees, looks = t.look.t, c = new THREE.Color(), dead = DEAD.get(KEY(t.i, t.j))?.t, slot = new Int32Array(d.length / 3 * 2); for (let k = 0; k < d.length; k += 3) { const own = looks[k / 3], a = own ? h1(own[0], own[1]) : h1(d[k], d[k + 1]), s = a < .6 ? 0 : a < .8 ? 1 : 2; slot.set([s, by[s].length], k / 3 * 2); by[s].push([d[k], d[k + 1], a * 97 % 1, d[k + 2], a * 613 % 1, own?.[2] || 0]); }
+    const by = [[], [], []], d = t.trees, looks = t.look.t, c = new THREE.Color(), dead = DEAD.get(KEY(t.i, t.j))?.t, slot = new Int32Array(d.length / 3 * 2); for (let k = 0; k < d.length; k += 3) { const own = looks[k / 3], a = own ? h1(own[0], own[1]) : h1(d[k], d[k + 1]), s = species(a); slot.set([s, by[s].length], k / 3 * 2); by[s].push([d[k], d[k + 1], a * 97 % 1, d[k + 2], a * 613 % 1, own?.[2] || 0]); }
     /* distant dense parks draw only some of the trees, scaled up to compensate; size undoes the swelling caused by big voxels */
     const thin = (l, most, size) => { const share = Math.min(1, most * 3 / d.length); return { scale: share ** -.22 * size, keep: share < 1 ? i => l[i][4] <= share : null }; }, [, , e, f] = FADE.trees;
     t.tr = by.map((l, s) => {
-      const trees = scatter(t, l.length, i => { const [x, z, a, y, , turn] = l[i], q = .8 + a * .65; return M4(x, y - .15, z, 0, Math.floor(a * 4) * Math.PI / 2 + turn, 0, q, q * (.92 + a * .25), q); }, i => { const a = l[i][2]; return c.setRGB(.82 + a * .3, .88 + (a * 7 % 1) * .2, .85); }, 12); if (!trees) return null;
-      NEAR_TREES[s].forEach((p, k) => p.add(trees, k == 2 ? thin(l, 1400, .9) : {})); const crowd = thin(l, 750, .84), [wide, tall] = FAR_TREE[s], distant = scatter(t, l.length, i => { const [x, z, a, y] = l[i], q = .8 + a * .65; return M4(x, y - .15, z, 0, 0, 0, q * wide, q * (.92 + a * .25) * tall, q * wide); }, i => { const a = l[i][2]; return c.setRGB(.82 + a * .3, .88 + (a * 7 % 1) * .2, .85).multiply(FAR_TINT[s]); }, 12);
+      const trees = scatter(t, l.length, i => { const [x, z, a, y, , turn] = l[i]; return treeM(a, x, y, z, turn); }, i => treeC(l[i][2], c), 12); if (!trees) return null;
+      NEAR_TREES[s].forEach((p, k) => p.add(trees, k == 2 ? thin(l, 1400, .9) : {})); const crowd = thin(l, 750, .84), [wide, tall] = FAR_TREE[s], distant = scatter(t, l.length, i => { const [x, z, a, y] = l[i], q = .8 + a * .65; return M4(x, y - .15, z, 0, 0, 0, q * wide, q * (.92 + a * .25) * tall, q * wide); }, i => treeC(l[i][2], c).multiply(FAR_TINT[s]), 12);
       cluster(t, 'trees', TREES[0][3], [...e, ...f], false).add(distant, crowd); return { trees, hide(i) { trees.hide(i); distant.hide(i); }, dispose() { trees.dispose(); distant.dispose(); } }; });
     t.treeSlot = slot; for (const i of dead || []) hideTree(t, i);
   }
@@ -321,6 +324,19 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
     if (q.tint) { material = voxMaterial(); material.color.copy(q.tint); } const mesh = new THREE.Mesh(geometry, material); mesh.castShadow = mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; if (own) t.g.updateWorldMatrix(true, false); mesh.matrix.copy(own ? t.g.matrixWorld : q.matrix);
     return { mesh, dispose() { if (own) geometry.dispose(); if (q.tint) material.dispose(); }, hide() { if (!tiles.has(KEY(t.i, t.j)) || tiles.get(KEY(t.i, t.j)) != t) return; if (q.kind == 'building') { t.hb?.hide(q.b.bi); t.b?.hide(q.b.bi); undress(t, q.b.bi); unSol(q.b); } else if (q.kind == 'f') for (const b of t.fences.filter(b => b.fo == q.b.fo)) conceal({ kind: 'f', t, b }); else conceal(q); } };
   }
+  /* which of its shapes an object with this look has: trees and cars have three */
+  const shapeOf = ({ kind, look }) => kind == 'tree' ? species(h1(...lookAt(...look))) : kind == 'parked_car' ? carKind(lookAt(...look), 0) : 0;
+  /* An object of world.js that is not on the map: { mesh, dispose }, mesh at the origin and turned to the north. Buildings have none. */
+  function sample(q) {
+    let geometry, tint = null, matrix = M4(0, 0, 0, 0, Math.PI, 0), own = false; const e = q.kind == 'fence' ? [FENCES.indexOf(q.type), Math.round((q.height || 0) * 10), ...q.line.map(v => Math.round(v * 10))] : KEY_OF.get(q.kind); if (!e) return null;
+    if (q.kind == 'fence' || e[0] == 'p' && e[1] > 3) {
+      const at = q.line ? middleOf(q) : { x: 0, z: 0 }, row = q.line ? e.map((v, i) => i < 2 ? v : v + 2500) : [e[1], 2500, 2500, 314, Math.round((q.height || 0) * 10)]; row.own = {}; const d = buildTile({ ...EMPTY, i: 0, j: 0, [q.line ? 'f' : 'p']: [row] }, new Float32Array((GN + 1) ** 2), true); own = true; geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(d.pos, 3)); geometry.setAttribute('normal', new THREE.BufferAttribute(d.nor, 4, true)); geometry.setAttribute('fuv', new THREE.BufferAttribute(d.uv, 2)); geometry.setAttribute('cl', new THREE.BufferAttribute(d.cl, 4)); geometry.setIndex(new THREE.BufferAttribute(d.idx, 1)); matrix = M4(-250 - at.x, 0, -250 - at.z);
+    } else if (e[0] == 't') { const a = h1(...lookAt(...q.look)); geometry = TREES[species(a)][0]; matrix = treeM(a, 0, 0, 0, 0); tint = treeC(a, new THREE.Color()); }
+    else if (e[0] == 'c') { const p = lookAt(...q.look); geometry = SHAPES['car' + carKind(p, 0)]; tint = paintOf(p, 0); } else if (e[0] == 'z') { const d = DE[e[1]], r = d.s ? h1(...lookAt(...q.look)) : .5; geometry = SHAPES['z' + e[1]]; matrix = detailM(d, r, 0, 0, 0, Math.PI); if (d.t) tint = detailC(d, r, new THREE.Color()); }
+    else geometry = SHAPES[NAMES[e[0] == 'p' ? 'bklx'[e[1]] : e[0]]]; if (e[0] == 'u') matrix = M4(0, 0, 0, 0, Math.PI + 1.57, 0);
+    const material = own ? bMat.plain : tint ? voxMaterial() : COPY; if (tint) material.color.copy(tint); const mesh = new THREE.Mesh(geometry, material); mesh.castShadow = mesh.receiveShadow = true; mesh.matrixAutoUpdate = false; mesh.matrix.makeScale(K, K, K).multiply(matrix); return { mesh, dispose() { if (own) geometry.dispose(); if (tint) material.dispose(); } };
+  }
   /* the thing that stands at x, z (metres), as pick() returns it; kind: 't' or a key of the props of a tile */
   function thingAt(kind, x, z) {
     const t = tiles.get(KEY(Math.floor((x + R) / T), Math.floor((z + R) / T))); if (!t?.hi) return null; const ox = t.i * T - R, oz = t.j * T - R, tree = kind == 't', a = tree ? t.trees : t.pr[kind]?.a, n = tree ? 3 : 4; if (!a) return null; let i = 0; const m = a.length / n; while (i < m && (Math.abs(a[i * n] + ox - x) > .06 || Math.abs(a[i * n + 1] + oz - z) > .06)) i++; if (i == m) return null;
@@ -348,7 +364,7 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   const api = { details: DE, pools,
     /* pixels of one layer of the walls, first row at the bottom, four floors by four windows of a layer of eight by eight */
     wallPixels: layer => ({ size: N, data: col.subarray(layer * N * N * 4, (layer + 1) * N * N * 4) }), lm, group, setSignals, update, lod, H, W, smash, bump, collapse, breakFence, breakCar: (b, v) => breakProp(b.t, 'c', b.ci, v), tick: tick_, dead: DEAD, near5, put(b) { addSol({}, [b], false); return b; }, unput: unSol, debris: null, part: null, road, at, tiles, grid, err: '', near: (x, z) => { const l = grid.get(ck(Math.floor(x / CELL), Math.floor(z / CELL))) || NONE; return masks.size && l.length && cutAt(x / K, z / K) & WALLS ? l.filter(b => b.vx || b.cut || b.ci != null || b.t.i == null) : l; },
-    editsReady, ground, pick, conceal, bodyOf, thingAt, see, slide, rebuild, setGone, setObjects, addModel, removeModel, setShape, setTextures, showCuts, applyCuts,
+    editsReady, ground, pick, conceal, bodyOf, thingAt, sample, shapeOf, see, slide, rebuild, setGone, setObjects, addModel, removeModel, setShape, setTextures, showCuts, applyCuts,
     setTime(t) { lm.setTime(t); U.emk.value = t.em; const k = t.st ? 1 : t.sun[1] < .4 ? .3 : 0; poolM.opacity = k * .55; headM.color.set(0xffd9a0).multiplyScalar(k ? .9 + k * 2.4 : .75); lamps.power(1.3 + k * .4); glows.enabled = k > 0; glows.dirty = true; },
     progress(x, z, r) { x /= K; z /= K; r /= K; let a = 0, b = 0; const n = Math.ceil(r / T) + 1, I = Math.floor((x + R) / T), J = Math.floor((z + R) / T); for (let i = I - n; i <= I + n; i++) for (let j = J - n; j <= J + n; j++) if (rectD(i, j, x, z) < r) { b++; if (tiles.get(KEY(i, j))?.ok) a++; } return a / b; },
     radar(g, x, z, r) { for (const t of tiles.values()) if (t.ok && rectD(t.i, t.j, x / K, z / K) * K < r) g.drawImage(t.mini, (t.i * T - R) * K, (t.j * T - R) * K, T * K + 1, T * K + 1); },

@@ -4,6 +4,12 @@ export const KIND_NAMES = {
   tree: 'Drzewo', lamp: 'Latarnia', traffic_light: 'Sygnalizator', bus_stop: 'Przystanek', parked_car: 'Zaparkowane auto', bench: 'Ławka', waste_basket: 'Kosz', bollard: 'Słupek', catenary_mast: 'Słup trakcyjny', pylon: 'Słup wysokiego napięcia', chimney: 'Komin', mast: 'Maszt', fountain: 'Fontanna',
   bush: 'Krzak', dark_bush: 'Krzak iglasty', hydrant: 'Hydrant', parcel_box: 'Paczkomat', advert_column: 'Słup ogłoszeniowy', billboard: 'Billboard', bikes: 'Stojak z rowerami', carpet_frame: 'Trzepak', table: 'Stół', slide_tower: 'Zjeżdżalnia', swings: 'Huśtawki', merry_go_round: 'Karuzela', kiosk: 'Kiosk', gazebo: 'Altana', recycling_bins: 'Pojemniki na odpady', street_box: 'Skrzynka uliczna', info_board: 'Tablica informacyjna', cross: 'Krzyż', vending: 'Automat', flag: 'Flaga', monument: 'Pomnik', sculpture: 'Rzeźba', charger: 'Ładowarka', toilet: 'Toaleta', flower_pot: 'Donica', sunbed: 'Leżak', outdoor_gym: 'Siłownia plenerowa', power_pole: 'Słup energetyczny', gate_arm: 'Szlaban', flowers: 'Kwiaty', boulder: 'Głaz', tall_grass: 'Wysoka trawa',
 };
+/* things of the map that the library offers; a tree and a car have three shapes, see shapeOf in city.js */
+export const MAP_THINGS = [
+  ...['Drzewo liściaste', 'Topola', 'Świerk'].map((name, shape) => ({ kind: 'tree', shape, name })), ...['Auto osobowe', 'Auto kombi', 'Furgonetka'].map((name, shape) => ({ kind: 'parked_car', shape, name })),
+  ...['bush', 'dark_bush', 'flowers', 'tall_grass', 'flower_pot', 'lamp', 'power_pole', 'catenary_mast', 'pylon', 'bollard', 'bench', 'waste_basket', 'bus_stop', 'street_box', 'hydrant', 'advert_column', 'info_board', 'billboard', 'bikes', 'parcel_box', 'vending', 'charger', 'recycling_bins', 'kiosk', 'toilet', 'gate_arm', 'table', 'sunbed', 'gazebo', 'carpet_frame', 'swings', 'slide_tower', 'merry_go_round', 'outdoor_gym', 'boulder', 'cross', 'flag', 'monument', 'sculpture', 'chimney', 'mast'].map(kind => ({ kind, name: KIND_NAMES[kind] })),
+  ...['fence', 'wall', 'retaining_wall', 'hedge', 'guard_rail', 'city_wall', 'jersey_barrier'].map(type => ({ kind: 'fence', type, name: KIND_NAMES[type] })),
+];
 /* groups for the filter of the list and of clicks */
 export const GROUPS = {
   building: 'Budynki', landmark: 'Zabytki', model: 'Modele', tree: 'Drzewa', plant: 'Krzaki i kwiaty', fence: 'Płoty i mury', car: 'Auta', street: 'Wyposażenie ulicy', other: 'Pozostałe',
