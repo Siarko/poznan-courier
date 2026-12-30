@@ -15,7 +15,7 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
   2. Biblioteka z katalogami, obrót w każdej osi, skalowanie, budynek zamieniany na model: zrobione, czeka na ocenę M.
   3. Teren: pędzle, rampa, garby, malowanie nawierzchni: zrobione, czeka na ocenę M.
   4. Otwory z zakresem wysokości i tunele: zrobione, czeka na ocenę M.
-  5. Drogi, tory i mosty. 6. Budowanie od zera i grupy. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
+  5. Drogi, tory i mosty: część 1 (krzywe z pasami) zrobiona, czeka na ocenę M. Zostały: trasy, światła i ruch; mosty i tunele drogowe. 6. Budowanie od zera i grupy. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
 - Zostało z etapu 1: słup energetyczny przesuwa się bez przewodów; komin, maszt i słup nie mają podglądu w ruchu; sygnalizatory można tylko usuwać; ruch uliczny nie wie o przesuniętych obiektach.
 - Do sprawdzenia na prawdziwym modelu od M. Dotąd edytor widział tylko model próbny, napisany ręcznie według źródeł Blockbench.
 - Uwagi M z 2026-12-30, zrobione: szybsze wczytywanie, mapa 2D w rogu, drzewa, auta i słupy w bibliotece, malowanie teksturami (ściana, wszystkie ściany, cały budynek, rodzaj ścian w całym mieście; przesunięcie, obrót, skala, dopasowanie).
@@ -24,6 +24,7 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Tunel przez budynek (uwaga M z 2026-12-30): zrobiony przejazd. Po zburzeniu budynku obudowa przejazdu zostaje.
 - Tunele od nowa (życzenie M z 2026-12-30): krzywa z punktami przekroju (promień, wysokość nawierzchni), loft między nimi, style segmentów i zakończeń do tworzenia. Najpierw analiza i projekt do oceny M, potem kod.
 - Tryby widoku w edytorze (życzenie M z 2026-12-30): wysokość, siatka trójkątów i inne, kilka włączonych naraz tam, gdzie to ma sens. Siatka jest już w `wireframe.js`.
+- Ulice, zostało: auta, światła i nawigacja kuriera znają tylko dawną sieć (część 2); mosty i tunele drogowe są zablokowane (część 3); mapa w rogu nie pokazuje zmian; buspasów nie ma w panelu.
 - Teren, zostało: nad tunelami drogowymi i garażami nie da się go zmieniać, a mosty nie idą za ziemią (etap 5).
 - Katalogi w bibliotece, zakraplacz (I) i kopia wbudowanej tekstury zrobione 2026-12-30.
 - Przechylanie w każdej osi i skalowanie zrobione 2026-12-30. Skalowanie zabytków dopiero w etapie 7.
