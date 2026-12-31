@@ -13,13 +13,19 @@ const dice = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
 const bumps = (u, share) => { const a = u / 1.5, b = share * 15, i = floor(a), j = floor(b), s = blur(a - i), t = blur(b - j); return (dice(i, j) * (1 - s) + dice(i + 1, j) * s) * (1 - t) + (dice(i, j + 1) * (1 - s) + dice(i + 1, j + 1) * s) * t; };
 
 const MARKS = [[4, 5], [3, 6], [1e9, 0], [1e9, 0]], KERB = .12; // dash and gap of the lines of markings.js
-/* What a street puts on the floor of its tunnel, for each part of the tunnel: { bands: [[from, to, height, colour], …] metres to the right, lines: [[style, place], …], rails: [place, …], walls: [[kind, height, place], …] } */
+/* What the streets put on the floor of their tunnel, for each part of the tunnel: { bands: [[from, to, height, look], …] metres to the right, lines: [[style, place], …], rails: [place, …], walls: [[kind, height, place], …] } */
+function crossOf(q, k) {
+  const c = classOf(k.type ? k : q), p = layoutOf(k, c), out = { bands: [], lines: [], rails: [], walls: p.walls.map(w => [w.kind, w.h, w.o]) }, band = (o, w, h, look) => out.bands.push([o - w / 2, o + w / 2, h, ROADWAY[look]]);
+  for (const w of p.ways) { band(w.o, w.w, .02, c > 7 ? 'bed' : c == 7 ? 'walk' : 'road'); if (c > 7) out.rails.push(w.o); const sign = w.back ? -1 : 1; for (const [style, o] of w.lines || []) out.lines.push([style, w.o + sign * o]); if (w.marked) { const f = w.flags >> 2 & 7, b = w.flags >> 5 & 7, n = f + b; for (let i = 1; i < n; i++) out.lines.push([i != b ? 1 : n > 3 ? 2 : 0, w.o + sign * (w.w * i / n - w.w / 2)]); } }
+  for (const w of p.strips) { if (w.kind == 'lane' || w.kind == 'bus') continue; const track = w.kind.endsWith('track'); if (track) out.rails.push(w.o); if (w.kind != 'track') band(w.o, w.w, w.kind == 'walk' ? KERB : .03, track ? w.kind == 'grass_track' ? 'green' : 'bed' : w.kind in ROADWAY ? w.kind : 'walk'); } return out;
+}
+const mirrored = p => ({ bands: p.bands.map(([a, b, ...l]) => [-b, -a, ...l]), lines: p.lines.map(([s, o]) => [s, -o]), rails: p.rails.map(o => -o), walls: p.walls.map(([k, h, o]) => [k, h, -o]) });
+const sameStreets = (a = [], b = []) => a.length == b.length && a.every((e, i) => e == b[i]);
 function roadwayOf(q) {
-  const s = after(streetsIn.get(q.id) || {})?.points && after(streetsIn.get(q.id)); if (!s) return null; const made = s.sections.map(k => {
-    const c = classOf(k.type ? k : s), p = layoutOf(k, c), out = { bands: [], lines: [], rails: [], walls: p.walls.map(w => [w.kind, w.h, w.o]) }, band = (o, w, h, colour) => out.bands.push([o - w / 2, o + w / 2, h, ROADWAY[colour]]);
-    for (const w of p.ways) { band(w.o, w.w, .02, c > 7 ? 'bed' : c == 7 ? 'walk' : 'road'); if (c > 7) out.rails.push(w.o); const sign = w.back ? -1 : 1; for (const [style, o] of w.lines || []) out.lines.push([style, w.o + sign * o]); if (w.marked) { const f = w.flags >> 2 & 7, b = w.flags >> 5 & 7, n = f + b; for (let i = 1; i < n; i++) out.lines.push([i != b ? 1 : n > 3 ? 2 : 0, w.o + sign * (w.w * i / n - w.w / 2)]); } }
-    for (const w of p.strips) { if (w.kind == 'lane' || w.kind == 'bus') continue; const track = w.kind.endsWith('track'); if (track) out.rails.push(w.o); if (w.kind != 'track') band(w.o, w.w, w.kind == 'walk' ? KERB : .03, track ? w.kind == 'grass_track' ? 'green' : 'bed' : w.kind in ROADWAY ? w.kind : 'walk'); } return out;
-  }), from = s.sections.map((k, i) => { const n = s.points.findIndex(p => p.id == k.at), first = s.points.findIndex(p => p.in == q.id), p = s.points[n]; return !i || n <= first ? -1e9 : p.in == q.id ? along(q, p.x, p.z)?.[0] ?? 0 : 1e9; }); return u => made[max(0, from.findLastIndex(v => v <= u + .01))];
+  const l = (streetsIn.get(q.id) || []).map(e => {
+    const s = after(e), first = s.points.findIndex(p => p.in == q.id), last = s.points.findLastIndex(p => p.in == q.id), at = p => along(q, p.x, p.z)?.[0] ?? 0, a = at(s.points[first]), b = at(s.points[last]), sign = b < a ? -1 : 1, made = s.sections.map(k => sign > 0 ? crossOf(s, k) : mirrored(crossOf(s, k)));
+    const from = s.sections.map((k, i) => { const n = s.points.findIndex(p => p.id == k.at); return !i || n <= first ? -1e9 : n < last ? sign * at(s.points[n]) : 1e9; }); return { lo: min(a, b), hi: max(a, b), pick: u => made[max(0, from.findLastIndex(v => v <= sign * u + .01))] };
+  }); if (!l.length) return null; return u => { let best = l[0], d = 1e9; for (const s of l) { const e = max(s.lo - u, u - s.hi, 0); if (e < d) { d = e; best = s; } } return best.pick(u); };
 }
 
 /* the mesh of a surveyed tunnel, in metres from its first frame, and its solids in metres of the map */
@@ -160,7 +166,7 @@ export function createTunnels({ group, K, material, ground, tile, dress, house, 
     forget(key) { for (const s of [...shown.values()]) if (s.tiles.includes(key)) takeDown(s); },
     refresh() { for (const s of [...shown.values()]) takeDown(s); },
     sync() {
-      if (!plans.size && !shown.size) return; const again = new Set(); for (const s of [...shown.values()]) if (plans.get(s.q.id) != s.q || streetsIn.get(s.q.id) != s.street) { takeDown(s); for (const k of s.tiles) again.add(k); }
+      if (!plans.size && !shown.size) return; const again = new Set(); for (const s of [...shown.values()]) if (plans.get(s.q.id) != s.q || !sameStreets(streetsIn.get(s.q.id), s.street)) { takeDown(s); for (const k of s.tiles) again.add(k); }
       for (const q of plans.values()) {
         if (shown.has(q.id)) continue; const tiles = tilesOfPlan(q); if (!tiles.every(tile)) continue; survey(q, ground, house); const { geometry, sol } = shapeOf(q, ground), mesh = new THREE.Mesh(geometry, material()), k = K();
         mesh.position.set(q.X[0] * k, 0, q.Z[0] * k); mesh.scale.setScalar(k); mesh.updateMatrix(); mesh.matrixAutoUpdate = false; mesh.castShadow = mesh.receiveShadow = true; group.add(mesh); scaleSol(sol); addSol({ i: null, tunnel: q.id }, sol, false); open(q, true); shown.set(q.id, { q, mesh, sol, tiles, street: streetsIn.get(q.id) }); for (const k of tiles) again.add(k);

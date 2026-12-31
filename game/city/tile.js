@@ -1,6 +1,6 @@
 // Pure functions: they run in a worker, or on the main thread as a fallback.
 // Data and meshes are in metres; city.js applies the city scale.
-import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
+import { reopened } from './reopen.js'; import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
 import earcut from './earcut.js'; import { clearMouths } from './tunnels.js'; import { isCurve, layStreets, stripName } from './roads.js'; import { isBridge } from './decks.js'; import { spanStyle } from './bridge-styles.js'; import { drawSpan, drawPier } from './bridge-look.js'; import { PATCH, inside, isJunction } from './crossroads.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
@@ -21,7 +21,7 @@ export const GN = 100;   // terrain cells per tile edge (every 5 m)
 export async function terrain(D) {
   const o = new Float32Array((GN + 1) ** 2); if (!D || !D.h) return o; const b = Uint8Array.from(atob(D.h), c => c.charCodeAt(0)), d = new Int16Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()), n = GN + 1, a = new Int32Array(n * n);
   for (let j = 0, k = 0; j < n; j++) for (let i = 0, s = 0; i < n; i++, k++) { s += d[k]; a[k] = s + (j ? a[k - n] : 0); }
-  for (let k = 0; k < a.length; k++) o[k] = a[k] / 100; return o;
+  for (let k = 0; k < a.length; k++) o[k] = a[k] / 100; for (let i = 0; i < (D.fill?.length || 0); i += 2) o[D.fill[i]] = D.fill[i + 1] / 100; return o;
 }
 /* cells along the edge of a height grid: GN, or FINE where the ground was changed by hand */
 export const cellsOf = h => Math.round(Math.sqrt(h.length)) - 1;
@@ -336,7 +336,7 @@ export function region(base, i, j) {
   cache.set(k, p); while (cache.size > most) cache.delete(cache.keys().next().value); return p;
 }
 export const keepRegions = n => { most = n; };
-export async function tileData(base, i, j) { const D = (await region(base, i, j))?.get(i + ',' + j); return D ? furnish(D) : null; }
+export async function tileData(base, i, j) { const D = reopened((await region(base, i, j))?.get(i + ',' + j)); return D ? furnish(D) : null; }
 /* rows of a tile with the edits of its objects; only edited tiles need the base */
 const bases = new Map(), baseOf = (base, key) => { let p = bases.get(key); if (!p) { bases.set(key, p = fetch(`${base}data/base/${key}.json`).then(r => { if (!r.ok) throw new Error('missing base ' + key); return r.json(); }).then(readBase)); p.catch(() => bases.delete(key)); if (bases.size > 12) bases.delete(bases.keys().next().value); } return p; };
 async function edited(base, D, { top }) {
