@@ -8,7 +8,7 @@ import { CYCLE, YELLOW } from './junctions.js';
 import { createDetails } from './details.js';
 import { Batch, M4, CYL } from './batch.js';
 import { floorUnder, overGarage, dropGarages } from './garages.js';
-import { SITES } from './landmarks.js';
+import { SITES } from './landmarks.js'; import { setSource, readData } from './data-source.js';
 import { tilesOf, middleOf, lookAt, FENCES, KEY_OF, WALLS as WALL_KINDS } from './world.js';
 import { GROUND_LAYERS, LINING_LAYERS } from './built-textures.js';
 import { createWallTextures } from './wall-textures.js';
@@ -22,10 +22,10 @@ const KEY = (i, j) => i + ',' + j, CELL = 40, NONE = [], ck = (a, b) => a * 6553
 /* camera distances in world units at which one level fades into the next */
 const FADE = { roofs: [300, 325], trees: [[160, 172], [330, 348], [660, 690], [1750, 1950]], props: [96, 105], propsEnd: 425, cars: [900, 1050] };
 
-export function createCity({ scene, coarse, scale = 1, water = null, garages = true, edits = null, eager = false }) {
+export function createCity({ scene, coarse, scale = 1, water = null, garages = true, edits = null, data = null, eager = false }) {
   let K = scale; // game-world units = metres * K
   if (!garages) dropGarages();
-  const HI = 330, RADW = coarse ? 1800 : 3200, MAXS = coarse ? 1024 : 2048, base = new URL('./', import.meta.url).href, group = new THREE.Group(); scene.add(group); group.visible = false;
+  const HI = 330, RADW = coarse ? 1800 : 3200, MAXS = coarse ? 1024 : 2048, base = setSource(data), group = new THREE.Group(); scene.add(group); group.visible = false;
   const tiles = new Map(), grid = new Map(), ready = []; let flight = 0, workers = [], seq = 0, tick = 0, bad = 0;
   const local = m => job(m).then(o => onDone(o)).catch(x => onDone({ ...m, err: String(x) }));
   /* load: how much work each worker has been given; a landmark takes about as long as LONG tiles */
@@ -38,7 +38,7 @@ export function createCity({ scene, coarse, scale = 1, water = null, garages = t
   /* the worker needs neither the projects of the models nor the pictures */
   const tell = e => { applyEdit(e); const m = workers.length && { op: 'edit', edit: { ...e, shapes: e.shapes?.map(([k, s]) => [k, s && { ...s, source: null }]), textures: e.textures?.map(([k]) => [k, textures.get(k) || null]) } }; for (const w of workers) w.postMessage(m); };
   /* tiles wait for the edits, so that no tile is built twice */
-  let edited = false; const editsReady = (edits ? Promise.resolve(edits) : fetch(base + 'data/edits.json').then(r => r.json())).then(decodeEdits).then(e => { for (const [k, url] of e.pictures) pictures.set(k, url); tell(e.edit); return Promise.all([own.show(e.edit.textures.map(q => q[0])), showGrounds(palette)]); }).catch(x => { api.err = 'edits.json: ' + x.message; }).finally(() => { edited = true; });
+  let edited = false; const editsReady = (edits ? Promise.resolve(edits) : readData('edits.json')).then(decodeEdits).then(e => { for (const [k, url] of e.pictures) pictures.set(k, url); tell(e.edit); return Promise.all([own.show(e.edit.textures.map(q => q[0])), showGrounds(palette)]); }).catch(x => { api.err = 'edits.json: ' + x.message; }).finally(() => { edited = true; });
   const onDone = o => { flight = Math.max(0, flight - 1); ready.push(o); };
 
   /* 16 px per window, 1 px = one voxel of about 20 cm */

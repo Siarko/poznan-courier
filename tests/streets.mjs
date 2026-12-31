@@ -6,7 +6,7 @@ const homes = new Map(), home = k => { if (!homes.has(k)) homes.set(k, fs.exists
 const all = []; for (const f of fs.readdirSync(base + 'base')) if (/^\d+_\d+/.test(f)) for (const q of home(f.slice(0, -5))) { const xy = pathOf(q).xy; all.push({ q, xy, c: classOf(q), box: [Math.min(...xy.map(p => p[0])), Math.min(...xy.map(p => p[1])), Math.max(...xy.map(p => p[0])), Math.max(...xy.map(p => p[1]))] }); }
 let rows = 0, alone = 0, none = 0, wide = 0, lines = 0, same = 0; const missing = {};
 for (let k = 0; k < 1296; k += each) {
-  const i = k / 36 | 0, j = k % 36, D = await tileData('../game/city/', i, j); if (!D) continue; const ox = i * T - R, oz = j * T - R, near = all.filter(o => o.q.sections[0].on == 'ground' && o.box[0] < ox + 515 && o.box[2] > ox - 15 && o.box[1] < oz + 515 && o.box[3] > oz - 15);
+  const i = k / 36 | 0, j = k % 36, D = await tileData('../game/city/data/', i, j); if (!D) continue; const ox = i * T - R, oz = j * T - R, near = all.filter(o => o.q.sections[0].on == 'ground' && o.box[0] < ox + 515 && o.box[2] > ox - 15 && o.box[1] < oz + 515 && o.box[3] > oz - 15);
   for (const r of D.r) { if (r[3] & 2) continue; rows++; const l = near.filter(o => belongs(r, o.c, o.xy, ox, oz)); if (!l.length) { none++; missing[r[0]] = (missing[r[0]] || 0) + 1; } else if (l.length == 1) alone++; if (l.length && l.some(o => piecesOf(o.q).roads.some(p => p.w * 10 - r[1] < 1 && ((p.flags ^ r[3]) & 255 & ~2) == 0))) wide++; }
   const G = await groundOf(D, i, j), h = sampler(G.top), now = linesOf(D, (x, z) => h(x - ox, z - oz)), key = l => l.join(), was = new Set((D.y || []).map(key)); lines += Math.max(was.size, now.length); same += now.filter(l => was.has(key(l))).length;
 }
