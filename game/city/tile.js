@@ -2,7 +2,7 @@
 // Data and meshes are in metres; city.js applies the city scale.
 import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
-import { clearMouths } from './tunnels.js'; import { isCurve, layStreets, stripName } from './roads.js'; import { isBridge } from './decks.js';
+import earcut from './earcut.js'; import { clearMouths } from './tunnels.js'; import { isCurve, layStreets, stripName } from './roads.js'; import { isBridge } from './decks.js'; import { PATCH, inside, isJunction } from './crossroads.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
 import { faceOf, mapper, repeatOf, roofFrame, onRoof, plain, ROOF_FACE } from './surface.js';
 import { applyCuts, gone, fenceId, objectsAt, makerOf, textures, materials } from './edits.js';
@@ -153,6 +153,14 @@ export function buildTile(D, HM, hi = false, TOP = null) {
       if (s0 <= LL / 2 && s0 + L > LL / 2) { const w = foot ? .4 : 1.1; for (const o of [la, ra]) for (let i = 0; i < 4; i++) { const f = 1 - i * .125, g = 1 - (i + 1) * .125; beam(px + na[0] * o * f * 1.04, py + H * i / 4 - (i ? 0 : 4), pz + na[1] * o * f * 1.04, px + na[0] * o * g * 1.04, py + H * (i + 1) / 4, pz + na[1] * o * g * 1.04, w, -w, w, CAB, 5, CAB, 5, true); box(px + na[0] * o * (f + g) * .52, pz + na[1] * o * (f + g) * .52, ux, uz, w, w, py + H * i / 4 - (i ? .2 : 6), py + H * (i + 1) / 4, CAB, 5); } box(px, pz, na[0], na[1], (ra - la) * .28, w * .8, py + H * .9, py + H, CAB, 5, CAB, 5, true); }
     }
   }
+  for (const j of D.jn || []) if (j.raised && !hi) for (let z = Math.floor(j.box[1] / 10); z < j.box[3] / 10; z++) { // what carries a junction above the ground, in rows of a metre
+    const Z = z * 10 + 5, l = []; for (let i = 0, k = j.fill.length - 1; i < j.fill.length; k = i++) { const a = j.fill[i], b = j.fill[k]; if (a[1] > Z != b[1] > Z) { const t = (Z - a[1]) / (b[1] - a[1]); l.push([(a[0] + (b[0] - a[0]) * t) / 10, a[2] + (b[2] - a[2]) * t]); } } l.sort((a, b) => a[0] - b[0]); for (let i = 0; i + 1 < l.length; i += 2) { const [a, b] = [l[i], l[i + 1]]; if (b[0] - a[0] > .2) sol.push({ x: (a[0] + b[0]) / 2 + ox, z: z + .5 + oz, y0: Math.min(a[1], b[1]) - .5, y1: Math.max(a[1], b[1]) + .03, ya: a[1] + .03, yb: b[1] + .03, hx: .5, hz: (b[0] - a[0]) / 2, s: 1, c: 0 }); } }
+  for (const j of D.jn || []) if (j.raised) {
+    const flat = (l, h, col, layer = 5) => { const s = nv; for (const [x, z, y] of l) v(x / 10, y + h, z / 10, 0, 1, 0, x / 260, z / 260, col, layer); const t = earcut(l.flatMap(p => [p[0], p[1]])); for (let i = 0; i < t.length; i += 3) { const [a, b, c] = [t[i], t[i + 1], t[i + 2]], up = (l[b][0] - l[a][0]) * (l[c][1] - l[a][1]) - (l[b][1] - l[a][1]) * (l[c][0] - l[a][0]) < 0; up ? tri(s + a, s + b, s + c) : tri(s + a, s + c, s + b); } }, wall = (l, h, d) => l.forEach((p, i) => { const q = l[(i + 1) % l.length], a = [p[0] / 10, p[2] + h, p[1] / 10], b = [q[0] / 10, q[2] + h, q[1] / 10], L = Math.hypot(b[0] - a[0], b[2] - a[2]); if (L > .02) quad([a[0], a[1] - d, a[2]], [b[0], b[1] - d, b[2]], b, a, [(b[2] - a[2]) / L, 0, (a[0] - b[0]) / L], side); });
+    flat(j.fill, .05, j.c == 4 ? SERVICE : ASPHALT); wall(j.fill, .05, .8); for (const [k, ...l] of j.patches) { const h = ['island', 'lawn', 'walk', 'cycle'].includes(PATCH[k]) ? .08 : .065; flat(l, h, { walk: PAVE, cycle: TOPS.cycle, green: TOPS.green, parking: SERVICE, island: PAVE, lawn: TOPS.green }[PATCH[k]], PATCH[k] == 'walk' ? 6 : 5); wall(l, h, .8); }
+    const line = (x0, z0, y0, x1, z1, y1, w, h) => { const L = Math.hypot(x1 - x0, z1 - z0) || 1, nx = -(z1 - z0) / L * w, nz = (x1 - x0) / L * w; flat([[x0 + nx, z0 + nz, y0], [x1 + nx, z1 + nz, y1], [x1 - nx, z1 - nz, y1], [x0 - nx, z0 - nz, y0]].map(([x, z, y]) => [x * 10, z * 10, y]), h, LINE); };
+    if (hi) { for (const [a, b] of j.stops) line(a[0] / 10, a[1] / 10, a[2], b[0] / 10, b[1] / 10, b[2], .25, .09); for (const [X, Z, a, w, y] of j.zebras) { const dx = Math.sin(a), dz = Math.cos(a), x = X - ox, z = Z - oz; for (let t = -w / 2 + .6; t < w / 2 - .3; t += 1.05) line(x + dz * t - dx * 1.9, z - dx * t - dz * 1.9, y, x + dz * t + dx * 1.9, z - dx * t + dz * 1.9, y, .26, .1); } }
+  }
   for (const [k, X, Z, Y, nx_, nz_, hw, ...cs] of D.q || []) { const x = X / 10, z = Z / 10, y = Y / 100, nx = nx_ / 1000, nz = nz_ / 1000, w = hw / 10, f = k == 1, cap = f ? .35 : .9, r = f ? .24 : k == 2 ? .7 : .52; if (cs.length > 3 || f) box(x, z, nx, nz, w * (f ? .8 : .9), f ? .3 : .6, y - cap, y + .06, side, 5, side, 5, true); for (let i = 0; i < cs.length; i += 3) { const a = cs[i] / 10, b = cs[i + 1] / 10, g = cs[i + 2] / 100; box(a, b, nx, nz, cs.length > 3 || f ? r : Math.min(2.6, w * .7), r, g - 1, y - (cs.length > 3 || f ? cap : 0) + .06, side, 5); if (hi && cs.length > 3) box(a, b, (nx - nz) * .7071, (nz + nx) * .7071, r, r, g - 1, y - cap, side, 5); if (!hi) sol.push({ x: a + ox, z: b + oz, y0: g - 1, y1: y, hx: r, hz: r, s: 0, c: 1 }); } }
   D.k.forEach(([c, hw, ax, az, ay, bx, bz, by, hm, inn, edges, marks, deep], n_, all) => {
     const n = all[n_].n ?? n_; edges ||= [];
@@ -214,6 +222,7 @@ export function buildTile(D, HM, hi = false, TOP = null) {
       if (g[5] > 4 && g[5] < 8 || sd2(g, mx, mz) > g[4] + l + w0) continue; const dx = g[2] - g[0], dz = g[3] - g[1], D = Math.hypot(dx, dz) || 1, vx = dx / D, vz = dz / D, h = g[4] + (g[5] == 4 ? .3 : g[5] > 7 ? 0 : .02), a0 = (x - g[0]) * vx + (z - g[1]) * vz, da = ux * vx + uz * vz, c0 = (z - g[1]) * vx - (x - g[0]) * vz, dc = uz * vx - ux * vz; let lo = 0, hi_ = l;
       for (const [q, dq, m0, m1] of [[a0, da, -.15, D + .15], [c0, dc, -h, h]]) { if (Math.abs(dq) < 1e-6) { if (q < m0 || q > m1) lo = 1e9; continue; } const s = (m0 - q) / dq, t = (m1 - q) / dq; lo = Math.max(lo, Math.min(s, t)); hi_ = Math.min(hi_, Math.max(s, t)); } if (hi_ - lo > .02) cut.push([lo, hi_]);
     }
+    for (const j of D.jn || []) if (mx * 10 > j.box[0] - 60 && mz * 10 > j.box[1] - 60 && mx * 10 < j.box[2] + 60 && mz * 10 < j.box[3] + 60) for (let t = 0; t < l; t += .25) { const m = Math.min(t + .125, l); if (inside(j.fill, (x + ux * m) * 10, (z + uz * m) * 10)) cut.push([t, Math.min(l, t + .25)]); }
     cut.sort((a, b) => a[0] - b[0]); const out = []; let p = 0; for (const [a, b] of cut) { if (a - p > .15) out.push([p, a]); p = Math.max(p, b); } if (l - p > .15) out.push([p, l]); return out;
   }, w0 = 8;
   if (hi) {
@@ -294,9 +303,15 @@ export function drawGround(g, S, D) {
   for (const r of R_) if (r.c < 4 || r.c == 5) line(r, r.w + 46, '#b3aca0');
   for (const r of R_) if (r.c < 4) line(r, r.w + 7, '#d6d0c3');
   const strip = l => { const kind = stripName(l[0]), w = l[1], stroke = (width, colour) => { g.lineWidth = width; g.strokeStyle = colour; g.stroke(); }; g.lineCap = 'butt'; g.beginPath(); path(l.slice(2)); stroke(w, { walk: '#b3aca0', cycle: '#9c4f43', parking: ROAD[4], green: LAND[0], track: '#625f65', lane: ROAD[0], bus: '#7a4a45', grass_track: LAND[0], gravel_track: '#80756a' }[kind]); if (S > 300 && kind == 'parking') { g.setLineDash([2, 53]); stroke(w, '#e8e2d4'); g.setLineDash([]); } if (S > 300 && kind.endsWith('track')) { if (kind == 'gravel_track') { g.setLineDash([2.5, 4]); stroke(24, '#5f564c'); g.setLineDash([]); } stroke(17, '#4a4542'); stroke(12.5, { track: '#625f65', grass_track: LAND[0], gravel_track: '#80756a' }[kind]); } g.lineCap = 'round'; }, above = l => ['track', 'bus'].includes(stripName(l[0]));
+  for (const j of D.jn || []) if (j.c < 4 && !j.raised) for (const [w, c] of [[46, '#b3aca0'], [7, '#d6d0c3']]) { g.beginPath(); path(j.fill.flat(), 1); g.lineWidth = w; g.strokeStyle = c; g.stroke(); }
   for (const l of D.st || []) if (!above(l)) strip(l);
   for (const r of R_) if (r.c == 8) line(r, 44, '#80756a');
-  for (const c of [5, 4, 3, 2, 1, 0]) for (const r of R_) if (r.c == c) line(r, r.w, ROAD[c]); for (const l of D.st || []) if (above(l)) strip(l);
+  for (const c of [5, 4, 3, 2, 1, 0]) for (const r of R_) if (r.c == c) line(r, r.w, ROAD[c]);
+  for (const j of D.jn || []) if (!j.raised) {
+    const area = l => { g.beginPath(); path(l.flat(), 1); }; area(j.fill); g.fillStyle = ROAD[j.c]; g.fill(); g.lineCap = 'butt'; for (const [k, ...l] of j.patches) { area(l); g.fillStyle = { walk: '#b3aca0', cycle: '#9c4f43', green: LAND[0], parking: ROAD[4], island: '#c9c3b6', lawn: LAND[0] }[PATCH[k]]; g.fill(); }
+    const rails = (l, ground) => { g.save(); area(l); g.clip(); for (const l of D.st || []) if (/_track/.test(stripName(l[0]))) { g.beginPath(); path(l.slice(2)); for (const [w, c] of [[17, '#4a4542'], [12.5, ground]]) { g.lineWidth = w; g.strokeStyle = c; g.stroke(); } } g.restore(); }; rails(j.fill, '#625f65'); for (const [k, ...l] of j.patches) if (PATCH[k] == 'lawn') rails(l, LAND[0]); g.strokeStyle = '#e8e2d4'; g.lineWidth = 5; for (const l of j.stops) { g.beginPath(); path(l.flat()); g.stroke(); } g.lineCap = 'round';
+  }
+  for (const l of D.st || []) if (above(l)) strip(l);
   if (S > 300) {
     g.lineCap = 'butt'; for (const l of D.y || []) { const [dash, gap] = DASH[l[0]]; g.beginPath(); path(l.slice(1)); g.strokeStyle = '#e8e2d4'; if (l[0] == 2) { g.lineWidth = 5.4; g.stroke(); g.strokeStyle = ROAD[0]; g.lineWidth = 1.8; } else { g.setLineDash([dash * 10, gap * 10]); g.lineWidth = 2.6; } g.stroke(); g.setLineDash([]); } g.lineCap = 'round';
     for (const r of R_) if (r.c > 7) { line(r, r.c == 8 ? 18 : 17, '#4a4542'); line(r, r.c == 8 ? 12 : 12.5, r.c == 8 ? '#80756a' : '#625f65'); }
@@ -322,7 +337,7 @@ export async function tileData(base, i, j) { const D = (await region(base, i, j)
 /* rows of a tile with the edits of its objects; only edited tiles need the base */
 const bases = new Map(), baseOf = (base, key) => { let p = bases.get(key); if (!p) { bases.set(key, p = fetch(`${base}data/base/${key}.json`).then(r => { if (!r.ok) throw new Error('missing base ' + key); return r.json(); }).then(readBase)); p.catch(() => bases.delete(key)); if (bases.size > 12) bases.delete(bases.keys().next().value); } return p; };
 async function edited(base, D, { top }) {
-  const key = D.i + '_' + D.j, every = objectsAt.get(key); if (!every) return D; const l = every.filter(e => !isCurve(e) && !isBridge(e)), near = l.length == every.length ? [] : (await Promise.all([-1, 0, 1].flatMap(a => [-1, 0, 1].map(async b => a || b ? (await region(base, D.i + a, D.j + b))?.get(`${D.i + a},${D.j + b}`) : null)))).filter(Boolean), h = sampler(top), ox = D.i * T - R, oz = D.j * T - R, H = (x, z) => h(x - ox, z - oz); if (!l.length) return layStreets(D, every, H, near); const files = new Map(); for (const k of new Set([key, ...l.map(e => e.home).filter(Boolean)])) files.set(k, await baseOf(base, k));
+  const key = D.i + '_' + D.j, every = objectsAt.get(key); if (!every) return D; const l = every.filter(e => !isCurve(e) && !isBridge(e) && !isJunction(e)), near = l.length == every.length ? [] : (await Promise.all([-1, 0, 1].flatMap(a => [-1, 0, 1].map(async b => a || b ? (await region(base, D.i + a, D.j + b))?.get(`${D.i + a},${D.j + b}`) : null)))).filter(Boolean), h = sampler(top), ox = D.i * T - R, oz = D.j * T - R, H = (x, z) => h(x - ox, z - oz); if (!l.length) return layStreets(D, every, H, near); const files = new Map(); for (const k of new Set([key, ...l.map(e => e.home).filter(Boolean)])) files.set(k, await baseOf(base, k));
   return layStreets(compileTile(key, D, files, l, H), every, H, near);
 }
 export const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };

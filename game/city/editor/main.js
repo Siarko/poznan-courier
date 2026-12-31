@@ -16,7 +16,7 @@ import { createBodies } from './bodies.js';
 import { createOutline } from './outline.js';
 import { createGizmo } from './gizmo.js';
 import { createTransform } from './transform.js';
-import { createBrush } from './brush.js'; import { createBore } from './bore.js'; import { createBoreView, createDots } from './bore-view.js'; import { createProfile } from './bore-profile.js'; import { createStreetProfile } from './street-profile.js'; import { createViews, RAMP, SLOPES, STEEP } from './views.js'; import { createStreets } from './streets.js'; import { isCurve, after } from '../roads.js'; import { isBridge } from '../decks.js';
+import { createBrush } from './brush.js'; import { createBore } from './bore.js'; import { createBoreView, createDots } from './bore-view.js'; import { createProfile } from './bore-profile.js'; import { createStreetProfile } from './street-profile.js'; import { createViews, RAMP, SLOPES, STEEP } from './views.js'; import { createStreets } from './streets.js'; import { isCurve, after } from '../roads.js'; import { isBridge } from '../decks.js'; import { isJunction } from '../crossroads.js';
 import { createSculpt, SCULPT_NAMES } from './sculpt.js'; import { coverAt, relief, covers, palette, groundPictures } from '../relief.js'; import { groundColor } from '../tile.js';
 import { createLibrary, isStyle, isKind } from './library.js';
 import { createPanels } from './panels.js';
@@ -189,7 +189,8 @@ const groundAt = (x, z) => { const K = city.scale; return city.at(x * K, z * K)?
 /* id: as in the list of changes; at: place of what has no record */
 async function goToChange(id, at) {
   if (edits.get(id)?.kind == 'tunnel') { setMode('cuts'); setTool('bore'); bore.pick(id); refresh(); const m = bore.middle().divideScalar(city.scale); return goTo(m.x, m.y + 3, m.z, max(30, bore.measure(bore.picked).L * 1.1)); }
-  if (streets.get(id) || isCurve(edits.get(id) || {}) || isBridge(edits.get(id) || {})) { setMode('roads'); setTool('street'); const q = streets.get(id) || edits.get(id).was, m = q.deck?.[q.deck.length >> 1], p = m ? { x: m[0], z: m[1] } : q.points[q.points.length >> 1]; await streets.pick(id, p); refresh(); return goTo(p.x, groundAt(p.x, p.z), p.z, 90); }
+  if (isJunction(edits.get(id) || {})) { const q = edits.get(id); setMode('roads'); setTool('street'); await streets.pick(id, q); refresh(); return goTo(q.x, groundAt(q.x, q.z), q.z, 60); }
+  if (streets.get(id)?.points || streets.get(id)?.deck || isCurve(edits.get(id) || {}) || isBridge(edits.get(id) || {})) { setMode('roads'); setTool('street'); const q = streets.get(id) || edits.get(id).was, m = q.deck?.[q.deck.length >> 1], p = m ? { x: m[0], z: m[1] } : q.points[q.points.length >> 1]; await streets.pick(id, p); refresh(); return goTo(p.x, groundAt(p.x, p.z), p.z, 90); }
   let o = objects.get(id); if (o) { select([id]); return o.k || objects.drawn(o) ? flyTo([o]) : goTo(o.x, groundAt(o.x, o.z) + 5, o.z, 45); } const k = landmarkOf(id), e = edits.get(id); if (k) { const h = siteHome(k); at = [h.x, h.z]; } else if (e?.home) { await objects.loadTile(e.home); o = objects.get(id); if (o) { select([id]); at = [o.x, o.z]; } else { const q = objects.original(e), r = q?.outline?.[0] || q?.line || [q?.x, q?.z]; at = [r[0], r[1]]; } } else if (e?.x != null) at = [e.x, e.z]; if (at) goTo(at[0], groundAt(at[0], at[1]) + 5, at[1], k ? 110 : 45);
 }
 

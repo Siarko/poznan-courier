@@ -39,3 +39,4 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]),select{width:100%
 
 .profile .reach{fill:none;stroke:transparent;stroke-width:14;pointer-events:stroke;cursor:copy}
 .profile .steep,.profile .floor{pointer-events:none}
+.joints>div{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;padding:6px 0;border-top:1px solid #ffffff14}.joints>div>b{font-weight:500}#jointBox .joints input[type=text]{width:58px;min-width:0;text-align:right}.joints label{white-space:nowrap}#jointArms>div>b{grid-column:1/-1}#jointArms>div>label:last-child{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center}
