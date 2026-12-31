@@ -22,7 +22,7 @@ await Promise.all([
   })),
   check('garage', '', async p => { await p.evaluate("fly('2340,40,1800,120,-30')"); const y = await p.evaluate('(()=>{const c=demo.map.city,k=c.scale;return c.H(2368.75*k,1820.12*k,17.5*k)/k})()'); ok('the garage is under the street', Math.abs(y - 16.9) < .5, y); }),
   check('no layers', '?traffic=0&garages=0', async p => {
-    await p.evaluate("fly('2340,40,1800,120,-30')"); ok('no traffic and no garages', await p.evaluate('!demo.map.cars&&!demo.map.garages'));
+    await p.evaluate("fly('2340,40,1800,120,-30')"); ok('no traffic and no garages', await p.evaluate('!demo.map.cars&&!demo.map.garages')); const way = use => p.evaluate(async use => { const n = demo.map.network; await n.ready(use); const o = { use }, R = n.route(n.nearest(-1500, 250, o), n.nearest(-850, 420, o), o), w = n.follow(R); w.step(100); return [R.L, w.y]; }, use), ways = [await way('street'), await way('walk')]; ok('routes work without the traffic', ways.every(w => w[0] > 600 && w[0] < 2000 && w[1] > 0 && w[1] < 60), JSON.stringify(ways));
     ok('the street is whole', await p.evaluate("(()=>{const c=demo.map.city,k=c.scale;return Math.abs(c.H(2368*k,1820*k,17*k)-c.H(2368*k,1820*k))<.01})()")); await p.evaluate('demo.step(1/30);shot()');
   }),
   check('edited objects', '?traffic=0', async p => {
