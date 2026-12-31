@@ -1,18 +1,21 @@
 /* What people decided about the network and streets do not tell: who may use a way, how fast, what is closed, own labels, forbidden turns. Kept among the objects of edits.json; no three.js.
    use:  { id, kind: 'use', way: id of the curve, x, z: middle of the line it is about, or whole: true, spots: [[x, z, dx, dz], …] middles and directions of its lines, allow: { car: false, … }, rank: 0 … 4 like classOf in roads.js, speed: km/h, closed, tags: [words] }
    turn: { id, kind: 'turn', x, z: the node, at: its point in a curve, which may have moved since, from, to: [x, z, dx, dz] places on the two lines and the way one drives there, ways: [from, to], deny: [who] }
+   mover: { id, kind: 'mover', name, speed: km/h }: an own kind of traffic; its id stands beside `car` in `allow` and in the `use` of an own path.
    The network of the traffic has no ids of curves, so there the places decide. */
 import { isCurve, after } from './roads.js';
 export const USERS = { car: 1, walk: 2, bike: 4, tram: 8, rail: 16, bus: 32 }, DENIED = ['car', 'bus', 'bike']; // bits of `allow` in graph.js; whom a new ban of a turn concerns
 const { hypot, abs, max } = Math, NEAR = 1.5;
-export const isUse = q => q.kind == 'use', isTurn = q => q.kind == 'turn', isRule = q => isUse(q) || isTurn(q);
-export const bitsOf = l => l.reduce((n, k) => n | (USERS[k] || 0), 0);
-export const allowed = (bits, allow = {}) => { for (const k in allow) if (USERS[k]) bits = allow[k] ? bits | USERS[k] : bits & ~USERS[k]; return bits; };
+export const isUse = q => q.kind == 'use', isTurn = q => q.kind == 'turn', isMover = q => q.kind == 'mover', isRule = q => isUse(q) || isTurn(q) || isMover(q);
+/* own kinds of traffic among the edits, with their bits */
+export const MOST_MOVERS = 24, moversOf = edits => [...edits].filter(isMover).sort((a, b) => a.id < b.id ? -1 : 1).slice(0, MOST_MOVERS).map((q, i) => ({ id: q.id, name: q.name, speed: q.speed, bit: 64 << i }));
+export const bitOf = (k, movers = []) => USERS[k] || movers.find(q => q.id == k)?.bit || 0, bitsOf = (l, movers) => l.reduce((n, k) => n | bitOf(k, movers), 0);
+export const allowed = (bits, allow = {}, movers) => { for (const k in allow) { const b = bitOf(k, movers); bits = allow[k] ? bits | b : bits & ~b; } return bits; };
 /* a rule about nothing is not kept */
 export const empty = q => !q.closed && !q.speed && q.rank == null && !q.tags?.length && !Object.keys(q.allow || {}).length;
 export function checkRule(q) {
   const place = p => Array.isArray(p) && p.length == 4 && p.every(Number.isFinite), words = l => Array.isArray(l) && l.every(k => typeof k == 'string');
-  if (isTurn(q) ? !([q.x, q.z].every(Number.isFinite) && place(q.from) && place(q.to) && words(q.deny)) : typeof q.way != 'string' || !Array.isArray(q.spots) || !q.spots.every(place) || q.speed != null && !(q.speed > 0) || q.rank != null && ![0, 1, 2, 3, 4].includes(q.rank) || q.tags && !words(q.tags)) throw new Error('damaged rule ' + q.id);
+  if (isMover(q) ? !(typeof q.name == 'string' && q.name && q.speed > 0) : isTurn(q) ? !([q.x, q.z].every(Number.isFinite) && place(q.from) && place(q.to) && words(q.deny)) : typeof q.way != 'string' || !Array.isArray(q.spots) || !q.spots.every(place) || q.speed != null && !(q.speed > 0) || q.rank != null && ![0, 1, 2, 3, 4].includes(q.rank) || q.tags && !words(q.tags)) throw new Error('damaged rule ' + q.id);
 }
 /* the rule of a line has the last word over the rule of its whole way */
 const merged = (a, b) => ({ allow: { ...a.allow, ...b.allow }, rank: b.rank ?? a.rank, speed: b.speed ?? a.speed, closed: b.closed ?? a.closed, tags: [...new Set([...a.tags || [], ...b.tags || []])] });
