@@ -5,16 +5,17 @@ import { T, R, GN, sampler } from './tile.js';
 const MARGIN = 100, EDGE = MARGIN / CELL, WIDE = SIDE + 2 * EDGE, LOWEST = .3, UV = 1 / 26, PLAIN = 5;
 const lin = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), EARTH = lin('#7d6248'), FLOOR = lin('#6f5c46');
 
-/* p: position in metres from the corner of the tile */
+/* p: position in metres from the corner of the tile, y: height; the second channel limits a hole in the ground to what is lower, in half metres */
 export const CUT_GLSL = `uniform sampler2D cutMap;
 float cutValue(vec2 p){vec2 q=(p+${MARGIN}.)*${(1 / (T + 2 * MARGIN)).toFixed(9)};return q.x<0.||q.y<0.||q.x>1.||q.y>1.?0.:floor(texture2D(cutMap,q).r*255.+.5);}
+bool dugAway(vec2 p,float y){if(cutValue(p)<3.5)return false;float top=floor(texture2D(cutMap,(p+${MARGIN}.)*${(1 / (T + 2 * MARGIN)).toFixed(9)}).g*255.+.5);return top<.5||y<top*.5;}
 `;
 /* also what lies between the two heights of a gate; p: position in the tile */
 export const GATE_GLSL = CUT_GLSL + `uniform sampler2D gateMap;
 bool cutAway(vec3 p){if(mod(cutValue(p.xz),2.)>.5)return true;vec2 v=texture2D(gateMap,(p.xz+${MARGIN}.)*${(1 / (T + 2 * MARGIN)).toFixed(9)}).rg*255.;return v.g>.5&&(v.r<.5||p.y>v.r*.5)&&(v.g>254.5||p.y<v.g*.5);}
 `;
 const NO_GATES = new THREE.DataTexture(new Uint8Array(4), 1, 1); NO_GATES.needsUpdate = true;
-export function cutTexture() { const t = new THREE.DataTexture(new Uint8Array(WIDE * WIDE), WIDE, WIDE, THREE.RedFormat); t.unpackAlignment = 1; return t; }
+export function cutTexture() { const t = new THREE.DataTexture(new Uint8Array(WIDE * WIDE * 2), WIDE, WIDE, THREE.RGFormat); t.unpackAlignment = 1; return t; }
 export function cutDepthMaterial(cutMap, gateMap) {
   const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); m.customProgramCacheKey = () => 'cut depth';
   m.onBeforeCompile = s => { s.uniforms.cutMap = cutMap; s.uniforms.gateMap = gateMap; s.vertexShader = 'varying vec3 vCut;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCut=position;'); s.fragmentShader = 'varying vec3 vCut;\n' + GATE_GLSL + s.fragmentShader.replace('void main() {', 'void main() {\nif(cutAway(vCut))discard;'); }; return m;
@@ -25,10 +26,10 @@ function reached(masks, i, j) {
   if (!masks.size) return false; if (masks.has(tileKey(i, j))) return true; const x0 = i * T - R - MARGIN, z0 = j * T - R - MARGIN;
   for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const m = masks.get(tileKey(i + a, j + b)); if (!m) continue; const ox = (i + a) * T - R, oz = (j + b) * T - R, r = [Math.max(0, x0 - ox), Math.max(0, z0 - oz), Math.min(T, x0 + T + 2 * MARGIN - ox), Math.min(T, z0 + T + 2 * MARGIN - oz)].map(v => v / CELL); for (let v = r[1]; v < r[3]; v++) for (let k = v * SIDE + r[0], e = v * SIDE + r[2]; k < e; k++) if (m[k]) return true; } return false;
 }
-/* trenches(f): calls f(x, z) for more cells of the tile without ground */
+/* trenches(f): calls f(x, z, top) for more cells of the tile without ground below `top` metres */
 export function fillTexture(t, i, j, trenches) {
   const d = t.image.data; d.fill(0);
-  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const m = masks.get(tileKey(i + a, j + b)); if (!m) continue; const X = EDGE + a * SIDE, Z = EDGE + b * SIDE, x0 = Math.max(0, X), x1 = Math.min(WIDE, X + SIDE), z0 = Math.max(0, Z), z1 = Math.min(WIDE, Z + SIDE); for (let z = z0; z < z1; z++) d.set(m.subarray((z - Z) * SIDE + x0 - X, (z - Z) * SIDE + x1 - X), z * WIDE + x0); } trenches((x, z) => { const k = (z + EDGE) * WIDE + x + EDGE; if (d[k] < 4) d[k] |= 4; }); t.needsUpdate = true;
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const m = masks.get(tileKey(i + a, j + b)); if (!m) continue; const X = EDGE + a * SIDE, Z = EDGE + b * SIDE, x0 = Math.max(0, X), x1 = Math.min(WIDE, X + SIDE), z0 = Math.max(0, Z), z1 = Math.min(WIDE, Z + SIDE); for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) { const v = m[(z - Z) * SIDE + x - X]; if (v) d[(z * WIDE + x) * 2] = v; } } trenches((x, z, top) => { const k = ((z + EDGE) * WIDE + x + EDGE) * 2; if (d[k] < 4) { d[k] |= 4; d[k + 1] = top < 127 ? Math.max(1, Math.floor(top / CELL)) : 0; } else if (d[k + 1]) d[k + 1] = top < 127 ? Math.max(d[k + 1], Math.floor(top / CELL)) : 0; }); t.needsUpdate = true;
 }
 
 /* The heights of the gates around a tile, as bytes of half metres of the map; base(x, z): what they are measured from. Returns the texture, `old` when it still fits. */

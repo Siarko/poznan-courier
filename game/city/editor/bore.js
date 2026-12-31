@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { objects as edits } from '../edits.js'; import { styleOf } from '../tunnel-styles.js';
-import { planOf, survey, place, plans, modern, heightOf, floorAt, lineAt, widthAt, tallAt, sectionAt, sharesAt, checkTunnel, STEP, ROOF } from '../tunnels.js';
-import { alongLine, onPlane } from './gizmo.js'; import { newId } from './names.js';
+import { planOf, survey, place, plans, modern, heightOf, floorAt, lineAt, widthAt, tallAt, sectionAt, sharesAt, checkTunnel, frontOf, STEP, ROOF } from '../tunnels.js';
+import { alongLine, onPlane } from './gizmo.js'; import { newId, number } from './names.js';
 const { hypot, cos, sin, atan2, PI, min, max, abs, round, ceil } = Math, SHORTEST = 6, OUT = 1.5, FAR = 90, DOT = 13, LINE = 9, SNAP = .5; // metres that a passage sticks out of a building, the longest one made with one click; pixels in which a point and the line are caught; metres of a step with Ctrl
 export const LIMITS = { r: [1, 15], h: [2, 20] }, STEEP = 20; // per cent
 const mix = (a, b, t) => a + (b - a) * t, clamp = (v, [a, b]) => max(a, min(b, v)), cm = v => round(v * 100) / 100, V = (...a) => new THREE.Vector3(...a);
@@ -54,6 +54,16 @@ export function createBore({ city, history, changed, note, cam, groundUnder, str
   const spotOf = i => { const s = shapeNow(), o = current(), p = o.points[i]; return world(p.x, s ? floorAt(s.q, s.q.U[i], 0, ground) : heightOf(p), p.z); };
   /* handles of the chosen point: the ways to the side and up, half of the width and height there */
   function handles() { const s = point != null && shapeNow(); if (!s) return null; const { q } = s, u = q.U[point], k = min(q.n, round(u / STEP)), side = V(q.RX[k], 0, q.RZ[k]).normalize(), at = spotOf(point), w = widthAt(q, u), h = tallAt(q, u); return { at, side, w, h, r: at.clone().addScaledVector(side, w * K()).add(V(0, h * .4 * K(), 0)), top: at.clone().add(V(0, h * K(), 0)) }; }
+  /* grips in front of the fronts: e: which end, u: metres along, way: out of the tunnel */
+  function fronts() { const s = current() && shapeNow(); if (!s) return []; const { q } = s, k = K(); return [0, 1].flatMap(e => { const j = frontOf(q, e), p = e ? q.points.length - 2 : 0; if (j < 0 || q.modes[p] == 'open') return []; const d = e ? 1 : -1, way = V(q.AX[j] * d, 0, q.AZ[j] * d), u = min(q.L, j * STEP); return [{ e, u, way, at: world(q.X[j], floorAt(q, u, 0, ground) + q.H[j] * .55, q.Z[j]).addScaledVector(way, k) }]; }); }
+  /* metres from an end to the front that stays at the slope */
+  function atSlope(o, e) { const mouths = [...(o.mouths || [null, null])]; mouths[e] = -1; const q = survey(planOf({ ...o, mouths }), ground, city.house), k = frontOf(q, e); return k < 0 ? 0 : e ? q.L - min(q.L, k * STEP) : k * STEP; }
+  const withMouth = (o, e, m) => { const mouths = [...(o.mouths || [null, null])]; mouths[e] = m; return { ...o, mouths }; };
+  /* an end that is pulled away from a steep hill over flat ground takes the front along, unless somebody has decided where the front stands */
+  function following(o, e) {
+    if (o.mouths?.[e] != null || o.points.at(-e).pt) return o; const q = survey(planOf(o), ground, city.house), j = frontOf(q, e), n = e ? q.n - j : j; if (j < 0 || n < 3) return o;
+    for (let i = 0; i < max(1, n - 4); i++) { const k = e ? q.n - i : i; if (abs(ground(q.X[k], q.Z[k]) - q.Y[k]) > .35) return o; } return withMouth(o, e, 0);
+  }
   const middle = () => { const o = current(), n = o.points.length; return world(o.points.reduce((s, p) => s + p.x, 0) / n, o.points.reduce((s, p) => s + heightOf(p), 0) / n, o.points.reduce((s, p) => s + p.z, 0) / n); };
   /* the arrows of a whole tunnel stand over the ground, so that they do not cover its line */
   const above = () => { const m = middle(), k = K(), p = current().points[0]; m.y = max(m.y + 2 * p.r * k, city.ground(m.x, m.z)) + 2 * k; return m; };
@@ -76,16 +86,16 @@ export function createBore({ city, history, changed, note, cam, groundUnder, str
   const AXES = { x: V(1, 0, 0), y: V(0, 0, -1), z: V(0, 1, 0) };
   function reading(way, d) { const from = cam.position; if (d.axis == 'plane') { const p = onPlane(from, way, d.at, V(0, 1, 0)); return p; } if (d.axis == 'turnZ') { const p = onPlane(from, way, d.at, V(0, 1, 0)); return p && atan2(p.z - d.at.z, p.x - d.at.x); } return alongLine(from, way, d.at, AXES[d.axis]); }
   const api = {
-    get picked() { return now(); }, get current() { return current(); }, get point() { return current()?.points[point] ? point : null; }, get drag() { return drag; }, get drawing() { return drawn; }, get next() { return next; }, get shape() { return shapeNow(); }, ground, roomy, settled, sunk, handles, spotOf, middle, finish, dig, through,
+    get picked() { return now(); }, get current() { return current(); }, get point() { return current()?.points[point] ? point : null; }, get drag() { return drag; }, get drawing() { return drawn; }, get next() { return next; }, get shape() { return shapeNow(); }, ground, roomy, settled, sunk, handles, fronts, spotOf, middle, finish, dig, through,
     stale() { shape = null; if (picked && !edits.has(picked)) picked = point = null; if (point != null && !now()?.points[point]) point = null; },
     pick(id, i = null) { picked = edits.get(id)?.kind == 'tunnel' ? id : null; point = i; drawn = tube = null; }, get tube() { return tube && !edits.has(tube) ? tube : null; }, pickPoint(i) { point = i; },
     gizmoAt: () => current() ? point != null && current().points[point] ? spotOf(point) : above() : null,
     /* grip: the arrow under the pointer, or null */
-    under(at, grip) { if (!current()) return null; const g = gripAt(at); if (g) return { grip: g }; const i = dotAt(at); if (i != null && (i != point || !grip)) return { dot: i }; const u = lineUnder(at); if (grip && (grip != 'plane' || u == null)) return { axis: grip }; return u == null ? null : { line: u }; },
+    under(at, grip) { if (!current()) return null; const g = gripAt(at); if (g) return { grip: g }; const i = dotAt(at); if (i != null && (i != point || !grip)) return { dot: i }; const f = fronts().find(f => off(at, f.at) < DOT); if (f) return { front: f }; const u = lineUnder(at); if (grip && (grip != 'plane' || u == null)) return { axis: grip }; return u == null ? null : { line: u }; },
     /* p: point of the map under the pointer, grip: the arrow under it; true when a new tunnel was finished */
     down(way, at, tool, p, grip) {
       if (tool == 'dig') { if (!drawn) { const l = through(p); if (l) return !!dig(l); } const last = drawn?.at(-1); if (last && off(at, world(last.x, ground(last.x, last.z), last.z)) < DOT) return !!finish(); if (p) (drawn ||= []).push({ x: p.x, z: p.z }); return false; }
-      const h = api.under(at, grip); if (h?.grip) return start(h.grip, at, { i: point, h: handles() }); if (h?.dot != null) { point = h.dot; return start('dot', at, { i: h.dot, at: spotOf(h.dot) }); } if (h?.axis) { const d = { axis: h.axis, at: api.gizmoAt() }; return start('axis', at, { i: point, ...d, from: reading(way, d) }); }
+      const h = api.under(at, grip); if (h?.grip) return start(h.grip, at, { i: point, h: handles() }); if (h?.dot != null) { point = h.dot; return start('dot', at, { i: h.dot, at: spotOf(h.dot) }); } if (h?.front) return start('front', at, { ...h.front, m: h.front.e ? shapeNow().q.L - h.front.u : h.front.u, rest: atSlope(now(), h.front.e) }); if (h?.axis) { const d = { axis: h.axis, at: api.gizmoAt() }; return start('axis', at, { i: point, ...d, from: reading(way, d) }); }
       const hit = bodyAt(at); if (h?.line != null && hit == picked) return start('line', at, { u: h.line }); if (hit != picked || !hit) picked = hit; point = null; tube = hit ? null : tubeAt(at);
     },
     /* a point pulled up or down in the profile */
@@ -94,12 +104,13 @@ export function createBore({ city, history, changed, note, cam, groundUnder, str
       if (!drag || drag.kind == 'raise') return; if (!drag.moved && hypot(at.x - drag.x, at.y - drag.y) < 4) return; const { kind, i, base } = drag, k = K(), step = v => snap ? round(v / SNAP) * SNAP : v;
       if (kind == 'line') { const [o, i, p] = withPoint(base, drag.u); drag = { ...drag, kind: 'dot', i, at: world(p.x, p.y, p.z), base: o }; point = i; return api.to(way, at, { snap }); }
       drag.moved = true;
-      if (kind == 'dot') { const p = base.points[i]; if (p.y == null) { const g = groundUnder(way); if (g) change(i, { x: step(g.x), z: step(g.z) }); } else { const g = onPlane(cam.position, way, drag.at, V(0, 1, 0), 3e3); if (g) change(i, { x: step(g.x / k), z: step(g.z / k) }); } return; }
+      if (kind == 'dot') { const p = base.points[i]; if (p.y == null) { const g = groundUnder(way); if (g) { change(i, { x: step(g.x), z: step(g.z) }); if (!i || i == base.points.length - 1) live = following(live, i ? 1 : 0); } } else { const g = onPlane(cam.position, way, drag.at, V(0, 1, 0), 3e3); if (g) change(i, { x: step(g.x / k), z: step(g.z / k) }); } return; }
+      if (kind == 'front') { const t = alongLine(cam.position, way, drag.at, drag.way); if (t == null) return; const { e, way: w } = drag, m = step(drag.m - t / k), end = e ? base.points.length - 1 : 0; if (m >= 0) live = withMouth(base, e, m > drag.rest - .3 ? -1 : cm(m)); else { change(end, { x: base.points[end].x - w.x * m, z: base.points[end].z - w.z * m }); live = withMouth(live, e, 0); } return; }
       if (kind == 'r' || kind == 'h') { const { h } = drag, t = alongLine(cam.position, way, kind == 'r' ? h.r : h.top, kind == 'r' ? h.side : AXES.z); if (t != null) change(i, kind == 'r' ? { r: clamp(step(h.w + t / k), LIMITS.r) } : { h: clamp(step(h.h + t / k), LIMITS.h) }); return; }
       const v = reading(way, drag); if (v == null || drag.from == null) return; if (drag.axis == 'turnZ') { let a = v - drag.from; if (snap) a = round(a / PI * 12) * PI / 12; const c = drag.at, X = c.x / k, Z = c.z / k; live = { ...base, points: base.points.map(p => ({ ...p, x: X + (p.x - X) * cos(a) - (p.z - Z) * sin(a), z: Z + (p.x - X) * sin(a) + (p.z - Z) * cos(a) })) }; live = onGround(live); return; }
       const d = drag.axis == 'plane' ? v.clone().sub(drag.from).divideScalar(k) : AXES[drag.axis].clone().multiplyScalar(step((v - drag.from) / k)); if (drag.axis == 'plane') d.set(step(d.x), 0, step(d.z)); const go = p => ({ ...p, x: p.x + d.x, z: p.z + d.z, y: d.y ? heightOf(p) + d.y : p.y }); live = onGround({ ...base, points: base.points.map((p, n) => i == null || n == i ? go(p) : p) });
     },
-    up() { const d = drag; drag = null; if (!d?.moved || !live) { live = null; if (d?.kind == 'line') api.insert(d.u); return; } if (!fits(live.points)) { api.revert(); return note('Punkty tunelu leżą za blisko siebie.'); } write({ r: 'Promień tunelu', h: 'Wysokość tunelu', axis: d.i == null ? 'Przesunięcie tunelu' : 'Przesunięcie punktu', raise: 'Wysokość nawierzchni' }[d.kind] || 'Przesunięcie punktu', picked, live); },
+    up() { const d = drag; drag = null; if (!d?.moved || !live) { live = null; if (d?.kind == 'line') api.insert(d.u); return; } if (!fits(live.points)) { api.revert(); return note('Punkty tunelu leżą za blisko siebie.'); } write({ r: 'Promień tunelu', h: 'Wysokość tunelu', axis: d.i == null ? 'Przesunięcie tunelu' : 'Przesunięcie punktu', raise: 'Wysokość nawierzchni', front: 'Wysunięcie wlotu' }[d.kind] || 'Przesunięcie punktu', picked, live); },
     revert() { live = null; shape = null; if (point != null && !now()?.points[point]) point = null; shapeNow(); },
     /* false when there was nothing to give up */
     cancel() { if (drag) { drag = null; api.revert(); return true; } if (drawn) { drawn = null; return true; } if (point != null) { point = null; return true; } const had = !!picked; picked = null; return had; }, back() { if (drawn?.length > 1) drawn.pop(); else drawn = null; },
@@ -115,6 +126,10 @@ export function createBore({ city, history, changed, note, cam, groundUnder, str
     setStyle(style) { if (now() && point != null) api.setPart({ style }, 'Styl odcinka'); else api.setAll({ style }, 'Styl tunelu'); },
     /* of the chosen end, or of both; null = as the style of the tunnel wants */
     setEnd(key) { const o = now(), n = o?.points.length, l = [...((o || next).ends || [null, null])]; if (o && point > 0 && point < n - 1) return; for (const i of [0, 1]) if (!o || point == null || i == (point ? 1 : 0)) l[i] = key; api.setAll({ ends: l.some(Boolean) ? l : null }, 'Zakończenie tunelu'); },
+    pulled() { const { e, rest, base } = drag, o = current(), m = o.mouths?.[e] ?? -1, a = o.points.at(-e), b = base.points.at(-e); return m < 0 ? 'Wlot przy zboczu' : `Wlot ${number(max(0, rest + hypot(a.x - b.x, a.z - b.z) - m))} m od zbocza`; },
+    /* where the front of an end stands: 'slope', 'end' or metres from the end of the line */
+    mouthAt(e) { const m = now()?.mouths?.[e]; return m == null || m < 0 ? 'slope' : m || 'end'; },
+    setMouth(v) { let o = now(); if (!o) return; const n = o.points.length - 1; for (const e of [0, 1]) if (point == null || point == (e ? n : 0)) o = withMouth(o, e, v == 'end' ? 0 : -1); write('Miejsce wlotu', o.id, o); },
     insert(u) { const o = now(); if (!o) return; const [q, i] = withPoint(o, u); if (!fits(q.points)) return note('Punkty tunelu leżałyby za blisko siebie.'); point = i; write('Nowy punkt', o.id, q); }, lineSpot(u) { const { q } = shapeNow(), [x, z] = place(q, u, 0); return world(x, floorAt(q, u, 0, ground), z); },
     addPoint() { const o = now(); if (!o) return; const q = planOf(o), n = min(point ?? 0, o.points.length - 2); api.insert((q.U[n] + q.U[n + 1]) / 2); },
     /* lowers the points between the ends until the ground covers the tunnel */
