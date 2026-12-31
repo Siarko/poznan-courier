@@ -17,6 +17,7 @@ export const GROUPS = {
 const PLANTS = ['bush', 'dark_bush', 'flowers', 'tall_grass', 'flower_pot'], OTHER = ['carpet_frame', 'table', 'slide_tower', 'swings', 'merry_go_round', 'gazebo', 'monument', 'sculpture', 'sunbed', 'outdoor_gym', 'boulder', 'cross', 'flag', 'fountain', 'chimney', 'mast'];
 export const groupOf = kind => GROUPS[kind] ? kind : PLANTS.includes(kind) ? 'plant' : kind == 'parked_car' ? 'car' : OTHER.includes(kind) ? 'other' : 'street';
 export const WALL_NAMES = { plaster: 'tynk', panel: 'wielka płyta', brick: 'cegła', glass: 'szkło', metal: 'blacha', smooth: 'gładkie ściany' };
+export const ROOF_NAMES = { flat: 'płaski', gabled: 'dwuspadowy', hipped: 'czterospadowy' }, COVER_NAMES = { felt: 'papa', tiles: 'dachówka czerwona', 'dark-tiles': 'dachówka ciemna', 'brown-tiles': 'dachówka brązowa' };
 export const number = (v, digits = 1) => { const t = v.toFixed(digits); return (+t == 0 ? '0' + t.slice(t.indexOf('.') < 0 ? t.length : t.indexOf('.')) : t).replace('.', ','); };
 export const parseNumber = text => { const v = parseFloat(String(text).replace(',', '.').replace(/[^\d.+-]/g, '')); return Number.isFinite(v) ? v : null; };
 export const counted = (n, one, few, many) => n + ' ' + (n == 1 ? one : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? few : many);

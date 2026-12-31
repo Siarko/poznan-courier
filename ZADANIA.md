@@ -15,7 +15,7 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
   2. Biblioteka z katalogami, obrót w każdej osi, skalowanie, budynek zamieniany na model: zrobione, czeka na ocenę M.
   3. Teren: pędzle, rampa, garby, malowanie nawierzchni: zrobione, czeka na ocenę M.
   4. Otwory z zakresem wysokości i tunele: zrobione, czeka na ocenę M.
-  5. Drogi, tory i mosty: krzywe z pasami, sprzątanie resztek i mosty zrobione, czekają na ocenę M; dalsze kroki niżej. 6. Budowanie od zera i grupy. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
+  5. Drogi, tory i mosty: krzywe z pasami, sprzątanie resztek i mosty zrobione, czekają na ocenę M; dalsze kroki niżej. 6. Budowanie od zera (budynek z obrysu, dziedzińce, dachy, rozsypywanie drzew) i grupy: zrobione, czeka na ocenę M. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
 - Zostało z etapu 1: słup energetyczny przesuwa się bez przewodów; komin, maszt i słup nie mają podglądu w ruchu; sygnalizatory można tylko usuwać; ruch uliczny nie wie o przesuniętych obiektach.
 - Do sprawdzenia na prawdziwym modelu od M. Dotąd edytor widział tylko model próbny, napisany ręcznie według źródeł Blockbench.
 - Uwagi M z 2026-12-30, zrobione: szybsze wczytywanie, mapa 2D w rogu, drzewa, auta i słupy w bibliotece, malowanie teksturami (ściana, wszystkie ściany, cały budynek, rodzaj ścian w całym mieście; przesunięcie, obrót, skala, dopasowanie).
@@ -27,11 +27,12 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Tryby widoku w edytorze (życzenie M z 2026-12-30): zrobione, przycisk „Widok” (V).
 - Ulice, zostało: ruch jest widoczny w grze i w demie mapy, w edytorze nie; auta nie wjeżdżają w ulice bez drugiego końca; tramwaj nie pojedzie nowym torem, dopóki nie zastąpi on usuniętego; autobus, dla którego nie ma objazdu, jeździ tylko najdłuższą częścią trasy; skarpy i nawierzchnia w terenie zostają po usuniętej ulicy; jezdnie mostów podwójnych są osobnymi obiektami; mapa w rogu nie pokazuje zmian; na moście i na płycie buspas nie ma koloru; końce dróg są zaokrąglone; skrzyżowanie z mapy, przy którym nic nie zmieniono, dostaje nowy kształt dopiero po „Ułóż tu skrzyżowanie”; skrzyżowanie samych chodników i dróg serwisowych nie jest obiektem; murków i barier nie da się rozbić.
 - Mosty, zostało: nowy most nie robi nasypów przy końcach; most z mapy, którego punkt przesunięto w bok, traci drobne nierówności krawędzi; styl nie zmienia szerokości przęseł osobno dla każdego filara.
+- Budowanie i grupy, zostało: spadzisty dach tylko na budynku zbliżonym do prostokąta; do grupy nie należą ulice, mosty i tunele; grupy nie da się odłożyć do biblioteki; rozsypywanie modeli z kostek pokazuje je dopiero po puszczeniu przycisku.
 - Teren, zostało: nad tunelami drogowymi i garażami nie da się go zmieniać, a mosty nie idą za ziemią (etap 5).
 - Katalogi w bibliotece, zakraplacz (I) i kopia wbudowanej tekstury zrobione 2026-12-30.
 - Przechylanie w każdej osi i skalowanie zrobione 2026-12-30. Skalowanie zabytków dopiero w etapie 7.
 - Budynek zamienia się na model z kostek przyciskiem albo przy pierwszym przechyleniu (2026-12-30). W budynkach powyżej ok. 100 m kostka ma ponad 20 cm, więc okna są mniej równe.
-- Z biblioteki nie da się postawić sygnalizatorów, przejść dla pieszych, przewodów i fontann, a budynki z mapy tylko się powiela.
+- Z biblioteki nie da się postawić sygnalizatorów, przejść dla pieszych, przewodów i fontann; budynki z mapy się powiela, a nowe rysuje.
 - Zostało z atlasu: przekroje ulic (razem z drogami), wczytywanie z atlasu tylko modeli z okolicy (dziś wszystkie są w `edits.json`, warto przy kilkudziesięciu dużych).
 - Do etapu 8 mapa zostaje na danych z 26.12.2026.
 - Na końcu: osobne repozytorium z `game/city/`, `map/` i testami mapy. Większość testów mapy nadal uruchamia całą grę, trzeba je wtedy przenieść na demo.
