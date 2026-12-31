@@ -13,7 +13,7 @@ export const TYPES = {
   unclassified: [3, 2.75, 1, 1], residential: [3, 2.75, 1, 1], living_street: [3, 2.5, 1, 1], service: [4, 4], construction: [4, 6], pedestrian: [5, 6], track: [6, 3], footway: [7, 2], line: [7, .5], path: [7, 1.8], cycleway: [7, 2.2], steps: [7, 2], rail: [8, 3], tram: [9, 2.4], light_rail: [9, 2.4], narrow_gauge: [9, 2.4],
 };
 export const classOf = q => q.footway == 'sidewalk' || q.footway == 'crossing' ? 7 : (TYPES[q.type] || TYPES.service)[0];
-/* id of a tunnel → the edit of the street that runs through it */
+/* id of a tunnel → the edits of the streets that run through it, one after another */
 export const streetsIn = new Map();
 export const isCurve = e => e.kind == 'curve' || !!e.was?.points;
 export const DRIVEN = new Set(['lane', 'bus']);
@@ -69,7 +69,7 @@ export function piecesOf(q) {
 export const reach = q => Math.max(...q.sections.map(s => s.strips.reduce((n, k) => n + k.width, 0))) / 2;
 function tilesNear(xy, room, into) { for (let i = 0; i < xy.length; i++) { const a = xy[max(0, i - 1)], b = xy[i], at = v => min(NT - 1, max(0, floor((v + R) / T))); for (let x = at(min(a[0], b[0]) - room); x <= at(max(a[0], b[0]) + room); x++) for (let z = at(min(a[1], b[1]) - room); z <= at(max(a[1], b[1]) + room); z++) into.add(x + '_' + z); } }
 /* tiles that look different because of an edit */
-const known = new WeakMap(); export function tilesOfCurve(e) { let l = known.get(e); if (l) return l; const s = new Set(); for (const q of [before(e), after(e)]) if (q?.points) tilesNear(pathOf(q).xy, WIDE + reach(q), s); known.set(e, l = [...s]); return l; }
+const known = new WeakMap(); export function tilesOfCurve(e) { let l = known.get(e); if (l) return l; const s = new Set(); for (const q of [before(e), after(e)]) if (q?.points) tilesNear(pathOf(q).xy, (q.sections.some(s => s.on == 'tunnel') ? 40 : WIDE) + reach(q), s); known.set(e, l = [...s]); return l; }
 
 export function checkCurve(e) { for (const q of [before(e), after(e)]) if (q && (!Array.isArray(q.points) || q.points.length < 2 || q.points.some(p => !p.id || ![p.x, p.z].every(Number.isFinite)) || !Array.isArray(q.sections) || !q.sections.length || q.sections.some(s => !Array.isArray(s.strips) || !s.strips.length || s.strips.some(k => !(k.width > 0))))) throw new Error('damaged curve ' + e.id); }
 export const lineDistance = (xy, x, z) => { let d = 1e9; for (let i = 1; i < xy.length; i++) { const [ax, az] = xy[i - 1], dx = xy[i][0] - ax, dz = xy[i][1] - az, t = min(1, max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); d = min(d, hypot(x - ax - dx * t, z - az - dz * t)); } return d; };

@@ -26,7 +26,7 @@ export function carriageways(s) {
 
 /* { E, lines, daily, signals } as they are read from the files, edits of curves and junctions, H(x, z): height of the ground. The result has the same fields and `finish` for the junctions made from it */
 export function rewire({ E, lines, daily, signals }, edits, H) {
-  const olds = [], news = [], was = new Map(), points = new Map(); for (const e of edits) if (isCurve(e)) { const a = before(e), b = after(e); if (tunnelled(a) || tunnelled(b)) continue; if (a?.points) { olds.push({ q: a, now: b?.type == 'line' ? null : b, xy: pathOf(a).xy, c: classOf(a) }); for (const p of a.points) was.set(p.id, p); } if (b && b.type != 'line') { news.push(b); for (const p of b.points) points.set(p.id, p); } }
+  const olds = [], news = [], was = new Map(), points = new Map(); for (const e of edits) if (isCurve(e)) { const a = before(e), b = after(e); if (tunnelled(b)) continue; if (a?.points) { olds.push({ q: a, now: b?.type == 'line' ? null : b, xy: pathOf(a).xy, c: classOf(a) }); for (const p of a.points) was.set(p.id, p); } if (b && b.type != 'line') { news.push(b); for (const p of b.points) points.set(p.id, p); } }
   for (const o of olds) o.box = boxOf(o.xy); const joints = edits.filter(e => isJunction(e) && !e.off && !e.gone);
 
   /* ---- old streets ---- */

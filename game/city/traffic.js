@@ -4,7 +4,7 @@ import { Batch, M4, CYL } from './batch.js';
 import { voxGeo, voxelize, meshVox, voxMaterial, shadowInstanced } from './voxel.js';
 import { FULL, withBand, buildKit, kitDepthMaterial } from './lod.js';
 import { createFlow, readStreets, readRoutes, turnRound } from './flow.js';
-import { forTraffic, rewire, tilesUnder } from './network.js'; import { T, R, sampler, terrain, region } from './tile.js';
+import { forTraffic, rewire, tilesUnder } from './network.js'; import { T, R, sampler, terrain, region } from './tile.js'; import { reopened } from './reopen.js';
 import { CYCLE, createJunctions, lanes, laneOf, laneOffset } from './junctions.js';
 import { FLEET, KINDS, paletteOf, pickKind, buildVehicle } from './fleet.js';
 const SHADOWS = 290, SWITCH = [120, 132], MARGIN = 25; // world units from the camera; the margin covers its distance from the car
@@ -33,7 +33,7 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
   }
 
   /* height of the ground under new streets, from the same files as the tiles */
-  async function groundUnder(list) { const all = new Map(await Promise.all(tilesUnder(list).map(async k => { const [i, j] = k.split('_').map(Number); return [k, sampler(await terrain((await region(base, i, j))?.get(i + ',' + j)))]; }))); return (x, z) => { const i = floor((x + R) / T), j = floor((z + R) / T); return all.get(i + '_' + j)?.(x - i * T + R, z - j * T + R) ?? 0; }; }
+  async function groundUnder(list) { const all = new Map(await Promise.all(tilesUnder(list).map(async k => { const [i, j] = k.split('_').map(Number); return [k, sampler(await terrain(reopened((await region(base, i, j))?.get(i + ',' + j))))]; }))); return (x, z) => { const i = floor((x + R) / T), j = floor((z + R) / T); return all.get(i + '_' + j)?.(x - i * T + R, z - j * T + R) ?? 0; }; }
   const load = Promise.all([...['traffic', 'flow', 'signals'].map(f => fetch(base + `data/${f}.json`).then(r => r.json())), edits]).then(async ([D, daily, signals, changes]) => {
     E = readStreets(D); if (signals.streets != E.length) signals = null; // made from another map
     let lines = readRoutes(D), finish = null, joined; for (const i of signals?.flip || []) turnRound(lines[i]); const list = forTraffic(changes || []); if (list.length) ({ E, daily, lines, signals, joined, finish } = rewire({ E, lines, daily, signals }, list, await groundUnder(list)));
