@@ -5,7 +5,7 @@ import { voxGeo, voxelize, meshVox, voxMaterial, shadowInstanced } from './voxel
 import { FULL, withBand, buildKit, kitDepthMaterial } from './lod.js';
 import { createFlow } from './flow.js';
 import { loadStreets } from './street-network.js';
-import { CYCLE, createJunctions, lanes, laneOf, laneOffset } from './junctions.js';
+import { laneFor } from './laws.js'; import { CYCLE, createJunctions, lanes, laneOf, laneOffset } from './junctions.js';
 import { FLEET, KINDS, paletteOf, pickKind, buildVehicle } from './fleet.js';
 const SHADOWS = 290, SWITCH = [120, 132], MARGIN = 25; // world units from the camera; the margin covers its distance from the car
 const { min, max, abs, atan2, PI, floor, random, sign } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, rr = (a, b) => a + random() * (b - a), hypot = (a, b, c = 0) => Math.sqrt(a * a + b * b + c * c); // Math.hypot is slow and allocates
@@ -42,7 +42,7 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
   /* o: shift to the right of the direction of travel */
   const PT = { x: 0, y: 0, z: 0, dx: 0, dz: 1 }, SEEK = { ix: 1 }, seek = () => { SEEK.ix = 1; return SEEK; };
   function at(q, s, d, o, u) { s = clamp(s, 0, q.L); if (d < 0) s = q.L - s; let i = u.ix || 1; if (i >= q.n || i < 1) i = 1; while (i < q.n - 1 && q.l[i] < s) i++; while (i > 1 && q.l[i - 1] > s) i--; u.ix = i; const a = i * 3 - 3, b = i * 3, l = q.l[i] - q.l[i - 1] || 1e-6, t = (s - q.l[i - 1]) / l, dx = (q.p[b] - q.p[a]) / l * d, dz = (q.p[b + 2] - q.p[a + 2]) / l * d; PT.x = q.p[a] + (q.p[b] - q.p[a]) * t - dz * o; PT.y = q.p[a + 1] + (q.p[b + 1] - q.p[a + 1]) * t; PT.z = q.p[a + 2] + (q.p[b + 2] - q.p[a + 2]) * t + dx * o; PT.dx = dx; PT.dz = dz; if (rise) PT.y += rise(PT.x, PT.z, PT.y); return PT; }
-  const usual = e => e.limit ? e.limit / 3.6 : [24, 16, 14, 9.5][e.c]; // m/s
+  const usual = e => e.limit || e.sign ? (e.limit || e.sign) / 3.6 : [24, 16, 14, 9.5][e.c]; // m/s
   function spawn(px, pz, first) {
     const o = flow.spot(); if (!o || o.q.L < 14 || net.inner[o.q.i]) return; const e = o.q, d = o.d; { at(e, o.s, d, 0, seek()); const D = hypot(PT.x - px, PT.z - pz); if (D > RAD + 9 || !first && D < 250) return; } const m = pickKind(e.c), { paint, pace, extra } = MOD[m], end = e.L - (net.gate[flow.id(e, d)]?.stop || 0) - 4 - extra; if (end < 9) return;
     const s = clamp(o.s, 8, end), ln = lanes(e, d) > 1 ? (random() * lanes(e, d) | 0) / (lanes(e, d) - 1) : +(random() < .6); at(e, s, d, laneOffset(e, d, ln), {}); const D = hypot(PT.x - px, PT.z - pz); if (D > RAD || !first && D < 260) return; for (const c of cars) if (c.e == e && c.d == d && abs(c.s - s) < 13 + MOD[c.m].extra + extra) return;
@@ -101,7 +101,7 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
     for (let k = -1; k < p.length; k++) {
       const [e, d] = k < 0 ? [c.e, c.d] : p[k]; end += e.L; const a = net.gate[flow.id(e, d)]; if (!a || end <= c.passed + .01) continue;
       let n = k + 1; while (n < p.length && net.inner[p[n][0].i]) n++; if (n >= p.length) return; const way = p.slice(k + 1, n + 1); let m = net.movement(a, way, c.ln), tuned = true;
-      if (lanes(e, d) > 1) { tuned = k < 0 && !c.claims.length && (c.s > 14 || !c.pv); const want = m.turn < 0 ? 0 : m.turn > 0 ? 1 : c.ln; if (tuned && want != c.ln && e.L - c.s > a.stop + 14) { const was = c.ln; c.ln = want; for (const o of lists.get(flow.id(e, d)) || []) if (o != c && abs(o.s - c.s) < 7 + MOD[o.m].extra + MOD[c.m].extra + max(0, o.s > c.s ? c.v - o.v : o.v - c.v) * 1.7 && sameLane(e, d, o, c)) { c.ln = was; break; } m = net.movement(a, way, c.ln); } }
+      if (lanes(e, d) > 1) { tuned = k < 0 && !c.claims.length && (c.s > 14 || !c.pv); const want = laneFor(e, d, m.turn, c.ln) ?? (m.turn < 0 ? 0 : m.turn > 0 ? 1 : c.ln); if (tuned && want != c.ln && e.L - c.s > a.stop + 14) { const was = c.ln; c.ln = want; for (const o of lists.get(flow.id(e, d)) || []) if (o != c && abs(o.s - c.s) < 7 + MOD[o.m].extra + MOD[c.m].extra + max(0, o.s > c.s ? c.v - o.v : o.v - c.v) * 1.7 && sameLane(e, d, o, c)) { c.ln = was; break; } m = net.movement(a, way, c.ln); } }
       c.g = { a, J: a.J, m, end, line: end - a.stop, tuned }; return;
     }
   }

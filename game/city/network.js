@@ -2,7 +2,7 @@
    changed streets leave it, their new lines join it at the same points, and junctions they touch get stop lines, signals and crossings of routes worked out again.
    `node` below is a number used in traffic.json or a new one, `point` a point of a curve with an id. No three.js: tests use it too. */
 import { pathOf, lengths, lineDistance, beside, classOf, isCurve, tilesOfCurve } from './roads.js';
-import { before, after, risesOf } from './decks.js'; import { isJunction } from './crossroads.js'; import { Grid, createRules, on, strew } from './signal-rules.js';
+import { before, after, risesOf } from './decks.js'; import { isJunction } from './crossroads.js'; import { Grid, createRules, on, strew } from './signal-rules.js'; import { inherit } from './laws.js';
 const { min, max, abs, hypot, round, ceil } = Math, USUAL = [1835, 1434, 631, 34]; // median of flow.json for each class
 const DRIVEN = 4, SHORT = 45; // classes below it carry traffic; a gap in a route that is simply driven across
 
@@ -52,11 +52,13 @@ export function rewire({ E, lines, daily, signals }, edits, H) {
   /* the line from one length to another, in either direction, `off` metres to its right as the points go */
   function stretch(q, from, to, off = 0) { const { xy, s, level } = layout(q), a = min(from, to), b = max(from, to), v = [a, ...s.filter(t => t > a + .05 && t < b - .05), b], full = [v[0]]; for (let i = 1; i < v.length; i++) { const n = ceil((v[i] - v[i - 1]) / 12); for (let k = 1; k <= n; k++) full.push(v[i - 1] + (v[i] - v[i - 1]) * k / n); } let i = 1; const flat = full.map(t => { while (i < s.length - 1 && s[i] < t) i++; const u = (t - s[i - 1]) / (s[i] - s[i - 1] || 1); return [xy[i - 1][0] + (xy[i][0] - xy[i - 1][0]) * u, xy[i - 1][1] + (xy[i][1] - xy[i - 1][1]) * u]; }), out = beside(flat, off).map(([x, z], k) => [x, level(full[k], ...flat[k]), z]); return from > to ? out.reverse() : out; }
   const volume = (x, z, dx, dz) => { let best = 0; for (const [u, v, ex, ez, q] of traces.near(x, z, 25)) { const dot = dx * ex + dz * ez; if (abs(dot) < .8 || hypot(u - x, v - z) > 25) continue; best = max(best, dot > 0 ? daily[q.i * 2] : q.one ? 0 : daily[q.i * 2 + 1]); } return best; };
+  /* the street of the map that ran here: [street, 1 = the same way] */
+  const heir = (x, z, dx, dz) => { let best = null, d = 25; for (const [u, v, ex, ez, q] of traces.near(x, z, 25)) { const e = hypot(u - x, v - z), dot = dx * ex + dz * ez; if (e < d && abs(dot) > .8) { d = e; best = [q, dot > 0 ? 1 : -1]; } } return best; };
   for (const q of streets) {
     const P = q.points, last = P.length - 1, { at, s } = layout(q), starts = new Set(q.sections.map(k => max(0, P.findIndex(p => p.id == k.at)))), N = P.map(p => arms.get(p.id) > 2 || was.has(p.id) || p.id.startsWith('osm:') || starts.size ? node(p.id, p.x, p.z) : null), meets = P.map((p, i) => arms.get(p.id) + (degree.get(N[i]) || 0) > (i && i < last ? 2 : 1)), cuts = P.map((_, i) => i).filter(i => !i || i == last || starts.has(i) || meets[i]);
     for (let k = 1; k < cuts.length; k++) {
       const i = cuts[k - 1], j = cuts[k], sec = sectionAt(q, i), c = typeOf(q, sec); if (c >= DRIVEN || sec.type == 'line' || s[at[j]] - s[at[i]] < .5) continue; const ways = carriageways(sec), end = (i, d) => ways.length > 1 && !meets[i] && i && i < last ? known.get(P[i].id + d) ?? (known.set(P[i].id + d, ++top), top) : N[i];
-      for (const w of ways) { const pts = stretch(q, s[at[i]], s[at[j]], w.o), back = w.d == -1, A = end(i, w.d || 0), B = end(j, w.d || 0); if (back) pts.reverse(); const e = { ...lineOf(pts), a: back ? B : A, b: back ? A : B, c, one: w.one, sa: 0, sb: 0, w: w.w, fwd: w.fwd, back: w.back }; if (e.L < .5) continue; const [x, , z, dx, dz] = on(e, 1, e.L / 2, 0); e.day = [volume(x, z, dx, dz) || USUAL[c], w.one ? 0 : volume(x, z, -dx, -dz) || USUAL[c]]; added.push(e); fresh.add(e.a); fresh.add(e.b); }
+      for (const w of ways) { const pts = stretch(q, s[at[i]], s[at[j]], w.o), back = w.d == -1, A = end(i, w.d || 0), B = end(j, w.d || 0); if (back) pts.reverse(); const e = { ...lineOf(pts), a: back ? B : A, b: back ? A : B, c, one: w.one, sa: 0, sb: 0, w: w.w, fwd: w.fwd, back: w.back }; if (e.L < .5) continue; const [x, , z, dx, dz] = on(e, 1, e.L / 2, 0); e.day = [volume(x, z, dx, dz) || USUAL[c], w.one ? 0 : volume(x, z, -dx, -dz) || USUAL[c]]; const old = q.id.startsWith('osm:') && heir(x, z, dx, dz); if (old) inherit(e, ...old); added.push(e); fresh.add(e.a); fresh.add(e.b); }
     }
   }
   for (const q of kept) if (q.part) { fresh.add(q.a); fresh.add(q.b); }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LAYERS, CELLS, PROBLEMS } from '../graph.js'; import { isCurve, beside, classOf } from '../roads.js'; import { objects as edits } from '../edits.js'; import { source } from '../data-source.js'; import { isRule, isTurn } from '../rules.js'; import { createRouter, graphWeb, along } from '../routing.js';
+import { LAYERS, CELLS, PROBLEMS, CAR, BIKE, WALK } from '../graph.js'; import { isCurve, beside, classOf } from '../roads.js'; import { objects as edits } from '../edits.js'; import { source } from '../data-source.js'; import { isRule, isTurn } from '../rules.js'; import { DRIVE } from '../laws.js'; import { createRouter, graphWeb, along } from '../routing.js';
 const { min, max, hypot, round, ceil, floor } = Math, CELL = 500, EDGE = 9000, NEAR = 450, MIDDLE = 1300, FAR = 5000, ARROWS = 380, KNOTS = 420, STEP = [6, 14, 40]; // metres: distances at which lanes, all lines and only streets and tracks are drawn; arrows and nodes; longest straight piece of a line laid on the ground at each of them
 export const USE = ['#58a8ff', '#9fb4cc', '#ffcb47', '#43e08a', '#ff5d78', '#c58bff', '#ff8a3d'], TROUBLE = { gap: '#ff3b3b', piece: '#ff9d2e', trap: '#ff4fd8', end: '#c9d2de' };
 /* ways of colouring: [name, [[colour, meaning], …] or null for the colours of the layers, number of the colour for a line] */
@@ -8,13 +8,14 @@ export const TINTS = {
   class: ['klasa drogi', [['#ff5d5d', 'autostrady i ekspresowe'], ['#ff9d2e', 'główne i zbiorcze'], ['#ffe14d', 'lokalne'], ['#58a8ff', 'osiedlowe'], ['#9fb4cc', 'dojazdy, własne'], ['#43e08a', 'piesze i rowerowe'], ['#c58bff', 'tory']], (g, i, f) => f.own ? 4 : f.layer > 3 ? 6 : f.layer > 1 ? 5 : f.rank ?? (f.layer ? 4 : classOf(f))],
   speed: ['prędkość', [['#58a8ff', 'do 20 km/h'], ['#43e08a', 'do 30'], ['#ffe14d', 'do 50'], ['#ff9d2e', 'do 70'], ['#ff5d5d', 'szybciej'], ['#6f7b8c', 'nie dotyczy']], (g, i, f) => { if (!f.driven && !f.speed) return 5; const v = usualSpeed(f); return v <= 20 ? 0 : v <= 30 ? 1 : v <= 50 ? 2 : v <= 70 ? 3 : 4; }],
   rule: ['co zmieniono', [['#6f7b8c', 'jak na mapie'], ['#43e08a', 'zmienione'], ['#ffe14d', 'z etykietą'], ['#ff3b3b', 'zamknięte']], (g, i, f) => f.closed ? 3 : f.tags?.length ? 2 : f.ruled ? 1 : 0],
+  law: ['zakazy z mapy', [['#6f7b8c', 'bez zakazów'], ['#ff5d5d', 'zakaz wjazdu aut'], ['#ff9d2e', 'wjazd tylko do celu'], ['#43e08a', 'rowery także pod prąd'], ['#ffe14d', 'zakaz dla rowerów albo pieszych']], (g, i, f) => { const shut = (f.open ?? 0) & ~(f.usual ?? f.allow); return shut & CAR ? 1 : f.guests ? 2 : f.contra ? 3 : shut & (BIKE | WALK) ? 4 : 0; }],
   lanes: ['liczba pasów', [['#58a8ff', 'jeden'], ['#43e08a', 'dwa'], ['#ffe14d', 'trzy'], ['#ff9d2e', 'cztery'], ['#ff5d5d', 'pięć i więcej'], ['#6f7b8c', 'bez pasów dla aut']], (g, i, f) => f.driven ? min(5, f.driven) - 1 : 5],
   way: ['kierunek jazdy', [['#58a8ff', 'w obie strony'], ['#ff9d2e', 'w jedną stronę'], ['#6f7b8c', 'nie dotyczy']], (g, i, f) => !f.driven ? 2 : f.dir ? 1 : 0],
   piece: ['połączenie z resztą miasta', [['#58a8ff', 'połączone'], ['#ff9d2e', 'odcięte']], (g, i) => g.piece[i] ? 1 : 0],
 };
 const rgb = l => { const a = []; for (let i = 0; i < 8; i++) { const c = parseInt((l[i] || '#ffffff').slice(1), 16); a.push(new THREE.Vector3(c >> 16 & 255, c >> 8 & 255, c & 255).divideScalar(255)); } return a; };
-/* km/h by which routes are counted when nobody gave another speed */
-export const usualSpeed = f => f.speed || [80, 45, 38, 25, 15][min(4, f.rank ?? classOf(f))];
+/* km/h: given by people, the limit on the map, or the mean one */
+export const usualSpeed = f => f.speed || f.limit || DRIVE[min(4, f.rank ?? classOf(f))];
 /* the picture is finished when the network is drawn, so its colours go to the screen as they are */
 const HEAD = `uniform vec2 px;uniform float dpr;uniform vec3 pal[8];uniform float shown[7];uniform float tint;`, FLAT = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide };
 
