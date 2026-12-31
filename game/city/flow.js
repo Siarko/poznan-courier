@@ -17,8 +17,8 @@ export const readRoutes = D => D.t.map(r => Object.assign(decode(r, 2), { k: r[0
 /* a few bus routes are listed in the map from the last stop to the first */
 export function turnRound(q) { const n = q.n, p = q.p.slice(), l = q.l.slice(); for (let i = 0; i < n; i++) { q.p.set(p.subarray((n - 1 - i) * 3, (n - i) * 3), i * 3); q.l[i] = q.L - l[n - 1 - i]; } }
 
-/* bans: forbidden turns, [number of a street, direction, number, direction, …bits], see rules.js */
-export function createFlow(E, daily, { reach, limit, cell = 200, bans = [] }) {
+/* bans: forbidden turns, [number of a street, direction, number, direction, …bits], see rules.js; links: from linkStreets in manual-links.js, streets of its own that lead over a junction from lane to lane */
+export function createFlow(E, daily, { reach, limit, cell = 200, bans = [], links = new Map() }) {
   const { min, max, abs, floor } = Math, out = new Map(), into = new Map(), put = (m, k, v) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
   const day = new Float32Array(E.length * 2), live = new Uint8Array(E.length * 2).fill(1), shut = new Uint8Array(E.length * 2), id = (q, d) => q.i * 2 + (d > 0 ? 0 : 1), end = (q, d) => d > 0 ? q.b : q.a;
   for (const q of E) { day[q.i * 2] = daily[q.i * 2] * 10; day[q.i * 2 + 1] = q.one ? 0 : daily[q.i * 2 + 1] * 10; for (const d of q.one ? [1] : [1, -1]) { put(out, d > 0 ? q.a : q.b, [q, d]); put(into, end(q, d), [q, d]); } if (q.one) live[q.i * 2 + 1] = 0; }
@@ -33,10 +33,11 @@ export function createFlow(E, daily, { reach, limit, cell = 200, bans = [] }) {
   const heading = (q, d, last) => { const n = q.n, i = last == d > 0 ? n - 1 : 1, a = i * 3 - 3, x = (q.p[a + 3] - q.p[a]) * d, z = (q.p[a + 5] - q.p[a + 2]) * d, l = Math.sqrt(x * x + z * z) || 1; return [x / l, z / l]; };
   const turns = new Array(E.length * 2), never = new Set(); for (let k = 0; k < bans.length; k += 5) if (bans[k + 4] & 1) never.add(id(E[bans[k]], bans[k + 1]) * day.length + id(E[bans[k + 2]], bans[k + 3]));
   function options(q, d) {
-    const k = id(q, d); if (turns[k]) return turns[k]; const known = (out.get(end(q, d)) || []).filter(([o, e]) => o != q && live[id(o, e)]), legal = known.filter(([o, e]) => !never.has(k * day.length + id(o, e))), ways = legal.length ? legal : known, open = ways.filter(([o, e]) => !shut[id(o, e)]), l = open.length ? open : ways, [x, z] = heading(q, d, true); let sum = 0;
-    const cum = l.map(([o, e]) => { const [u, v] = heading(o, e, false), s = u * x + v * z; return sum += (day[id(o, e)] + 5) / (o.guests ? GUESTS : 1) * (s < -.7 ? .01 : s > .7 ? 1.5 : 1); }); return turns[k] = { l, cum, sum };
+    const k = id(q, d); if (turns[k]) return turns[k]; const own = links.get(k), exits = new Map(); if (own) for (const v of own.ways) { const o = id(...v.to); if (live[o]) exits.has(o) ? exits.get(o).push(v) : exits.set(o, [v]); }
+    const known = exits.size ? [...exits].flatMap(([, l]) => [l[0].to]).concat((out.get(end(q, d)) || []).filter(([o, e]) => !own.hub && o != q && live[id(o, e)] && !own.known.has(id(o, e)))) : (out.get(end(q, d)) || []).filter(([o, e]) => o != q && live[id(o, e)]), legal = known.filter(([o, e]) => !never.has(k * day.length + id(o, e))), ways = legal.length ? legal : known, open = ways.filter(([o, e]) => !shut[id(o, e)]), l = open.length ? open : ways, [x, z] = heading(q, d, true); let sum = 0;
+    const cum = l.map(([o, e]) => { const [u, v] = heading(o, e, false), s = u * x + v * z; return sum += (day[id(o, e)] + 5) / (o.guests ? GUESTS : 1) * (s < -.7 ? .01 : s > .7 ? 1.5 : 1); }); return turns[k] = { l: exits.size ? l.map(o => { const v = exits.get(id(...o)); return v ? v.map(v => [v, 1]) : o; }) : l, cum, sum };
   }
-  const next = (q, d) => { const { l, cum, sum } = options(q, d); if (!l.length) return null; const r = Math.random() * sum; let i = 0; while (i < l.length - 1 && cum[i] < r) i++; return l[i]; };
+  const next = (q, d) => { if (q.via) return q.to; const { l, cum, sum } = options(q, d); if (!l.length) return null; const r = Math.random() * sum; let i = 0; while (i < l.length - 1 && cum[i] < r) i++; const o = l[i]; return Array.isArray(o[0]) ? o[Math.random() * o.length | 0] : o; };
 
   let pieces = 0; for (const q of E) pieces += Math.ceil(q.L / STEP) || 1; const pe = new Int32Array(pieces), ps = new Float32Array(pieces), pl = new Float32Array(pieces), cells = new Map();
   { let k = 0; for (const q of E) { const n = Math.ceil(q.L / STEP) || 1, l = q.L / n; let i = 1; for (let j = 0; j < n; j++, k++) { pe[k] = q.i; ps[k] = j * l; pl[k] = l; const s = (j + .5) * l; while (i < q.n - 1 && q.l[i] < s) i++; const t = (s - q.l[i - 1]) / (q.l[i] - q.l[i - 1] || 1), a = i * 3; put(cells, floor((q.p[a - 3] + (q.p[a] - q.p[a - 3]) * t) / cell) + ',' + floor((q.p[a - 1] + (q.p[a + 2] - q.p[a - 1]) * t) / cell), k); } } }
@@ -50,5 +51,5 @@ export function createFlow(E, daily, { reach, limit, cell = 200, bans = [] }) {
   }
   function spot() { if (!n) return null; const r = Math.random() * sum; let a = 0, b = n - 1; while (a < b) { const m = a + b >> 1; if (pickC[m] < r) a = m + 1; else b = m; } const k = pickP[a] >> 1; SPOT.q = E[pe[k]]; SPOT.d = pickP[a] & 1 ? -1 : 1; const s = ps[k] + Math.random() * pl[k]; SPOT.s = SPOT.d > 0 ? s : SPOT.q.L - s; return SPOT; }
   if (barred.length) close([]);
-  return { next, out, heading, around, spot, live, day, id, target: () => min(limit, sum * SHOWN), close, setHour(h) { if (h == hour) return false; hour = h; cx = 1e9; return true; } };
+  return { ways: (q, d) => links.get(id(q, d))?.ways || [], next, out, heading, around, spot, live, day, id, target: () => min(limit, sum * SHOWN), close, setHour(h) { if (h == hour) return false; hour = h; cx = 1e9; return true; } };
 }

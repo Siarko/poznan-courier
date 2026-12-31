@@ -1,11 +1,11 @@
 /* How lanes go on past the nodes of the graph (graph.js): over a junction, round a bend, and where lanes come or go. Made from the graph whenever it is asked for, never stored. No three.js.
    A lane ends `cut` metres before a node when something leads on from it, and a curve joins it with the lanes that it goes on as. Where the number of lanes changes, lanes go on as cars do in the traffic: 3 → 2 is left → left, middle and right → right.
    A junction of streets with two carriageways is many nodes with short pieces of streets between them. They count as one: a single curve leads from every way in to every way out, and the pieces inside have no lanes of their own. */
-import { DRIVEN, beside } from './roads.js';
+import { DRIVEN, beside } from './roads.js'; import { WHO, seatsOf, curveOf } from './manual-links.js';
 const { min, max, abs, hypot, atan2, round, cos, PI } = Math, LEFT = 1, ON = 2, RIGHT = 4, SIDE = 35 * PI / 180, BACK = 150 * PI / 180, MOST = 16, SHIFT = 9, LEVEL = .3, NEAR = 14, MEDIAN = 45, THROUGH = 75, SPREAD = 80, ASTRAY = 6, AROUND = 10; // metres: the longest cut, that of a change of lanes, an offset that needs none; pieces of streets inside a junction: any, between two carriageways, between places that already belong to it; its size, and how far from the streets its curves may go, and from the space between its nodes
 
-/* links(node) → curves of a node, those of a whole junction at one of its nodes only; around(node) → the same with all curves of its junction; inside(line) → does it lie in a junction; cut is Infinity there.
-   A curve: { from, to: { line, end: 0 = the line begins at the node, 1 = it ends there, lane: number in form.lanes, cut }, turn: radians, positive = right, both: used in both directions, p: [[x, y (NaN = on the ground), z], …] }; cut(line, end, lane) → metres */
+/* links(node) → curves of a node, those of a whole junction at one of its nodes only; around(node) → the same with all curves of its junction; everything(node) → those of all its nodes; inside(line) → does it lie in a junction; cut is Infinity there.
+   A curve: { from, to: { line, end: 0 = the line begins at the node, 1 = it ends there, lane: number in form.lanes, cut }, turn: radians, positive = right, both: used in both directions, own: id of the rule when it was made by hand, with its bends, p: [[x, y (NaN = on the ground), z], …] }; cut(line, end, lane) → metres */
 export function createLaneLinks(g) {
   const made = new Map(), bans = new Map(); for (let k = 0; k < g.bans.length; k += 5) { const key = g.bans[k] + (g.bans[k + 1] > 0 ? '+' : '-') + g.bans[k + 2] + (g.bans[k + 3] > 0 ? '+' : '-'); bans.set(key, bans.get(key) | g.bans[k + 4]); }
   const formOf = i => g.forms[g.form[i]], banned = (a, b) => bans.get(a.i + (a.end ? '+' : '-') + b.i + (b.end ? '-' : '+')) & 1;
@@ -88,6 +88,23 @@ export function createLaneLinks(g) {
     for (const a of small) { const on = small.find(b => b != a && leads.get(a).has(b) && abs(angle(a, b)) < SIDE); const b = on || best([...leads.get(a)].filter(([b]) => street(b.i)).map(([b, L]) => [b, cost(a, b, L)])); if (b) side(a, b, J); if (small.some(b => b != a && leads.get(b).has(a) && abs(angle(b, a)) < SIDE)) continue; const c = best(roads.filter(b => leads.get(b).has(a)).map(b => [b, cost(b, a, leads.get(b).get(a))])); if (c) side(c, a, J); }
   }
 
+  /* ---- links made by hand ---- */
+  let own = null; const own_ = () => { if (!own) { own = new Map(); for (const q of g.links || []) own.set(q.who + q.a.join(), q); } return own; }, driving = (a, into) => into == !!a.end ? 1 : -1, near4 = a => arms => { let r = 0; for (const b of arms) if (b.i != a.i && abs(a.x * b.z - a.z * b.x) > .35) r = max(r, half(b) + 4); return min(max(r, arms.length > 2 ? 3 : SHIFT), MOST, g.len[a.i] * .45); };
+  /* puts them in the place of the usual ones. arms: all that meet in a node or a junction */
+  function byHand(arms, out, who) {
+    const mine = arms.flatMap(a => { const q = own_().get(who + a.i + ',' + driving(a, true)); return q ? [[a, q]] : []; }); if (!mine.length) return; const same = (s, a) => s.line == a.i && s.end == a.end, group = q => WHO[who].fits(formOf(q.from.line).lanes[q.from.lane]);
+    for (const q of [...out]) if (q.both && group(q)) { q.both = false; out.push({ ...q, from: { ...q.to }, to: { ...q.from }, turn: -q.turn }); }
+    for (const [a, q] of mine) {
+      const from = seatsOf(a.f, driving(a, true), who); for (const { b: [i, d], lanes, odd } of q.to) {
+        if (odd) continue; const b = arms.find(b => b.i == i && driving(b, false) == d); if (!b) continue; for (let k = out.length - 1; k >= 0; k--) if (same(out[k].from, a) && same(out[k].to, b) && group(out[k])) out.splice(k, 1); const to = seatsOf(b.f, d, who); if (who == 'car' && a.e == b.e && banned(a, b)) continue;
+        for (const [m, n, c0, c1, bends] of lanes) out.push({ from: { line: a.i, end: a.end, lane: from[m], cut: c0 }, to: { line: b.i, end: b.end, lane: to[n], cut: c1 }, turn: angle(a, b), both: false, own: q.id, bends });
+      }
+    }
+    for (let k = out.length - 1; k >= 0; k--) { const q = out[k]; if (q.both || !group(q) || formOf(q.from.line).lanes[q.from.lane].dir || formOf(q.to.line).lanes[q.to.lane].dir) continue; const n = out.findIndex(o => o != q && !o.both && o.from.line == q.to.line && o.from.end == q.to.end && o.from.lane == q.to.lane && o.to.line == q.from.line && o.to.end == q.from.end && o.to.lane == q.from.lane); if (n >= 0) { const [a, b] = out[n].own && !q.own ? [out[n], q] : [q, out[n]]; a.both = true; out.splice(out.indexOf(b), 1); } }
+  }
+  const meeting = e => { const h = hubOf(e); return h < 0 ? armsOf(e).map(a => ({ ...a, e })) : nodes[h].flatMap(e => armsOf(e).map(a => ({ ...a, e }))).filter(a => !inner.has(a.i)); };
+  const carsAt = h => { if (sound[h].done) return sound[h]; const out = sound[h]; byHand(meeting(nodes[h][0]).filter(drives), out, 'car'); if (out.some(q => q.own)) finish(out); out.done = true; return out; };
+
   function links(e) {
     const h = hubOf(e); let out = made.get(e); if (out) return out; made.set(e, out = []); const arms = armsOf(e); if (h < 0 && arms.length < 2) return out; const J = joiner(arms, out), { add, smooth } = J; if (h < 0) cars(arms.filter(drives), J, out); 
 
@@ -98,18 +115,23 @@ export function createLaneLinks(g) {
       const own = arms.map(a => ({ a, l: a.f.lanes.map((q, n) => ({ q, n, o: q.o * (a.end ? -1 : 1) })).filter(({ q, o }) => q.layer == kind && abs(o) > .5) })).filter(o => o.l.length).sort((p, q) => atan2(p.a.z, p.a.x) - atan2(q.a.z, q.a.x)); if (own.length < 2) continue;
       own.forEach(({ a, l }, i) => { const { a: b, l: m } = own[(i + 1) % own.length]; const u = l.filter(q => q.o > 0).sort((p, q) => p.o - q.o)[0], v = m.filter(q => q.o < 0).sort((p, q) => q.o - p.o)[0]; if (u && v && a != b) { const back = u.q.dir && u.q.dir == (a.end ? -1 : 1); const [p, s, q, t] = back ? [b, v, a, u] : [a, u, b, v]; add(p, s.n, q, t.n, angle(p, q), smooth(p, q, [[s.n, t.n]])); } });
     }
-    finish(out); if (h >= 0 && nodes[h][0] == e) out.push(...sound[h]); return out;
+    if (own_().size) { const all = arms.map(a => ({ ...a, e })); if (h < 0) byHand(all.filter(drives), out, 'car'); for (const k of ['tram', 'rail']) byHand(all, out, k); }
+    finish(out); if (h >= 0 && nodes[h][0] == e) out.push(...carsAt(h)); return out;
   }
   /* the farthest cut that a lane was given is that of all its links, so that they begin at one place */
   function finish(out) {
     const most = new Map(), key = q => q.line + '/' + q.end + '/' + q.lane; for (const q of out) for (const s of [q.from, q.to]) most.set(key(s), max(most.get(key(s)) || 0, min(s.cut, g.len[s.line] * .45))); for (const q of out) { for (const s of [q.from, q.to]) s.cut = most.get(key(s)); q.p = curve(q); }
   }
   const spot = s => at(s.line, s.end, formOf(s.line).lanes[s.lane].o, s.cut);
-  function curve({ from, to }) {
-    const a = spot(from), b = spot(to), D = hypot(b.x - a.x, b.z - a.z), cos = -a.dx * b.dx - a.dz * b.dz, sin = a.dz * b.dx - a.dx * b.dz, X = b.x - a.x, Z = b.z - a.z; /* handles that reach towards the place where both directions meet do not overshoot a corner */ let k = D * .4, m = k; if (abs(sin) > .2) { const s = (X * b.dz - Z * b.dx) / sin, t = (X * a.dz - Z * a.dx) / sin; if (s > 0 && t > 0) { k = min(s * .6, D); m = min(t * .6, D); } } const n = min(16, max(cos > .97 ? 2 : 8, round(D / 1.3))), out = []; if (D < .02) return [[a.x, a.y, a.z], [b.x, b.y, b.z]];
-    for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, E = t * t * t; out.push([A * a.x + B * (a.x - a.dx * k) + C * (b.x - b.dx * m) + E * b.x, a.y + (b.y - a.y) * t, A * a.z + B * (a.z - a.dz * k) + C * (b.z - b.dz * m) + E * b.z]); } return out;
-  }
+  const curve = q => curveOf(spot(q.from), spot(q.to), q.bends);
   const around = e => { const own = links(e), h = hubOf(e), n = h < 0 ? e : nodes[h][0]; return n == e ? own : [...own, ...links(n)]; };
   const inside = i => { hubOf(g.from[i]); return inner.has(i); };
-  return { links, around, inside, cut(line, end, lane) { if (inside(line) && car(formOf(line).lanes[lane])) return Infinity; for (const q of around(end ? g.to[line] : g.from[line])) for (const s of [q.from, q.to]) if (s.line == line && s.end == end && s.lane == lane) return s.cut; return 0; } };
+  const everything = e => { const h = hubOf(e); return h < 0 ? links(e) : nodes[h].flatMap(links); };
+  /* Where lanes end at a node or at its junction: [{ line, end, into: one comes to it on this lane, who, seat: number from the left, n: of so many, lane, cut, e: the node, x, y, z, dx, dz: away from the node }, …] */
+  function ends(e) {
+    const arms = meeting(e), all = everything(e), out = []; for (const a of arms) for (const who in WHO) { if (who == 'car' && !drives(a)) continue; for (const into of [true, false]) seatsOf(a.f, driving(a, into), who).forEach((lane, seat, l) => { const q = all.flatMap(q => [q.from, q.to]).find(s => s.line == a.i && s.end == a.end && s.lane == lane), cut = q ? q.cut : near4(a)(arms); out.push({ line: a.i, end: a.end, d: driving(a, into), into, who, seat, n: l.length, lane, cut, e: a.e, ...at(a.i, a.end, a.f.lanes[lane].o, cut) }); }); } return out;
+  }
+  return { links, around, everything, inside, ends, meeting: e => { const h = hubOf(e); return h < 0 ? [e] : nodes[h]; },
+    /* after a change of g.links alone */
+    again() { own = null; made.clear(); sound.length = 0; }, cut(line, end, lane) { if (inside(line) && car(formOf(line).lanes[lane])) return Infinity; for (const q of around(end ? g.to[line] : g.from[line])) for (const s of [q.from, q.to]) if (s.line == line && s.end == end && s.lane == lane) return s.cut; return 0; } };
 }
