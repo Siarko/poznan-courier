@@ -4,7 +4,7 @@ import { THINGS as SMALL, SIDE, CELL, gone, masks, models, folders, objects, obj
 import { poseOf, UPRIGHT, tilted, matrixOf, anglesOf, times, across } from '../pose.js';
 import { voxelizeBuilding } from '../building-model.js';
 import { FH } from '../tile.js';
-import { KIND_NAMES, groupOf, newId } from './names.js';
+import { KIND_NAMES, groupOf, newId } from './names.js'; import { outlineIn, roofFor } from './footprint.js';
 const R = 9000, T = 500, { hypot, abs, round, floor } = Math, cm = v => round(v * 100) / 100, SITE_KEYS = Object.keys(SITES).filter(k => !isBridge(k)), UNSEEN = ['fountain', 'traffic_light', 'crossing'], TALL = ['pylon', 'chimney', 'mast'], VARIED = ['tree', 'parked_car', 'bush', 'dark_bush', 'flowers', 'tall_grass', 'boulder'];
 const SMALL_KEYS = { tree: 't', lamp: 'o', bus_stop: 'u', parked_car: 'c', bench: 'b', waste_basket: 'k', bollard: 'l', catenary_mast: 'x', ...Object.fromEntries(THINGS.z.kinds.map((k, i) => [k, 'z' + i])) };
 export const turned = v => ((round(v * 10) % 3600 + 3600) % 3600) / 10;
@@ -69,10 +69,22 @@ export function createObjects({ city, history, changed, titleOf = o => o.name, r
   const storeys = (o, height) => Math.max(1, Math.min(90, round(height * (o.q.floors || 1) / o.q.height)));
 
   /* ---- changes, each one step of the history ---- */
-  const write = next => { const m = new Map(objects); for (const [id, e] of next) e ? m.set(id, e) : m.delete(id); city.setObjects([...m.values()]); };
+  const swapped = new Map(); // buildings that became models in this step
+  function write(next, lost = null) {
+    const m = new Map(objects); for (const [id, e] of next) e ? m.set(id, e) : m.delete(id);
+    if (swapped.size || lost?.size) for (const g of groups()) { if (!m.has(g.id)) continue; const items = g.items.filter(id => !lost?.has(id)).map(id => swapped.get(id) || id); if (items.length < 2) m.delete(g.id); else if (items.some((id, i) => id != g.items[i])) m.set(g.id, { ...g, items }); } swapped.clear(); city.setObjects([...m.values()]);
+  }
+  /* ---- groups: { id, kind: 'group', name, items: ids, tiles: whose files know the items }; an object is in one at most ---- */
+  const groups = () => [...objects.values()].filter(q => q.kind == 'group'), groupAt = id => groups().find(g => g.items.includes(id)) || null, tilesOfGroup = g => [...new Set([...g.tiles, ...g.items.flatMap(id => objects.has(id) ? tilesOf(objects.get(id)) : [])])];
+  /* get() knows only the items of tiles that were listed */
+  const loadGroup = async g => { await Promise.all(tilesOfGroup(g).map(loadTile)); tilesOfGroup(g).forEach(list); };
+  const grouped = (list, name) => ({ id: 'u:' + newId(), kind: 'group', name, items: list.map(o => o.id), tiles: [...new Set(list.map(o => o.home || o.tile))] });
+  function group(list) { const l = list.filter(o => !o.fixed); if (l.length < 2) return null; let n = 1; while (groups().some(g => g.name == 'Grupa ' + n)) n++; const g = grouped(l, 'Grupa ' + n); history.begin('Zgrupowanie'); write([], new Set(g.items)); write([[g.id, g]]); changed(); return g; }
+  function ungroup(l) { if (!l.length) return; history.begin('Rozgrupowanie'); write(l.map(g => [g.id, null])); changed(); }
+  function renameGroup(g, name) { history.begin('Nazwa grupy'); write([[g.id, { ...g, name }]]); changed(); }
   function editFor(o, p) {
     const at = { x: cm(p.x), z: cm(p.z), y: p.y == null ? null : cm(p.y), rot: turned(p.rot) }, more = {}; for (const k in UPRIGHT) more[k] = p[k] ?? UPRIGHT[k]; for (const k of ['height', 'floors']) if (p[k] != null) more[k] = p[k]; if (!o.first) { const r = { ...o.edit, ...at, ...more }; for (const k in UPRIGHT) if (r[k] == UPRIGHT[k]) delete r[k]; return r; } const { x, z, y, rot, ...set } = o.edit?.set || {}, { x: _, z: __, y: ___, rot: ____, ...was } = o.edit?.was || {}, f = o.first;
-    if (abs(at.x - f.x) > .004 || abs(at.z - f.z) > .004) { set.x = at.x; set.z = at.z; was.x = f.x; was.z = f.z; } if (abs(at.rot - turned(f.rot)) > .04) { set.rot = at.rot; was.rot = f.rot; } if (at.y !== f.y) { set.y = at.y; was.y = f.y; } for (const k in more) { const v = UPRIGHT[k] ?? o.was?.[k] ?? null; if (more[k] === v) { delete set[k]; delete was[k]; } else { set[k] = more[k]; was[k] = v; } } return Object.keys(set).length ? { id: o.id, ...(o.home && { home: o.home }), set, was } : null;
+    if (set.outline || abs(at.x - f.x) > .004 || abs(at.z - f.z) > .004) { set.x = at.x; set.z = at.z; was.x = f.x; was.z = f.z; } if (abs(at.rot - turned(f.rot)) > .04) { set.rot = at.rot; was.rot = f.rot; } if (at.y !== f.y) { set.y = at.y; was.y = f.y; } for (const k in more) { const v = UPRIGHT[k] ?? o.was?.[k] ?? null; if (more[k] === v) { delete set[k]; delete was[k]; } else { set[k] = more[k]; was[k] = v; } } return Object.keys(set).length ? { id: o.id, ...(o.home && { home: o.home }), set, was } : null;
   }
   /* Puts a model of voxels in the place of a building, within a step already begun; returns the edit that takes the building away.
      p: as in place(); p.along: its angles are counted from the walls, not from the axes the building has on the map */
@@ -82,39 +94,43 @@ export function createObjects({ city, history, changed, titleOf = o => o.name, r
     city.addModel(id, { model: key, x: cm(p?.x ?? o.x), z: cm(p?.z ?? o.z), y, ...poseOf({ ...at, scale: p?.scale ? p.scale / o.scale : 1 }), rot: turned(at.rot) });
     /* on the ground a model stands at the average height around it, a building at that of its door */
     if (y == null) { const s = SITES[siteOf(id)], l = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) l.push(H(o.x + i * s.r * .4, o.z + j * s.r * .4)); const up = round((foot - l.reduce((a, b) => a + b) / 9) / v.S); if (up) city.setShape(key, { ...shapes.get(key), lo: [v.lo[0], v.lo[1] + up, v.lo[2]] }); }
-    replacedBy(o.id, 'u:' + id); return o.first ? { id: o.id, home: o.home, gone: true } : null;
+    swapped.set(o.id, 'u:' + id); replacedBy(o.id, 'u:' + id); return o.first ? { id: o.id, home: o.home, gone: true } : null;
   }
   function toModel(o) { history.begin('Zamiana na model'); write([[o.id, solidify(o)]]); changed(); }
   /* changes: [[record, { x, z, y, rot, pitch, roll, scale, and height, floors when they change }]] */
   function place(changes, name = 'Przesunięcie') { history.begin(name); const next = []; for (const [o, p] of changes) { if (o.fixed) continue; if (o.kind == 'building' && tilted(p)) next.push([o.id, solidify(o, p)]); else if (o.kind == 'model') city.addModel(o.id.slice(2), { model: o.q.model, x: cm(p.x), z: cm(p.z), y: p.y == null ? null : cm(p.y), rot: turned(p.rot), ...poseOf(p) }); else next.push([o.id, editFor(o, p)]); } if (next.length) write(next); changed(); }
   /* other properties: height, floors, wall, cover, texture… */
   function set(list, change, name = 'Zmiana budynku') {
-    history.begin(name); write(list.filter(o => o.q && !o.k).map(o => { const props = typeof change == 'function' ? change(o) : change; if (!o.first) return [o.id, { ...o.edit, ...props }]; const next = { ...o.edit?.set }, was = { ...o.edit?.was }; for (const k in props) { const v = o.was[k] ?? null; if (props[k] === v) { delete next[k]; delete was[k]; } else { next[k] = props[k]; was[k] = v; } } return [o.id, Object.keys(next).length ? { id: o.id, home: o.home, set: next, was } : null]; })); changed();
+    history.begin(name); write(list.filter(o => o.q && !o.k).map(o => { const props = typeof change == 'function' ? change(o) : change; if (!o.first) return [o.id, { ...o.edit, ...props }]; const next = { ...o.edit?.set }, was = { ...o.edit?.was }; for (const k in props) { const place = k == 'x' || k == 'z', v = place ? o.first[k] : o.was[k] ?? null; if (props[k] === v && !place) { delete next[k]; delete was[k]; } else { next[k] = props[k]; was[k] = v; } } return [o.id, Object.keys(next).length ? { id: o.id, home: o.home, set: next, was } : null]; })); changed();
+  }
+  /* rings: the outline as it should be on the map; returns false when the roof no longer fits and became flat */
+  function reshape(o, rings, { faces = o.q.faces, name = 'Zmiana obrysu' } = {}) {
+    const p = outlineIn(o.q, rings), pitched = o.q.ridge && o.q.roof != 'flat', roof = pitched && roofFor(p.outline, o.q.roof, { along: o.q.ridge[4], height: o.q.roofHeight }); set([o], { ...p, ...(pitched && (roof || roofFor(p.outline, 'flat'))), ...((faces || o.q.faces) && { faces: faces || null }) }, name); return !pitched || !!roof;
   }
   /* another look by lot, the shape stays; again(kind, shape) gives a place with such a look */
   const lookOf = o => o.q.look || [o.was.x, o.was.z], varied = o => !o.k && !o.fixed && VARIED.includes(o.kind);
   function relook(list, again) { set(list.filter(varied), o => ({ look: again(o.kind, city.shapeOf({ kind: o.kind, look: lookOf(o) })) }), 'Zmiana wyglądu'); }
   function remove(list, name = 'Usunięcie') {
     history.begin(name); const next = [], sites = [], holes = new Set(); for (const o of list) { if (o.kind == 'model') city.removeModel(o.id.slice(2)); else if (o.kind == 'landmark') { sites.push(o.k); if (o.edit) next.push([o.id, null]); } else if (o.fixed) { const u = floor((o.x + R) / CELL), v = floor((o.z + R) / CELL), k = floor(u / SIDE) + '_' + floor(v / SIDE); history.keep(k); const m = masks.get(k)?.slice() || new Uint8Array(SIDE * SIDE); m[v % SIDE * SIDE + u % SIDE] |= SMALL; masks.set(k, m); holes.add(k); city.applyCuts([o.x, o.z, o.x, o.z], [k]); } else next.push([o.id, o.first ? { id: o.id, home: o.home, gone: true } : null]); }
-    if (next.length) write(next); if (sites.length) city.setGone({ ...gone, sites: [...gone.sites, ...sites] }); changed();
+    const lost = new Set(list.map(o => o.id)); if (next.length || groups().some(g => g.items.some(id => lost.has(id)))) write(next, lost); if (sites.length) city.setGone({ ...gone, sites: [...gone.sites, ...sites] }); changed();
   }
   /* a copy of an object that may be kept after the original is gone */
   function template(o) {
     if (o.fixed) return null; const at = { x: o.x, z: o.z, y: o.y, rot: o.rot, ...poseOf(o) }; if (o.k) return { kind: 'model', model: o.kind == 'model' ? o.q.model : 'landmark:' + o.k, ...at }; const { id, home, sits, set, was, ...q } = o.q; if (!q.outline && !q.line) q.look ||= lookOf(o); if (q.outline && q.seed == null) q.seed = o.q.seed; return { ...q, ...at };
   }
-  /* returns the ids of what was added */
-  function add(templates, name = 'Wstawienie') { history.begin(name); const next = [], ids = []; for (const q of templates) { const id = newId(); ids.push('u:' + id); if (q.kind == 'model') city.addModel(id, { model: q.model, x: cm(q.x), z: cm(q.z), y: q.y ?? null, rot: q.rot, ...poseOf(q) }); else next.push(['u:' + id, { id: 'u:' + id, ...q, x: cm(q.x), z: cm(q.z) }]); } if (next.length) write(next); changed(); return ids; }
+  /* returns the ids of what was added; of: the group that a template was taken with */
+  function add(templates, name = 'Wstawienie') { history.begin(name); const next = [], ids = [], sets = new Map(); for (const { of, ...q } of templates) { const id = newId(); ids.push('u:' + id); if (of) sets.set(of, [...(sets.get(of) || []), { id: 'u:' + id, tile: homeOf(q.x, q.z) }]); if (q.kind == 'model') city.addModel(id, { model: q.model, x: cm(q.x), z: cm(q.z), y: q.y ?? null, rot: q.rot, ...poseOf(q) }); else next.push(['u:' + id, { id: 'u:' + id, ...q, x: cm(q.x), z: cm(q.z) }]); } for (const [g, l] of sets) if (l.length > 1) { const copy = grouped(l, g.name); next.push([copy.id, copy]); } if (next.length) write(next); changed(); return ids; }
   /* puts objects of the map back as they were; ids, because removed ones have no record */
   function revert(ids, name = 'Przywrócenie z mapy') {
     history.begin(name); const next = [], sites = ids.map(landmarkOf).filter(k => k && gone.sites.has(k)); for (const id of ids) { if (id.startsWith('u:') && models.has(id.slice(2))) city.removeModel(id.slice(2)); else if (objects.has(id)) next.push([id, null]); }
-    if (next.length) write(next); if (sites.length) city.setGone({ ...gone, sites: [...gone.sites].filter(k => !sites.includes(k)) }); changed();
+    const lost = new Set(ids.filter(id => id.startsWith('u:'))); if (next.length || groups().some(g => g.items.some(id => lost.has(id)))) write(next, lost); if (sites.length) city.setGone({ ...gone, sites: [...gone.sites].filter(k => !sites.includes(k)) }); changed();
   }
   const landmarks = () => SITE_KEYS.filter(k => !SITES[k].added && !gone.sites.has(k)).map(landmark), placed = () => [...models.keys()].filter(id => SITES[siteOf(id)]).map(model);
   return {
     known: key => files.has(key), loaded: () => files.keys(), curves: key => files.get(key)?.curves || [],
     /* the object of the map that an edit changes, if its file is loaded */
     original(e) { const f = files.get(e.home); if (!f || e.kind) return null; for (const k in f.rows) { const q = f.rows[k].find(q => q.id == e.id); if (q) return q; } return null; },
-    list, load, loadTile, ready, get, tileFor, ofBuilding, ofThing, ofTall, drawn, heightOf, heightNow, canTilt, canScale, sized, storeys, place, toModel, set, remove, relook, varied, template, add, revert, landmarks, placed, landmark, model,
+    list, load, loadTile, ready, get, tileFor, ofBuilding, ofThing, ofTall, drawn, heightOf, heightNow, canTilt, canScale, sized, storeys, place, toModel, set, reshape, group, ungroup, renameGroup, groups, groupAt, loadGroup, remove, relook, varied, template, add, revert, landmarks, placed, landmark, model,
     /* a building whose place is taken by a landmark is in the data but not on the map */
     shown: o => o.kind != 'building' || !!o.edit || !replaced([, , , , , , , , , o.q.outline[0].map(v => v * 10)], 0, 0, SITE_KEYS),
     of(l) { return l.s.added ? model(l.s.added) : isBridge(l.k) ? null : landmark(l.k); },
