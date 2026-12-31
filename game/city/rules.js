@@ -6,7 +6,8 @@
 import { isCurve, after } from './roads.js';
 export const USERS = { car: 1, walk: 2, bike: 4, tram: 8, rail: 16, bus: 32 }, DENIED = ['car', 'bus', 'bike']; // bits of `allow` in graph.js; whom a new ban of a turn concerns
 const { hypot, abs, max } = Math, NEAR = 1.5;
-export const isUse = q => q.kind == 'use', isTurn = q => q.kind == 'turn', isMover = q => q.kind == 'mover', isRule = q => isUse(q) || isTurn(q) || isMover(q);
+export const isJoin = q => q.kind == 'join'; // { id: 'join', kind: 'join', size: gaps up to so many metres are filled, except: [[x, z], …] }
+export const isUse = q => q.kind == 'use', isTurn = q => q.kind == 'turn', isMover = q => q.kind == 'mover', isRule = q => isUse(q) || isTurn(q) || isMover(q) || isJoin(q);
 /* own kinds of traffic among the edits, with their bits */
 export const MOST_MOVERS = 24, moversOf = edits => [...edits].filter(isMover).sort((a, b) => a.id < b.id ? -1 : 1).slice(0, MOST_MOVERS).map((q, i) => ({ id: q.id, name: q.name, speed: q.speed, bit: 64 << i }));
 export const bitOf = (k, movers = []) => USERS[k] || movers.find(q => q.id == k)?.bit || 0, bitsOf = (l, movers) => l.reduce((n, k) => n | bitOf(k, movers), 0);
@@ -15,7 +16,7 @@ export const allowed = (bits, allow = {}, movers) => { for (const k in allow) { 
 export const empty = q => !q.closed && !q.speed && q.rank == null && !q.tags?.length && !Object.keys(q.allow || {}).length;
 export function checkRule(q) {
   const place = p => Array.isArray(p) && p.length == 4 && p.every(Number.isFinite), words = l => Array.isArray(l) && l.every(k => typeof k == 'string');
-  if (isMover(q) ? !(typeof q.name == 'string' && q.name && q.speed > 0) : isTurn(q) ? !([q.x, q.z].every(Number.isFinite) && place(q.from) && place(q.to) && words(q.deny)) : typeof q.way != 'string' || !Array.isArray(q.spots) || !q.spots.every(place) || q.speed != null && !(q.speed > 0) || q.rank != null && ![0, 1, 2, 3, 4].includes(q.rank) || q.tags && !words(q.tags)) throw new Error('damaged rule ' + q.id);
+  if (isJoin(q) ? !(q.size > 0) || q.except && !(Array.isArray(q.except) && q.except.every(p => Array.isArray(p) && p.length == 2 && p.every(Number.isFinite))) : isMover(q) ? !(typeof q.name == 'string' && q.name && q.speed > 0) : isTurn(q) ? !([q.x, q.z].every(Number.isFinite) && place(q.from) && place(q.to) && words(q.deny)) : typeof q.way != 'string' || !Array.isArray(q.spots) || !q.spots.every(place) || q.speed != null && !(q.speed > 0) || q.rank != null && ![0, 1, 2, 3, 4].includes(q.rank) || q.tags && !words(q.tags)) throw new Error('damaged rule ' + q.id);
 }
 /* a turn people decided about, instead of what the map says about it */
 const settled = (bans, own) => { const out = []; for (let k = 0; k < bans.length; k += 5) if (own.slice(0, 4).some((v, i) => v != bans[k + i])) out.push(...bans.slice(k, k + 5)); if (own[4]) out.push(...own); return out; };

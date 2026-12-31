@@ -22,7 +22,7 @@ export function createPathTool({ network, history, city, edits, changed, note })
     hover(at, p) { ghost = at && p ? place(at, p) : null; show(); }, back() { points.pop(); show(); },
     finish() { if (points.length < 2) { if (points.length) note('Ścieżka potrzebuje co najmniej dwóch punktów.'); return null; } const l = points; this.cancel(); return build(l, last); }, cancel() { points = []; ghost = null; show(); }, used(l) { if (l.length) last = l; },
     /* fills the gap between the end of a path and the way it does not reach */
-    bridge(p) { const g = network.graph, near = network.nearestLine(p.x2, p.z2, p.line), f = network.form(p.line), use = ['walk', 'bike'].filter((k, i) => f.allow & [2, 4][i]); return build([{ x: p.x, z: p.z, tie: g.ids[g.way[p.line]] }, { x: p.x2, z: p.z2, ...(near != null && { tie: g.ids[g.way[near]] }) }], use, 'Połączenie przerwy'); },
+    bridge(p) { const g = network.graph, f = network.form(p.line), use = ['walk', 'bike'].filter((k, i) => f.allow & [2, 4][i]); return build([{ x: p.x, z: p.z, tie: g.ids[g.way[p.line]] }, { x: p.x2, z: p.z2, ...(p.to && { tie: p.to }) }], use, 'Połączenie przerwy'); },
     ground,
   };
 }

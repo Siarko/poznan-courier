@@ -1,7 +1,7 @@
 /* Finding the way over a network of lines: the nearest line, the best route, the distance from everywhere to one place, moving along a route. The networks come from streetsWeb and graphWeb.
    Metres of the map and seconds. No three.js: it runs in a worker and in node.
    web: { m, from, to, len, start, px, pz, py, along, X, Y, Z, near, joints } with the points start[i] … start[i + 1] of the line i, along = metres from the start of its line, py and Y NaN = on the ground; info(i), allow(i), dir(i), shut[i] = closed */
-import { CAR, WALK, BIKE, TRAM, RAIL, BUS } from './graph.js'; import { classOf } from './roads.js'; import { DRIVE as MEAN, pace, GUESTS } from './laws.js';
+import { CAR, WALK, BIKE, TRAM, RAIL, BUS } from './graph.js'; import { classOf } from './roads.js'; import { DRIVE as MEAN, pace, GUESTS } from './laws.js'; import { squareFinder, sees, straighten, around } from './squares.js';
 const { min, max, abs, hypot, atan2, floor, ceil, PI } = Math, CELL = 60, N = 304, HALF = N / 2; // cells of 60 m cover the map and a margin
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => { a = (a + PI) % (2 * PI); return a < 0 ? a + PI : a - PI; };
 
@@ -32,7 +32,7 @@ export function streetsWeb(E, bans = []) {
 export function graphWeb(g) {
   const m = g.from.length, made = new Map(), form = i => g.forms[g.form[i]], along = new Float32Array(g.px.length), Y = new Float32Array(g.X.length).fill(NaN); for (let i = 0; i < m; i++) { for (let k = g.start[i] + 1; k < g.start[i + 1]; k++) along[k] = along[k - 1] + hypot(g.px[k] - g.px[k - 1], g.pz[k] - g.pz[k - 1]); for (const [e, k] of [[g.from[i], g.start[i]], [g.to[i], g.start[i + 1] - 1]]) if (Number.isNaN(Y[e])) Y[e] = g.py[k]; }
   const info = i => { let q = made.get(i); if (!q) { const f = form(i), l = f.driven ? f.lanes.filter(l => l.kind == 'lane' || l.kind == 'bus') : f.lanes; made.set(i, q = { ...f, i, id: g.ids[g.way[i]], type: g.types[g.way[i]], name: g.names[g.way[i]], on: g.on[i], L: g.len[i], w: max(...l.map(l => l.o + l.width / 2)) - min(...l.map(l => l.o - l.width / 2)), one: f.dir ? 1 : 0 }); } return q; };
-  return { m, from: g.from, to: g.to, len: g.len, start: g.start, px: g.px, py: g.py, pz: g.pz, along, X: g.X, Y, Z: g.Z, near: g.near, joints: g.joints, shut: new Uint8Array(m), movers: g.movers || [], top: (g.top || 0) / 3.6, bans: banned(g.bans || []), info, form: i => g.form[i], forms: g.forms, allow: i => form(i).allow, dir: i => form(i).dir };
+  return { m, from: g.from, to: g.to, len: g.len, start: g.start, px: g.px, py: g.py, pz: g.pz, along, X: g.X, Y, Z: g.Z, near: g.near, joints: g.joints, shut: new Uint8Array(m), movers: g.movers || [], top: (g.top || 0) / 3.6, bans: banned(g.bans || []), squares: g.squares || [], lost: i => !!g.piece?.[i] && form(i).square && !form(i).made, info, form: i => g.form[i], forms: g.forms, allow: i => form(i).allow, dir: i => form(i).dir };
 }
 
 /* pieces of lines in cells: seg = number of the point where the piece ends, owner = its line */
@@ -45,9 +45,9 @@ function createHeap() {
 }
 
 /* ---- a route: { p: [[x, y, z, info of its line, number of lines meeting there, 0 = not a node, 1 = along that line or -1 = against], …], l: metres to each point, L, turns: [[metres, angle, positive = right], …] } ---- */
-const AT = [0, 0, 0, 0, 1, 0, null];
-/* [x, y, z, direction x, z, slope, info of the line] s metres from the start; the same array every time */
-export function along(R, s) { s = clamp(s, 0, R.L); let a = 1, b = R.p.length - 1; while (a < b) { const m = (a + b) >> 1; if (R.l[m] < s) a = m + 1; else b = m; } const u = R.p[a - 1], v = R.p[a], L = R.l[a] - R.l[a - 1] || 1e-6, t = (s - R.l[a - 1]) / L; AT[0] = u[0] + (v[0] - u[0]) * t; AT[1] = u[1] + (v[1] - u[1]) * t; AT[2] = u[2] + (v[2] - u[2]) * t; AT[3] = (v[0] - u[0]) / L; AT[4] = (v[2] - u[2]) / L; AT[5] = (v[1] - u[1]) / L; AT[6] = v[3]; return AT; }
+const AT = [0, 0, 0, 0, 1, 0, null, 1];
+/* [x, y, z, direction x, z, slope, info of the line, 1 along it or -1] s metres from the start; the same array every time */
+export function along(R, s) { s = clamp(s, 0, R.L); let a = 1, b = R.p.length - 1; while (a < b) { const m = (a + b) >> 1; if (R.l[m] < s) a = m + 1; else b = m; } const u = R.p[a - 1], v = R.p[a], L = R.l[a] - R.l[a - 1] || 1e-6, t = (s - R.l[a - 1]) / L; AT[0] = u[0] + (v[0] - u[0]) * t; AT[1] = u[1] + (v[1] - u[1]) * t; AT[2] = u[2] + (v[2] - u[2]) * t; AT[3] = (v[0] - u[0]) / L; AT[4] = (v[2] - u[2]) / L; AT[5] = (v[1] - u[1]) / L; AT[6] = v[3]; AT[7] = v[5] || 1; return AT; }
 /* where on the route is the place nearest to x, z: [metres from the start, distance]; it looks from `back` metres before s0 to `fwd` after it */
 export function project(R, x, z, s0, back = 40, fwd = 160) { let bd = 1e9, bs = s0; for (let i = 1; i < R.p.length; i++) { if (R.l[i] < s0 - back) continue; if (R.l[i - 1] > s0 + fwd) break; const u = R.p[i - 1], v = R.p[i], dx = v[0] - u[0], dz = v[2] - u[2], t = clamp(((x - u[0]) * dx + (z - u[2]) * dz) / (dx * dx + dz * dz || 1), 0, 1), d = hypot(x - u[0] - dx * t, z - u[2] - dz * t); if (d < bd) { bd = d; bs = R.l[i - 1] + (R.l[i] - R.l[i - 1]) * t; } } return [bs, bd]; }
 export function pathFrom(p) {
@@ -55,9 +55,13 @@ export function pathFrom(p) {
   const dir = (s0, s1) => { const a = along(R, s0), x = a[0], z = a[2], b = along(R, s1); return atan2(b[0] - x, b[2] - z); }; let last = -99;
   for (let i = 1; i < p.length - 1; i++) { if (p[i][4] < 3) continue; const s = l[i], t = wrap(dir(s + 4, s + 18) - dir(s - 18, s - 4)); if (abs(t) > .6 && s - last > 22) { R.turns.push([s, -t]); last = s; } } return R;
 }
-/* moves along a route: step(seconds) → { x, y, z, dx, dz, s, line, done }, the same object every time. side: metres to the right of the lines, or a function of the line; ground(x, z): height where the line has none */
+/* metres to the right of a line for someone who goes along it (d = 1) or back: on the pavement or the lane for bikes, by the left edge of a street without a pavement, on the right half of a path */
+export function sideOf(q, use, d = 1) {
+  if (q.square || q.own) return 0; const l = q.lanes, best = l.filter(k => k.kind == (use == 'bike' ? 'cycle' : 'walk') && (use != 'bike' || !k.dir || k.dir == d)).sort((a, b) => (b.o - a.o) * d)[0]; if (best) return best.o * d + (best.dir ? 0 : min(.6, best.width / 4)); const right = max(...l.map(k => (k.o + d * k.width / 2) * d)), left = max(...l.map(k => (d * k.width / 2 - k.o) * d)); return q.driven ? use == 'bike' ? right - .8 : .5 - left : min(.6, right / 2);
+}
+/* moves along a route: step(seconds) → { x, y, z, dx, dz, s, line, done }, the same object every time. side: metres to the right of the lines, or a function of the line, or 'walk' or 'bike' for the usual place of those, reached smoothly; ground(x, z): height where the line has none */
 export function follow(path, { speed = 1.35, side = 0, from = 0, ground = () => 0, rise = () => 0 } = {}) {
-  const offset = typeof side == 'function' ? side : () => side, o = { x: 0, y: 0, z: 0, dx: 0, dz: 1, s: from, line: null, done: false, speed, step(dt) { o.s = min(path.L, o.s + o.speed * dt); o.done = o.s >= path.L; const p = along(path, o.s), w = offset(p[6]); o.x = p[0] - p[4] * w; o.z = p[2] + p[3] * w; o.y = Number.isNaN(p[1]) ? ground(o.x, o.z) : p[1] + rise(o.x, o.z, p[1]); o.dx = p[3]; o.dz = p[4]; o.line = p[6]; return o; } }; return o.step(0), o;
+  const usual = typeof side == 'string', offset = typeof side == 'function' ? side : () => side; let w = null; const o = { x: 0, y: 0, z: 0, dx: 0, dz: 1, s: from, line: null, done: false, speed, step(dt) { o.s = min(path.L, o.s + o.speed * dt); o.done = o.s >= path.L; let p = along(path, o.s); if (usual) { const want = sideOf(p[6], side, p[7]), most = o.speed * dt * .5; w = w == null ? want : w + clamp(want - w, -most, most); const [x, , z] = along(path, o.s + .8), q = along(path, o.s - .8), dx = x - q[0], dz = z - q[2], l = hypot(dx, dz); p = along(path, o.s); if (l > .3) { p[3] = dx / l; p[4] = dz / l; } } else w = offset(p[6]); o.x = p[0] - p[4] * w; o.z = p[2] + p[3] * w; o.y = Number.isNaN(p[1]) ? ground(o.x, o.z) : p[1] + rise(o.x, o.z, p[1]); o.dx = p[3]; o.dz = p[4]; o.line = p[6]; return o; } }; return o.step(0), o;
 }
 
 export function createRouter(web, { ground = null, rise = null } = {}) {
@@ -71,13 +75,22 @@ export function createRouter(web, { ground = null, rise = null } = {}) {
     const key = use + '/' + (avoid || []).join(); let t = tables.get(key); if (!t) { t = new Float64Array(web.forms.length * 2); web.forms.forEach((q, k) => { for (const d of [1, -1]) t[k * 2 + (d < 0)] = q.allow & u.bit ? f(q, d) * (slow ? slow(q) : 1) : Infinity; }); tables.set(key, t); } return (i, d) => shut[i] ? Infinity : t[web.form(i) * 2 + (d < 0)];
   }
 
-  /* { line, i: point where the piece ends, s: metres along the line, x, y, z, d: distance, info }, or null. It looks at least `reach` metres around; y tells a viaduct from the street under it */
+  /* never a square of the map that nothing leads to. { line, i: point where the piece ends, s: metres along the line, x, y, z, d: distance, info }, or null. It looks at least `reach` metres around; y tells a viaduct from the street under it */
   function nearest(x, z, { use = 'street', y = null, reach = 120, accept = null } = {}) {
-    grid ||= gridOf(web); const ok = usable(use), r = ceil(reach / CELL), I = floor(x / CELL) + HALF, J = floor(z / CELL) + HALF; let bd = 1e9, best = null;
+    const free = within(x, z, use, reach, accept, y); if (free) return free; grid ||= gridOf(web); const ok = usable(use), r = ceil(reach / CELL), I = floor(x / CELL) + HALF, J = floor(z / CELL) + HALF; let bd = 1e9, best = null;
     for (let i = max(0, I - r); i <= min(N - 1, I + r); i++) for (let j = max(0, J - r); j <= min(N - 1, J + r); j++) for (let c = grid.first[i * N + j]; c < grid.first[i * N + j + 1]; c++) {
-      const k = grid.seg[c], ax = px[k - 1], az = pz[k - 1], dx = px[k] - ax, dz = pz[k] - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1), X = ax + dx * t, W = az + dz * t; let d = hypot(x - X, z - W); if (d >= bd) continue; const line = grid.owner[c]; if (!ok(line) || accept && !accept(info(line))) continue;
+      const k = grid.seg[c], ax = px[k - 1], az = pz[k - 1], dx = px[k] - ax, dz = pz[k] - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1), X = ax + dx * t, W = az + dz * t; let d = hypot(x - X, z - W); if (d >= bd) continue; const line = grid.owner[c]; if (!ok(line) || web.lost?.(line) || accept && !accept(info(line))) continue;
       if (y != null) { const a = level(k - 1, X, W), h = a + (level(k, X, W) - a) * t; if (!Number.isNaN(h)) d += max(0, abs(y - h) - 1.5) * 4; if (d >= bd) continue; } bd = d; best = [line, k, t, X, W];
     } if (!best) return null; const [line, k, t, u, v] = best; return { line, i: k - start[line], s: ps[k - 1] + (ps[k] - ps[k - 1]) * t, x: u, y: py[k - 1] + (py[k] - py[k - 1]) * t, z: v, d: bd, info: info(line) };
+  }
+
+  /* squares are free to walk on: a place in one is used as it is, and the line is only where the search begins */
+  const areas = new Map((web.squares || []).map(q => [q.id, q])), squareAt = q => q?.square ? areas.get(q.id) : null; let finder = null, inner = null;
+  function within(x, z, use, reach, accept, y) {
+    const bit = uses[use].bit; if (!areas.size || !bit || y != null) return null; finder ||= squareFinder([...areas.values()].filter(q => !q.level)); const q = finder.at(x, z).map(l => l[0]).find(q => q.allow & bit); if (!q) return null;
+    if (!inner) { inner = new Map(); for (let i = 0; i < m; i++) if (web.forms[web.form(i)].square && !web.lost(i)) { const { id } = info(i); inner.has(id) ? inner.get(id).push(i) : inner.set(id, [i]); } }
+    let best = null, d = 1e9; const l = []; for (const i of inner.get(q.id) || []) { if (shut[i] || accept && !accept(info(i))) continue; const k = start[i], dx = px[k + 1] - px[k], dz = pz[k + 1] - pz[k], t = clamp(((x - px[k]) * dx + (z - pz[k]) * dz) / (dx * dx + dz * dz || 1), 0, 1), u = px[k] + dx * t, v = pz[k] + dz * t; l.push([hypot(x - u, z - v), i, t, u, v]); }
+    l.sort((a, b) => a[0] - b[0]); best = l.find(([, , , u, v]) => sees(q, [x, z], [u, v])) || l[0]; if (!best) return null; const [, i, t] = best; return { line: i, i: 1, s: len[i] * t, x, y: NaN, z, d: 0, info: info(i), free: true };
   }
 
   /* the part of a line from s0 to s1, in either direction */
@@ -103,7 +116,9 @@ export function createRouter(web, { ground = null, rise = null } = {}) {
       if (from[b] == n && c + inB < best && fits(b, 1)) { best = c + inB; end = s; way = 1; } if (to[b] == n && c + inBack < best && fits(b, -1)) { best = c + inBack; end = s; way = -1; }
       for (let k = near[n]; k < near[n + 1]; k++) { const j = joints[k]; if (j == i && from[j] != to[j]) continue; for (const e of from[j] == to[j] ? [1, -1] : [from[j] == n ? 1 : -1]) { const v = w(j, e); if (v == Infinity || !bend && seen[e > 0 ? to[j] : from[j]] == turn || stamp[j * 2 + (e < 0)] == -turn || !fits(j, e)) continue; put(j * 2 + (e < 0), c + len[j] * v + (toll ? toll(info(j), e) : 0), s); } }
     }
-    const out = [], ready = c => { const R = pathFrom(out); if (R) R.time = c; return R; }; if (direct <= best && direct < Infinity) { piece(a, A.s, B.s, out); return ready(direct); } if (end < 0) return null;
+    const out = [], ready = c => {
+      let p = out; if (areas.size) { const L = l => l.reduce((n, q, i) => i ? n + hypot(q[0] - l[i - 1][0], q[2] - l[i - 1][2]) : 0, 0), end = (P, q) => [P.x, NaN, P.z, info(P.line), 0, 1]; if (A.free) p = [end(A), ...p]; if (B.free) p = [...p, end(B)]; const was = L(p); p = straighten(p, squareAt); const home = A.free && B.free && squareAt(A.info), short = home && home == squareAt(B.info) && around(home, p[0], p.at(-1)); if (short) { const l = [p[0], ...short.map(([x, z]) => [x, NaN, z, B.info, 0, 1]), end(B)]; if (L(l) < L(p)) p = l; } if (p.some(q => q[3].square)) c -= (was - L(p)) / uses[use].fastest; }
+      const R = pathFrom(p); if (R) R.time = max(0, c); return R; }; if (direct <= best && direct < Infinity) { piece(a, A.s, B.s, out); return ready(direct); } if (end < 0) return null;
     const chain = []; let s = end; while (prev[s] >= 0) { chain.push(s); s = prev[s]; } chain.reverse(); piece(a, A.s, s & 1 ? 0 : La, out); for (const s of chain) piece(s >> 1, s & 1 ? len[s >> 1] : 0, s & 1 ? 0 : len[s >> 1], out); piece(b, way > 0 ? 0 : Lb, B.s, out); return ready(best);
   }
 
