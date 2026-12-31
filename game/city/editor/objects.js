@@ -2,7 +2,7 @@ import { SITES, isBridge, replaced } from '../landmarks.js';
 import { readBase, eachObject, settle, middleOf, tileOf, tilesOf, homeOf, known, THINGS, FENCES } from '../world.js';
 import { THINGS as SMALL, SIDE, CELL, gone, masks, models, folders, objects, objectsAt, shapes, cutAt, gates, gateAt, spanOf, WALLS as HOLES, siteOf, siteHome, angleOf, landmarkOf } from '../edits.js';
 import { poseOf, UPRIGHT, tilted, matrixOf, anglesOf, times, across } from '../pose.js';
-import { voxelizeBuilding } from '../building-model.js';
+import { voxelizeBuilding } from '../building-model.js'; import { Voxels, hexOf } from '../voxels.js';
 import { FH } from '../tile.js';
 import { KIND_NAMES, groupOf, newId } from './names.js'; import { outlineIn, roofFor } from './footprint.js';
 const R = 9000, T = 500, { hypot, abs, round, floor } = Math, cm = v => round(v * 100) / 100, SITE_KEYS = Object.keys(SITES).filter(k => !isBridge(k)), UNSEEN = ['fountain', 'traffic_light', 'crossing'], TALL = ['pylon', 'chimney', 'mast'], VARIED = ['tree', 'parked_car', 'bush', 'dark_bush', 'flowers', 'tall_grass', 'boulder'];
@@ -59,7 +59,7 @@ export function createObjects({ city, history, changed, titleOf = o => o.name, r
   const TALLEST = { pylon: 32, chimney: 45, mast: 28 }, LIMITS = o => o.kind == 'fence' ? [.4, 6] : o.kind == 'building' ? [1, 300] : [3, 300], within = (v, [a, b]) => Math.min(b, Math.max(a, v));
   /* height of what can be made taller by itself, or null */
   const heightNow = o => o.kind == 'building' ? o.q.height : o.kind == 'fence' ? o.q.height > .3 ? o.q.height : FH[FENCES.indexOf(o.q.type)] : TALLEST[o.kind] ? o.q.height > 2 ? o.q.height : TALLEST[o.kind] : null;
-  const canTilt = o => !o.fixed && (o.kind == 'building' || heightNow(o) == null), canScale = o => !o.fixed && o.kind != 'landmark' && !(o.kind == 'model' && landmarkOf(o.q.model)), outlined = o => o.kind == 'building';
+  const canTilt = o => !o.fixed && (o.kind == 'building' || heightNow(o) == null), canScale = o => !o.fixed, outlined = o => o.kind == 'building';
   /* what changes when an object gets `wide` times wider and `tall` times taller; things of one piece keep their proportions */
   function sized(o, wide, tall, height = heightNow(o)) {
     if (!canScale(o)) return {}; if (height == null) { const f = wide == 1 ? tall : wide; return { scale: within(round(o.scale * f * 1e3) / 1e3, [.05, 20]) }; } const r = {}; if (outlined(o) && wide != 1) r.scale = within(round(o.scale * wide * 1e3) / 1e3, [.05, 20]);
@@ -96,7 +96,14 @@ export function createObjects({ city, history, changed, titleOf = o => o.name, r
     if (y == null) { const s = SITES[siteOf(id)], l = []; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) l.push(H(o.x + i * s.r * .4, o.z + j * s.r * .4)); const up = round((foot - l.reduce((a, b) => a + b) / 9) / v.S); if (up) city.setShape(key, { ...shapes.get(key), lo: [v.lo[0], v.lo[1] + up, v.lo[2]] }); }
     swapped.set(o.id, 'u:' + id); replacedBy(o.id, 'u:' + id); return o.first ? { id: o.id, home: o.home, gone: true } : null;
   }
-  function toModel(o) { history.begin('Zamiana na model'); write([[o.id, solidify(o)]]); changed(); }
+  /* a landmark or its copy gets a shape of its own; returns the id of the model, or null while its voxels are on the way */
+  function release(o) {
+    const l = city.lm.L[o.k]; if (!l) return null; const from = o.kind == 'model' ? landmarkOf(o.q.model) : o.k, id = o.kind == 'model' ? o.id.slice(2) : newId(), key = newId(), v = new Voxels({ S: l.S, lo: l.lo, N: l.N, cells: l.cells, pal: l.pal.slice(4).map(hexOf), kinds: l.ty.slice(4) }).shape();
+    city.setShape(key, { name: o.name, author: '', licence: '', from, ...v }); if (folders.models) folders.models = folders.models.map(f => f.id == 'landmarks' ? { ...f, items: [...f.items, 'models:' + key] } : f); city.addModel(id, { model: key, x: o.x, z: o.z, y: o.y, rot: o.rot, ...poseOf(o) }); if (o.kind == 'model') return o.id;
+    swapped.set(o.id, 'u:' + id); replacedBy(o.id, 'u:' + id); write(o.edit ? [[o.id, null]] : []); city.setGone({ ...gone, sites: [...gone.sites, o.k] }); return 'u:' + id;
+  }
+  /* returns the id of the model */
+  function toModel(o) { if (o.kind != 'building' && !city.lm.L[o.k]) return null; history.begin('Zamiana na model'); let id; if (o.kind == 'building') { const edit = solidify(o); id = swapped.get(o.id); write([[o.id, edit]]); } else id = release(o); changed(); return id; }
   /* changes: [[record, { x, z, y, rot, pitch, roll, scale, and height, floors when they change }]] */
   function place(changes, name = 'Przesunięcie') { history.begin(name); const next = []; for (const [o, p] of changes) { if (o.fixed) continue; if (o.kind == 'building' && tilted(p)) next.push([o.id, solidify(o, p)]); else if (o.kind == 'model') city.addModel(o.id.slice(2), { model: o.q.model, x: cm(p.x), z: cm(p.z), y: p.y == null ? null : cm(p.y), rot: turned(p.rot), ...poseOf(p) }); else next.push([o.id, editFor(o, p)]); } if (next.length) write(next); changed(); }
   /* other properties: height, floors, wall, cover, texture… */

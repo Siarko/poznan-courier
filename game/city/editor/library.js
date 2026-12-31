@@ -2,7 +2,7 @@ import { SITES, isBridge } from '../landmarks.js';
 import { parse, loadTextures, voxelize } from '../bbmodel.js';
 import { SIZE } from '../wall-textures.js';
 import { models, folders, objects, shapes, textures, pictures, materials, MOST_TEXTURES, landmarkOf, keepPicture, packProject, unpackProject } from '../edits.js';
-import { usesOf, repeatOf } from '../surface.js'; import { newId, BUILT_NAMES, MAP_THINGS } from './names.js'; import { builtOf, builtKeys } from '../built-textures.js'; import { WALL, ROOF, LAND, ROAD } from '../tile.js'; import { STYLES, ENDS, linings, portals, liningOf, endingOf } from '../tunnel-styles.js'; import { looksOf } from '../tunnels.js'; import { pictureOf as drawnStyle } from './style-pictures.js'; import { kinds, STREETS, kindOf } from '../street-kinds.js'; import { SPANS, spans } from '../bridge-styles.js';
+import { usesOf, repeatOf } from '../surface.js'; import { newId, BUILT_NAMES, MAP_THINGS } from './names.js'; import { builtOf, builtKeys } from '../built-textures.js'; import { WALL, ROOF, LAND, ROAD, OWN } from '../tile.js'; import { STYLES, ENDS, linings, portals, liningOf, endingOf } from '../tunnel-styles.js'; import { looksOf } from '../tunnels.js'; import { pictureOf as drawnStyle } from './style-pictures.js'; import { kinds, STREETS, kindOf } from '../street-kinds.js'; import { SPANS, spans } from '../bridge-styles.js';
 const { min, max, round, floor, random } = Math, PIECE = 6, THING_OF = new Map(MAP_THINGS.map(q => [q.type || q.kind + (q.shape ?? ''), { ...q, built: true }])), DATA = new URL('../data/', import.meta.url), WRONG = { compressed: 'Ten plik jest skompresowany. Zapisz projekt w Blockbench jeszcze raz bez kompresji.', 'not a model': 'To nie jest projekt Blockbench (.bbmodel).', empty: 'W tym modelu nie ma widocznych części.' };
 export const SITE_KEYS = Object.keys(SITES).filter(k => !isBridge(k) && !SITES[k].added);
 
@@ -87,11 +87,15 @@ export function createLibrary({ city, history, note, changed, snap, streets }) {
     for (let i = 0; i < S * S; i++) { const at = from ? ((S - 1 - (i / S | 0)) * from.size + i % S) * 4 : 0; for (let k = 0; k < 3; k++) out.data[i * 4 + k] = seen((from ? linear(from.data[at + k]) / 255 : 1) * tint[k]); out.data[i * 4 + 3] = 255; }
     g.putImageData(out, 0, 0); thumbs.set(key, c.toDataURL()); return thumbs.get(key);
   }
+  /* a texture for weave() in voxels.js, with the metres it covers; hex: colour for those that take one */
+  function pixelsOf(key, hex_) {
+    const [w, h] = repeatOf(key), t = textures.get(key), q = builtOf(key), ground = q?.use == 'ground' && (q.land != null ? LAND[q.land] : ROAD[q.road]); return { ...city.wallPixels(t ? OWN + t.slot : q.layer), w, h, tint: t ? t.tint ? hex_ : null : ground || hex_ };
+  }
   /* address of the picture, if it is ready */
   const pictureUrl = e => isStyle(e) || isWay(e) ? drawnStyle(e, styleAt(e)) : e.type == 'textures' ? textures.has(e.key) ? pictures.get(textures.get(e.key).picture) : drawBuilt(e.key) : thumbs.get(pictureKey(e));
   function paint(e) { if (e.type == 'things') { let n = 0; const q = city.sample(templateOf(e, () => ++n * .618034 % 1)), k = pictureKey(e); thumbs.set(k, snap(q.mesh)); q.dispose(); arrived(k, thumbs.get(k)); return; } asked.set(++asks, pictureKey(e)); if (e.type == 'models') { const { source, ...shape } = shapes.get(e.key); painter.postMessage({ id: asks, shape }); } else painter.postMessage({ id: asks, landmark: e.key }); }
   return {
-    entryOf, modelOf, templateOf, lot, copiesOf, dressed, importModel, reshape, importTexture, copyTexture, copyStyle, restyle, rekind, addKind, styledBy, entryFor, describe, setMaterial, setFolders, discard, pictureOf: pictureUrl, paint, pictureKey, get painting() { return asked.size > 0; }, set onThumb(f) { arrived = f; },
+    entryOf, modelOf, templateOf, lot, copiesOf, dressed, importModel, reshape, importTexture, copyTexture, pixelsOf, copyStyle, restyle, rekind, addKind, styledBy, entryFor, describe, setMaterial, setFolders, discard, pictureOf: pictureUrl, paint, pictureKey, get painting() { return asked.size > 0; }, set onThumb(f) { arrived = f; },
     ofModel: model => landmarkOf(model) ? { type: 'landmarks', key: landmarkOf(model) } : { type: 'models', key: model },
     entries: kind => kind == 'streets' ? [...kinds.keys(), ...Object.keys(STREETS)].map(key => ({ type: 'streets', key })).concat([...spans.keys(), ...Object.keys(SPANS)].map(key => ({ type: 'spans', key }))) : kind == 'tunnels' ? [...[[linings, 'linings'], [portals, 'endings']].flatMap(([l, type]) => [...l.keys()].map(key => ({ type, key }))), ...Object.keys(STYLES).map(key => ({ type: 'linings', key })), ...Object.keys(ENDS).map(key => ({ type: 'endings', key }))] : kind == 'textures' ? [...textures.keys(), ...builtKeys].map(key => ({ type: 'textures', key })) : [...[...shapes.keys()].map(key => ({ type: 'models', key })), ...[...THING_OF.keys()].map(key => ({ type: 'things', key })), ...SITE_KEYS.map(key => ({ type: 'landmarks', key }))],
     example: async name => (await fetch(new URL('../examples/' + name, import.meta.url))).blob(),

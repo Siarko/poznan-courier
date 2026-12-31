@@ -15,11 +15,12 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
   2. Biblioteka z katalogami, obrót w każdej osi, skalowanie, budynek zamieniany na model: zrobione, czeka na ocenę M.
   3. Teren: pędzle, rampa, garby, malowanie nawierzchni: zrobione, czeka na ocenę M.
   4. Otwory z zakresem wysokości i tunele: zrobione, czeka na ocenę M.
-  5. Drogi, tory i mosty: krzywe z pasami, sprzątanie resztek i mosty zrobione, czekają na ocenę M; dalsze kroki niżej. 6. Budowanie od zera (budynek z obrysu, dziedzińce, dachy, rozsypywanie drzew) i grupy: zrobione, czeka na ocenę M. 7. Edycja kostek. 8. Nowe dane OpenStreetMap.
+  5. Drogi, tory i mosty: krzywe z pasami, sprzątanie resztek i mosty zrobione, czekają na ocenę M; dalsze kroki niżej. 6. Budowanie od zera (budynek z obrysu, dziedzińce, dachy, rozsypywanie drzew) i grupy: zrobione, czeka na ocenę M. 7. Edycja kostek w modelach, budynkach i zabytkach: zrobione, czeka na ocenę M. 8. Nowe dane OpenStreetMap.
 - Zostało z etapu 1: słup energetyczny przesuwa się bez przewodów; komin, maszt i słup nie mają podglądu w ruchu; sygnalizatory można tylko usuwać; ruch uliczny nie wie o przesuniętych obiektach.
 - Do sprawdzenia na prawdziwym modelu od M. Dotąd edytor widział tylko model próbny, napisany ręcznie według źródeł Blockbench.
 - Uwagi M z 2026-12-30, zrobione: szybsze wczytywanie, mapa 2D w rogu, drzewa, auta i słupy w bibliotece, malowanie teksturami (ściana, wszystkie ściany, cały budynek, rodzaj ścian w całym mieście; przesunięcie, obrót, skala, dopasowanie).
-- Tekstury, zostało: zabytki i modele Blockbench (etap 7). Balkony i gzymsy znikają pod teksturą, która nie jest ścianą z miasta.
+- Edycja kostek, zostało: wielkości kostki nie da się zmienić w gotowym modelu; nie ma zaznaczania i kopiowania fragmentu; mostów z własnym modelem nie da się edytować.
+- Tekstury: zabytki i modele maluje się narzędziem „Kostki”. Balkony i gzymsy znikają pod teksturą, która nie jest ścianą z miasta.
 - Otwory i tunele, zostało: tunele się nie rozgałęziają; pod budynkiem przechodzi, ale jego fundamentów nie widać; auta jeżdżą tunelem, gdy poprowadzi się nim drogę, przy wlocie nie ma skrzyżowań pod ziemią; tunel nie omija tuneli drogowych i garaży, na które trafi.
 - Tunel przez budynek (uwaga M z 2026-12-30): zrobiony przejazd. Po zburzeniu budynku obudowa przejazdu zostaje.
 - Tunele od nowa (życzenie M z 2026-12-30): krzywa z punktami przekroju (promień, wysokość nawierzchni), loft między nimi, style segmentów i zakończeń do tworzenia. Projekt zaakceptowany przez M 2026-12-30: https://claude.ai/artifact/5c64kqpakEe7rQ1UvNAiHm. Kroki: krzywa i punkty (zrobione, czeka na ocenę M), gotowe style (zrobione, czeka na ocenę M), edytor stylów (zrobiony, czeka na ocenę M), tunele drogowe z mapy (zrobione, czeka na ocenę M). Zostało w stylach: w portalu i jako słup można użyć tylko własnych modeli z kostek, nie zabytków ani rzeczy z mapy; modele w tunelu są niezniszczalne.
@@ -30,7 +31,7 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Budowanie i grupy, zostało: spadzisty dach tylko na budynku zbliżonym do prostokąta; do grupy nie należą ulice, mosty i tunele; grupy nie da się odłożyć do biblioteki; rozsypywanie modeli z kostek pokazuje je dopiero po puszczeniu przycisku.
 - Teren, zostało: nad tunelami drogowymi i garażami nie da się go zmieniać, a mosty nie idą za ziemią (etap 5).
 - Katalogi w bibliotece, zakraplacz (I) i kopia wbudowanej tekstury zrobione 2026-12-30.
-- Przechylanie w każdej osi i skalowanie zrobione 2026-12-30. Skalowanie zabytków dopiero w etapie 7.
+- Przechylanie w każdej osi i skalowanie zrobione 2026-12-30. Zabytki też się skalują (2026-12-31).
 - Budynek zamienia się na model z kostek przyciskiem albo przy pierwszym przechyleniu (2026-12-30). W budynkach powyżej ok. 100 m kostka ma ponad 20 cm, więc okna są mniej równe.
 - Z biblioteki nie da się postawić sygnalizatorów, przejść dla pieszych, przewodów i fontann; budynki z mapy się powiela, a nowe rysuje.
 - Zostało z atlasu: przekroje ulic (razem z drogami), wczytywanie z atlasu tylko modeli z okolicy (dziś wszystkie są w `edits.json`, warto przy kilkudziesięciu dużych).
