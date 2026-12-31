@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LAYERS, CELLS, PROBLEMS } from '../graph.js'; import { isCurve, beside, classOf } from '../roads.js'; import { objects as edits } from '../edits.js'; import { source } from '../data-source.js';
+import { LAYERS, CELLS, PROBLEMS } from '../graph.js'; import { isCurve, beside, classOf } from '../roads.js'; import { objects as edits } from '../edits.js'; import { source } from '../data-source.js'; import { createRouter, graphWeb, along } from '../routing.js';
 const { min, max, hypot, round, ceil, floor } = Math, CELL = 500, EDGE = 9000, NEAR = 450, MIDDLE = 1300, FAR = 5000, ARROWS = 380, KNOTS = 420, STEP = [6, 14, 40]; // metres: distances at which lanes, all lines and only streets and tracks are drawn; arrows and nodes; longest straight piece of a line laid on the ground at each of them
 export const USE = ['#58a8ff', '#9fb4cc', '#ffcb47', '#43e08a', '#ff5d78', '#c58bff'], TROUBLE = { gap: '#ff3b3b', piece: '#ff9d2e', trap: '#ff4fd8', end: '#c9d2de' };
 /* ways of colouring: [name, [[colour, meaning], …] or null for the colours of the layers, number of the colour for a line] */
@@ -70,11 +70,21 @@ export function createNetworkView({ above, cam, city, refresh, note }) {
   }
   /* ---- problems ---- */
   const marks = { parts: [], at: null, list: [] }, shownProblem = p => !p.minor && kinds[p.kind] && layers[LAYERS[p.layer]];
-  function mark() { const x = cam.position.x / K(), z = cam.position.z / K(), y = cam.position.y / K(); if (marks.at && hypot(marks.at[0] - x, marks.at[1] - z) < 150 && marks.at[2] == cells.size) return; drop(marks.parts); marks.at = [x, z, cells.size]; const far = min(2500, 700 + y * 2); marks.list = g.problems.filter(p => shownProblem(p) && hypot(p.x - x, p.z - z) < far).map(p => ({ p, at: place(p.x, ground(p.x, p.z), p.z), size: y - ground(x, z) > 500 ? -5 : -7, who: 1 << p.layer, ink: TROUBLE[p.kind] })); marks.parts = dotsOf(marks.list, 18); }
+  /* ---- a route tried out between two places ---- */
+  const trial = { on: false, use: 'car', avoid: [], from: null, to: null, path: null, back: null, parts: [] }; let router = null;
+  const finder = () => router ||= createRouter(graphWeb(g), { ground });
+  /* back: the way in the other direction, looked for when there is none in this one */
+  function solve() { const { from, to, use, avoid } = trial, find = q => q && finder().nearest(q.x, q.z, { use, reach: 200, accept: q.line == null ? null : l => l.i == q.line }) || q && finder().nearest(q.x, q.z, { use, reach: 200 }), A = trial.a = find(from), B = trial.b = find(to); trial.path = A && B ? finder().route(A, B, { use, avoid }) : null; trial.back = A && B && !trial.path ? finder().route(B, A, { use, avoid }) : null; trace(); }
+  function trace() {
+    drop(trial.parts); trial.parts = []; if (!g || !trial.on) return; const k = K(), q = bag(), R = trial.path || trial.back, own = [0, 0, 0, trial.path ? 0 : 1], y_ = p => (Number.isNaN(p[1]) ? ground(p[0], p[2]) : p[1]) + .6;
+    if (R) { const n = ceil(R.L / 12); for (let i = 1; i <= n; i++) { const p = along(R, R.L * (i - 1) / n).slice(), v = along(R, R.L * i / n); q.a.push(p[0] * k, y_(p) * k, p[2] * k); q.b.push(v[0] * k, y_(v) * k, v[2] * k); q.s.push(0, 0); q.look.push(...own); q.form.push(6, trial.path ? 0 : 2); q.owner.push(0); if (i % 5 == 3) { q.pa.push(...q.a.slice(-3)); q.pb.push(...q.b.slice(-3)); q.plook.push(0, 0, 0, 1); } } }
+    const dots = [[trial.a, trial.from, '#43e08a'], [trial.b, trial.to, '#ff5d5d']].filter(o => o[1]).map(([s, p, ink]) => ({ at: place((s || p).x, s && !Number.isNaN(s.y) ? s.y : ground((s || p).x, (s || p).z), (s || p).z), size: -9, who: 63, ink })); trial.parts = [...meshes(q, chosenLines, chosenArrows, 20), ...dotsOf(dots, 24)];
+  }
+  function mark() { const x = cam.position.x / K(), z = cam.position.z / K(), y = cam.position.y / K(); if (marks.at && hypot(marks.at[0] - x, marks.at[1] - z) < 150 && marks.at[2] == cells.size) return; drop(marks.parts); trace(); marks.at = [x, z, cells.size]; const far = min(2500, 700 + y * 2); marks.list = g.problems.filter(p => shownProblem(p) && hypot(p.x - x, p.z - z) < far).map(p => ({ p, at: place(p.x, ground(p.x, p.z), p.z), size: y - ground(x, z) > 500 ? -5 : -7, who: 1 << p.layer, ink: TROUBLE[p.kind] })); marks.parts = dotsOf(marks.list, 18); }
 
   /* ---- the graph ---- */
   function compute() {
-    clearTimeout(timer); if (!on || !stale || busy) return; stale = false; busy = true; worker ||= Object.assign(new Worker(new URL('../graph-worker.js', import.meta.url), { type: 'module' }), { onerror: e => { busy = false; note('Nie udało się policzyć sieci ruchu: ' + e.message, true); }, onmessage({ data }) { busy = false; if (data.error) { note('Nie udało się wczytać sieci ruchu: ' + data.error, true); return refresh(); } const was = chosen && named(); g = data.g; clear(); drop(hoverGlow); hoverGlow = []; hover = null; hovered = ''; choose(was ? found(was) : null); refresh(); if (stale) compute(); } });
+    clearTimeout(timer); if (!on || !stale || busy) return; stale = false; busy = true; worker ||= Object.assign(new Worker(new URL('../graph-worker.js', import.meta.url), { type: 'module' }), { onerror: e => { busy = false; note('Nie udało się policzyć sieci ruchu: ' + e.message, true); }, onmessage({ data }) { busy = false; if (data.error) { note('Nie udało się wczytać sieci ruchu: ' + data.error, true); return refresh(); } const was = chosen && named(); g = data.g; router = null; clear(); drop(hoverGlow); hoverGlow = []; hover = null; hovered = ''; choose(was ? found(was) : null); if (trial.from) solve(); refresh(); if (stale) compute(); } });
     worker.postMessage({ source, edits: [...edits.values()].filter(isCurve), turn: ++turn }); refresh();
   }
   /* what is chosen, in a form that outlives the graph */
@@ -104,6 +114,9 @@ export function createNetworkView({ above, cam, city, refresh, note }) {
     stale() { stale = true; clearTimeout(timer); if (on) timer = setTimeout(compute, 500); },
     setLayer(k, v) { layers[k] = v; sync(); }, setKind(k, v) { kinds[k] = v; marks.at = null; },
     setTint(k) { tint = k; U.pal.value = rgb(TINTS[k][1]?.map(c => c[0]) || USE); U.tint.value = TINTS[k][2] ? 1 : 0; for (const c of cells.values()) drop(c.parts); cells.clear(); },
+    trial, setTrial(set) { Object.assign(trial, set); if (g) solve(); refresh(); },
+    /* the first place begins a route, the second ends it, the third begins another */
+    tryAt(at, x, z) { const q = under(at), p = { x, z, line: q?.line }; if (!trial.from || trial.to) Object.assign(trial, { from: p, to: null }); else trial.to = p; if (g) solve(); refresh(); },
     choose(q) { choose(q); refresh(); }, pick(at) { choose(under(at)); refresh(); return chosen; }, under,
     /* once in a frame; at: the pointer, or null. Returns how many cells wait for their geometry */
     tick(at, size, ratio) {

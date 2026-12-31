@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { createCity } from './city.js';
 import { createTraffic } from './traffic.js';
-import { objects } from './edits.js'; import { createGarages } from './garage-view.js';
+import { objects } from './edits.js'; import { loadStreets } from './street-network.js'; import { createNetwork } from './navigation.js'; import { createGarages } from './garage-view.js';
 
 /* The whole map in one call. The caller owns the renderer, the light (sky.js) and the water (water.js).
    driver: position of the player as a live Vector3, whom vehicles give way to; without one pass the camera to cars.update().
+   The result has the layers and `network`: ways for everyone who moves, see navigation.js; it works without traffic too.
    Layers `traffic` and `garages` can be left out; signals are lit only with traffic.
    eager: load with several workers and a larger share of each frame, for a page that has nothing else to do.
    data: directory with the files of the map, or `blank:HEIGHT` for an empty world, see data-source.js; garages, landmarks and their names come only with Poznań.
@@ -23,10 +24,11 @@ export function createMap({ scene, coarse = false, scale = 1, water = null, driv
   const none = () => { }, city = createCity({ scene, coarse, scale, water, garages, edits, data, eager });
   Object.assign(city, { debris: effects.debris || null, part: effects.part || null, rumble: effects.rumble, onFell: effects.fell || none, onCollapse: effects.collapse || none });
   const halls = garages ? createGarages({ scene, city, sound: effects.gate || none }) : null;
-  const cars = traffic ? createTraffic({ scene, driver, rise: city.rise, edits: city.editsReady.then(() => [...objects.values()]), smashFx: { deb: (...a) => effects.debris?.add(...a), boom: effects.boom || none, score: effects.wreck || none } }) : null;
-  if (cars) { cars.setScale(scale); cars.load.then(() => city.setSignals(cars.signals())); }
+  const changes = city.editsReady.then(() => [...objects.values()]), streets = loadStreets(changes), ground = (x, z) => city.ground(x * city.scale, z * city.scale) / city.scale, network = createNetwork({ streets, edits: changes, ground, rise: city.rise }); network.ready().catch(e => { network.err = String(e); });
+  const cars = traffic ? createTraffic({ scene, driver, rise: city.rise, streets, smashFx: { deb: (...a) => effects.debris?.add(...a), boom: effects.boom || none, score: effects.wreck || none } }) : null;
+  if (cars) { cars.setScale(scale); cars.load.then(() => city.setSignals(cars.signals())); network.onChange(() => cars.net().flow?.close(network.closedStreets())); }
   return {
-    city, cars, garages: halls, groups: [city, halls, cars].filter(Boolean).map(l => l.group),
+    city, cars, network, garages: halls, groups: [city, halls, cars].filter(Boolean).map(l => l.group),
     setTime(t) { city.setTime(t); halls?.setTime(t); cars?.setTime(t); },
     setScale(k) { city.setScale(k); cars?.setScale(k); },
   };
