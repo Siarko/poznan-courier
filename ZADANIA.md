@@ -15,7 +15,7 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
   2. Biblioteka z katalogami, obrót w każdej osi, skalowanie, budynek zamieniany na model: zrobione, czeka na ocenę M.
   3. Teren: pędzle, rampa, garby, malowanie nawierzchni: zrobione, czeka na ocenę M.
   4. Otwory z zakresem wysokości i tunele: zrobione, czeka na ocenę M.
-  5. Drogi, tory i mosty: krzywe z pasami, sprzątanie resztek i mosty zrobione, czekają na ocenę M; dalsze kroki niżej. 6. Budowanie od zera (budynek z obrysu, dziedzińce, dachy, rozsypywanie drzew) i grupy: zrobione, czeka na ocenę M. 7. Edycja kostek w modelach, budynkach i zabytkach: zrobione, czeka na ocenę M. 8. Nowe dane OpenStreetMap.
+  5. Drogi, tory i mosty: krzywe z pasami, sprzątanie resztek i mosty zrobione, czekają na ocenę M; dalsze kroki niżej. 6. Budowanie od zera (budynek z obrysu, dziedzińce, dachy, rozsypywanie drzew) i grupy: zrobione, czeka na ocenę M. 7. Edycja kostek w modelach, budynkach i zabytkach: zrobione, czeka na ocenę M. 8. Nowe dane OpenStreetMap i inne światy: zrobione, czeka na ocenę M.
 - Zostało z etapu 1: słup energetyczny przesuwa się bez przewodów; komin, maszt i słup nie mają podglądu w ruchu; sygnalizatory można tylko usuwać; ruch uliczny nie wie o przesuniętych obiektach.
 - Do sprawdzenia na prawdziwym modelu od M. Dotąd edytor widział tylko model próbny, napisany ręcznie według źródeł Blockbench.
 - Uwagi M z 2026-12-30, zrobione: szybsze wczytywanie, mapa 2D w rogu, drzewa, auta i słupy w bibliotece, malowanie teksturami (ściana, wszystkie ściany, cały budynek, rodzaj ścian w całym mieście; przesunięcie, obrót, skala, dopasowanie).
@@ -35,7 +35,8 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Budynek zamienia się na model z kostek przyciskiem albo przy pierwszym przechyleniu (2026-12-30). W budynkach powyżej ok. 100 m kostka ma ponad 20 cm, więc okna są mniej równe.
 - Z biblioteki nie da się postawić sygnalizatorów, przejść dla pieszych, przewodów i fontann; budynki z mapy się powiela, a nowe rysuje.
 - Zostało z atlasu: przekroje ulic (razem z drogami), wczytywanie z atlasu tylko modeli z okolicy (dziś wszystkie są w `edits.json`, warto przy kilkudziesięciu dużych).
-- Do etapu 8 mapa zostaje na danych z 26.12.2026.
+- Nowe dane OpenStreetMap (etap 8): przenoszenie zmian, lista do sprawdzenia w edytorze i pusty świat zrobione 2026-12-31, czeka na ocenę M. Mapa zostaje na danych z 26.12.2026, dopóki M nie poprosi o nowsze (potrzebny nowy plik `Poznan.osm.pbf` z BBBike).
+- Nowe dane, zostało: przy pierwszym nowym imporcie krzaki i zaparkowane auta staną w innych miejscach; kształt skrzyżowania zmienionego ręcznie przelicza się dopiero po ruszeniu ulicy; pusty świat ma stałą wielkość 18 km i nie ma w nim kuriera ani auta, tylko demo mapy.
 - Na końcu: osobne repozytorium z `game/city/`, `map/` i testami mapy. Większość testów mapy nadal uruchamia całą grę, trzeba je wtedy przenieść na demo.
 
 ## Potem: dalsze zmniejszanie liczby wywołań rysowania

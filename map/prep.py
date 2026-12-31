@@ -8,6 +8,15 @@ import terrain,tunnels,lanes,base64,zlib
 LAT0,LON0=52.4083,16.9340;KX=111320*math.cos(math.radians(LAT0))*1.0024;KZ=111267.
 T=500;R=9000;NT=R*2//T;REG=4;OUT='out'
 rnd=random.Random(5)
+# Everything drawn by lot depends on the object it belongs to, so that a change in OpenStreetMap does not alter the rest of the city
+def lot(*k): rnd.seed('/'.join(map(str,k)))
+spot=lambda g:f'{round(g.centroid.x)},{round(g.centroid.y)}'
+# seeds of the buildings already on the map, which keep their looks; SEEDS is the directory of the current base
+SEED={}
+for f in os.listdir(os.environ['SEEDS']) if os.environ.get('SEEDS') else ():
+    if not re.match(r'\d+_\d+\.json',f): continue
+    for t in json.load(open(f"{os.environ['SEEDS']}/{f}"))['objects']:
+        if t['kind']=='building' and t['rows']: a_,b_=t['columns'].index('id'),t['columns'].index('seed');SEED.update((r[a_],r[b_]) for r in t['rows'])
 P=lambda lon,lat:((lon-LON0)*KX,-(lat-LAT0)*KZ)
 def conv(g): return shapely.transform(g,lambda a:np.column_stack([(a[:,0]-LON0)*KX,-(a[:,1]-LAT0)*KZ]))
 wf=osmium.geom.WKBFactory()
@@ -98,7 +107,7 @@ for q,t in bl:
     c=q.representative_point();k=tile(c.x,c.y)
     if not k: continue
     ty=t.get('building') or t.get('building:part');A=q.area;lv=num(t['building:levels']) if 'building:levels' in t else None;hh=num(t['height']) if 'height' in t else None
-    dc=math.hypot(c.x,c.y);seed=rnd.random()
+    dc=math.hypot(c.x,c.y);lot('building',osm);seed=(SEED[osm]+.5)/997 if osm in SEED else rnd.random()
     office=ty in('office','commercial','hotel');ind=ty in('industrial','warehouse','hangar','manufacture');small=ty in SMALL
     if lv is not None and lv>40: lv=None
     old=dc<4200 and ty in('yes','residential','apartments','terrace','house','school','university','public','civic','tenement') and lv and 3<=lv<=6 and not small
@@ -299,7 +308,7 @@ RAILS=[g for c,w,n,br,o,g in rd if c>7];RLT=STRtree(RAILS);PLT=[LineString(a) fo
 def yawto(x,z,tr,ge,mx,along=False):
     p=Point(x,z);i=tr.query_nearest(p,max_distance=mx)
     if not len(i): return 0
-    g=ge[int(i[0])];d=g.project(p)
+    g=ge[int(min(i))];d=g.project(p)
     if along: a,b=g.interpolate(max(0,d-4)),g.interpolate(min(g.length,d+4));return math.atan2(b.x-a.x,b.y-a.y)
     q=g.interpolate(d);return math.atan2(q.x-x,q.y-z)
 for kk,l in terrain.nodes.items():
@@ -322,18 +331,18 @@ for l,q in ld:
     for i,j,b in spread(q,0):
         g=q.intersection(b)
         if g.is_empty: continue
-        n=min(330,int(g.area/sp));x0,z0,x1,z1=g.bounds;shapely.prepare(g);t=tiles[i,j]['t'];m=0
+        lot('trees',AID[id(q)],i,j);n=min(330,int(g.area/sp));x0,z0,x1,z1=g.bounds;shapely.prepare(g);t=tiles[i,j]['t'];m=0
         while n>0 and m<900 and len(t)<430:
             m+=1;x,z=rnd.uniform(x0,x1),rnd.uniform(z0,z1)
             if g.contains(Point(x,z)):
                 n-=1
                 if free(x,z): t.append((x,z))
 
-RL=[(g,w,c,br) for c,w,n,br,o,g in rd if c<=4];RT=STRtree([a[0] for a in RL])
+RL=[(g,w,c,br) for c,w,n,br,o,g in rd if c<=4];RI=[i for q,i in zip(rd,rid) if q[0]<=4];RT=STRtree([a[0] for a in RL])
 def nearest(x,z,mx):
     p=Point(x,z);i=RT.query_nearest(p,max_distance=mx)
     if not len(i): return None
-    i=int(i[0]);g,w,c,br=RL[i];d=g.project(p);a,b=g.interpolate(max(0,d-1)),g.interpolate(min(g.length,d+1));q=g.interpolate(d);an=math.atan2(b.x-a.x,b.y-a.y);return i,q.x,q.y,an,w,c
+    i=int(min(i));g,w,c,br=RL[i];d=g.project(p);a,b=g.interpolate(max(0,d-1)),g.interpolate(min(g.length,d+1));q=g.interpolate(d);an=math.atan2(b.x-a.x,b.y-a.y);return i,q.x,q.y,an,w,c
 def loc(x,z):
     k=tile(x,z);return k and (k,round((x-k[0]*T+R)*10),round((z-k[1]*T+R)*10))
 seen=set()
@@ -367,7 +376,6 @@ for x,z in ND['street_lamp']:
 real=sum(len(t['o']) for t in tiles.values())
 BB=STRtree([q for q,_ in bl]);RB=[a[0].buffer(a[1]/2+.25) for a in RL];RBT=STRtree(RB);ZX=STRtree([Point(x,z) for x,z in ND['crossing']]);GR=STRtree([q.buffer(-.5) for l,q in ld if l in(3,4)])
 dens=lambda x,z: len(BB.query(Point(x,z).buffer(45)))
-lit=rnd
 for i,(g,w,c,br) in enumerate(RL):
     if c>3 or br or g.length<18: continue
     d=9;sd=1
@@ -391,7 +399,7 @@ for i,(g,w,c,br) in enumerate(RL):
     if abs(m.x)>R or abs(m.y)>R: continue
     dn=dens(m.x,m.y)
     if dn<4: continue
-    pr=.5 if dn>14 else .28
+    lot('cars',RI[i]);pr=.5 if dn>14 else .28
     if c==2: pr*=.45
     for sd in(1,-1):
         d=11
@@ -402,7 +410,7 @@ for q in PK:
     if q.area<90 or q.area>40000: continue
     m=list(q.minimum_rotated_rectangle.exterior.coords);e1=(m[1][0]-m[0][0],m[1][1]-m[0][1]);e2=(m[2][0]-m[1][0],m[2][1]-m[1][1])
     if math.hypot(*e1)<math.hypot(*e2): e1,e2,m=e2,(-e1[0],-e1[1]),[m[1],m[2],m[3],m[0]]
-    L,Wd=math.hypot(*e1),math.hypot(*e2);u=(e1[0]/L,e1[1]/L);v=(e2[0]/Wd,e2[1]/Wd);shapely.prepare(q);an=math.atan2(v[0],v[1]);k=2.7;row=0;pr=rnd.uniform(.35,.8)
+    L,Wd=math.hypot(*e1),math.hypot(*e2);u=(e1[0]/L,e1[1]/L);v=(e2[0]/Wd,e2[1]/Wd);shapely.prepare(q);an=math.atan2(v[0],v[1]);k=2.7;row=0;lot('parking',spot(q));pr=rnd.uniform(.35,.8)
     if Wd<4.6: continue
     while k<Wd-2:
         s_=1.6

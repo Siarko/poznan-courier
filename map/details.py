@@ -68,13 +68,13 @@ def place(k,x,z,yaw=None,d=0,r=0,s=False,lim=MAXZ):
 roads=[g for c,w,n,br,o,g in rd if c<8];DT_=STRtree(roads)
 def front(x,z): return yawto(x,z,DT_,roads,30)
 for k,x,z in RD:
-    mapped=NID[k,x,z]
+    mapped=NID[k,x,z];lot(mapped)
     if k=='power_pole': place(k,x,z,yawto(x,z,PLS,PLT,3,True) if len(PLT) else 0,2)
     elif k=='bush': place(k,x,z,None,1)
     elif k in('gate_arm',): # mapped on the carriageway: move them to its edge
         i=DT_.query_nearest(Point(x,z),max_distance=4)
         if len(i):
-            g=roads[int(i[0])];e=g.project(Point(x,z));a,b=g.interpolate(max(0,e-1)),g.interpolate(min(g.length,e+1));an=math.atan2(b.x-a.x,b.y-a.y);place(k,x+math.cos(an)*3.4,z-math.sin(an)*3.4,an,2)
+            g=roads[int(min(i))];e=g.project(Point(x,z));a,b=g.interpolate(max(0,e-1)),g.interpolate(min(g.length,e+1));an=math.atan2(b.x-a.x,b.y-a.y);place(k,x+math.cos(an)*3.4,z-math.sin(an)*3.4,an,2)
     else:
         if not is_free(x,z): # mapped inside a wall: move onto the pavement
             i=building_tree.query(Point(x,z),predicate='intersects')
@@ -91,7 +91,7 @@ def scatter(g,n,f):
         m+=1;x,z=rnd.uniform(x0,x1),rnd.uniform(z0,z1)
         if g.contains(Point(x,z)): f(x,z);n-=1
 for k,g in AR:
-    c=g.representative_point();x,z=c.x,c.y;A=g.area
+    c=g.representative_point();x,z=c.x,c.y;A=g.area;lot(k,spot(g))
     if k=='play_area':
         a=rnd.uniform(-3,3);r=min(9,max(3,math.sqrt(A)/3.2));kit=['slide_tower','swings','merry_go_round']+(['table','seat_bench'] if A>250 else [])+(['slide_tower','merry_go_round'] if A>700 else [])
         for i,q in enumerate(kit):
@@ -110,7 +110,7 @@ ZI=[(l,q) for l,q in ld if l in(0,6,9) and q.area>250];ZT=STRtree([q for l,q in 
 LW=STRtree([Point(x,z) for _,x,z,_h in terrain.nodes['b']]);nl=0
 for c,w,n,br,o,g in rd:
     if c not in(5,7) or br or g.length<45: continue
-    d=rnd.uniform(12,40)
+    lot('benches',spot(g));d=rnd.uniform(12,40)
     while d<g.length-8:
         a,b=g.interpolate(d),g.interpolate(d+1);d+=rnd.uniform(55,95)
         if math.hypot(a.x,a.y)>5200 or not len(ZT.query(a,predicate='within')) or len(LW.query(a.buffer(26),predicate='intersects')): continue
@@ -126,7 +126,7 @@ for l,q in ZI:
     for i,j,b in spread(q,0):
         g=q.intersection(b)
         if g.is_empty or g.area<200: continue
-        c=g.centroid;k=greenery_density(c.x,c.y);A=g.area;lim=int(620*max(.45,k))
+        lot('bushes',AID[id(q)],i,j);c=g.centroid;k=greenery_density(c.x,c.y);A=g.area;lim=int(620*max(.45,k))
         def clump(x,z):
             t_='bush' if rnd.random()<.62 else 'dark_bush'
             for _ in range(rnd.choice((1,1,2,3,4))): place(t_,x+rnd.uniform(-2.2,2.2),z+rnd.uniform(-2.2,2.2),None,1.2,s=True,lim=lim)
@@ -135,7 +135,7 @@ for l,q in ZI:
 for q,_ in bl:
     c=q.centroid
     if math.hypot(c.x,c.y)>6000 or q.area<90: continue
-    e=q.exterior;n=int(e.length/(26 if q.area>350 else 40)*greenery_density(c.x,c.y)+rnd.random()*.6)
+    lot('around',AID[id(q)]);e=q.exterior;n=int(e.length/(26 if q.area>350 else 40)*greenery_density(c.x,c.y)+rnd.random()*.6)
     for _ in range(min(9,n)):
         d=rnd.uniform(0,e.length);a,b2=e.interpolate(d),e.interpolate((d+.6)%e.length);dx,dz=b2.x-a.x,b2.y-a.y;L=math.hypot(dx,dz)
         if L<.3: continue
@@ -146,7 +146,7 @@ for q,_ in bl:
                 break
 for l,q in ld:
     if l!=8 or q.area<500 or math.hypot(q.centroid.x,q.centroid.y)>4500: continue
-    n=min(14,int(q.area/420));w_=q.buffer(-2.5)
+    lot('square',AID[id(q)]);n=min(14,int(q.area/420));w_=q.buffer(-2.5)
     if w_.is_empty: continue
     e=w_.exterior if w_.geom_type=='Polygon' else max(w_.geoms,key=lambda g:g.area).exterior
     for i in range(n):

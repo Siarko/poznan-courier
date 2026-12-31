@@ -7,7 +7,8 @@ import { objects } from './edits.js'; import { createGarages } from './garage-vi
    driver: position of the player as a live Vector3, whom vehicles give way to; without one pass the camera to cars.update().
    Layers `traffic` and `garages` can be left out; signals are lit only with traffic.
    eager: load with several workers and a larger share of each frame, for a page that has nothing else to do.
-   edits: contents of a file made in editor.html; by default data/edits.json.
+   data: directory with the files of the map, or `blank:HEIGHT` for an empty world, see data-source.js; garages, landmarks and their names come only with Poznań.
+   edits: contents of a file made in editor.html; by default edits.json of the data.
    Every effect is optional:
      debris { add(x, y, z, vx, vy, vz, size, [r, g, b], heat, life) }   pieces of broken things, see createDebris in voxel.js
      part(…)                    dust and smoke
@@ -17,8 +18,9 @@ import { objects } from './edits.js'; import { createGarages } from './garage-vi
      boom(place, strength)      a vehicle exploded
      wreck(kind)                a vehicle was rammed: car, b (bus), t (tram), p (train)
      gate(distance)             a garage gate starts to move */
-export function createMap({ scene, coarse = false, scale = 1, water = null, driver = new THREE.Vector3(0, -1e5, 0), traffic = true, garages = true, edits = null, eager = false, effects = {} }) {
-  const none = () => { }, city = createCity({ scene, coarse, scale, water, garages, edits, eager });
+export function createMap({ scene, coarse = false, scale = 1, water = null, driver = new THREE.Vector3(0, -1e5, 0), traffic = true, garages = true, edits = null, data = null, eager = false, effects = {} }) {
+  if (data) garages = false;
+  const none = () => { }, city = createCity({ scene, coarse, scale, water, garages, edits, data, eager });
   Object.assign(city, { debris: effects.debris || null, part: effects.part || null, rumble: effects.rumble, onFell: effects.fell || none, onCollapse: effects.collapse || none });
   const halls = garages ? createGarages({ scene, city, sound: effects.gate || none }) : null;
   const cars = traffic ? createTraffic({ scene, driver, rise: city.rise, edits: city.editsReady.then(() => [...objects.values()]), smashFx: { deb: (...a) => effects.debris?.add(...a), boom: effects.boom || none, score: effects.wreck || none } }) : null;

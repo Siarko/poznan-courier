@@ -19,6 +19,8 @@ const SPAN = 2e5, HALF = SPAN / 2;
 export const fenceId = (x, z) => (Math.round(x * 10) + HALF) * SPAN + Math.round(z * 10) + HALF, fencePlace = id => [(Math.floor(id / SPAN) - HALF) / 10, (id % SPAN - HALF) / 10];
 /* edits of single objects of the map by id, and which tiles they change; kept: parts of the file that are only written back */
 export const objects = new Map(), objectsAt = new Map(); let kept = {};
+/* what to check after newer map data (see carry.js), and the date of the data the edits are made on */
+export const reviewed = () => kept.review || [], setReviewed = l => { const { review, ...rest } = kept; kept = l.length ? { ...rest, review: l } : rest; }, madeOn = (date, world = null) => { kept = { ...kept, map: date, ...(world && { world }) }; };
 export const models = new Map(), masks = new Masks(flat), gates = new Masks(flatGates), doors = new Masks(flatDoors) /* gates made by tunnels */, siteOf = id => 'u-' + id, tileKey = (i, j) => i + '_' + j;
 /* The atlas. shapes: { name, author, licence, S, lo, N, pal, cells, source: { scale, size, packed or file }, kinds: of the colours, see PAL in landmarks.js, from: landmark it was made of }; pictures: data URLs by content;
    textures: { name, author, licence, picture, px: [width, height], mean: average colour, width in metres, rough, glow, tint, slot: layer on the graphics card };

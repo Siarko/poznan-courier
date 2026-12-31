@@ -85,7 +85,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #over .alt{background:none;color:var(--ink);border:2px solid #fff6e6a0;font-weight:600}
 </style>
 <div id="over" hidden></div>
-<a id="osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>Mapa © autorzy OpenStreetMap (26.12.2026), wysokości EU-DEM © Copernicus</a>
+<a id="osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>Mapa © autorzy OpenStreetMap<span id="osmDate"></span>, wysokości EU-DEM © Copernicus</a>
 <div id="start"><div>
  <h1>Latające auto</h1>
  <p>Jesteś kurierem. Bierzesz paczkę, jedziesz pod adres i nie pytasz, dlaczego ktoś cię goni. Na razie koła trzymają się ziemi.</p>
@@ -109,7 +109,7 @@ import {voxGeo,voxMaterial} from './city/voxel.js';
 import {createWireframe} from './city/wireframe.js';
 import {storage} from './storage.js';
 import {createFreeCam,parsePlace} from './city/freecam.js';
-import {draft} from './city/editor/draft.js';
+import {draft} from './city/editor/draft.js';import {readData} from './city/data-source.js';readData('base/date.json').then(d=>{document.getElementById('osmDate').textContent=` (${d.split('-').reverse().join('.')})`}).catch(()=>{});
 let clouds=null,combat=null,courier=null,city=null; // active data-driven city; null = island
 const dyn=[];
 const $=i=>document.getElementById(i), V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);

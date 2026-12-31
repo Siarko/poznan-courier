@@ -1,5 +1,5 @@
 import { SITES, isBridge, replaced } from '../landmarks.js';
-import { readBase, eachObject, settle, middleOf, tileOf, tilesOf, homeOf, known, THINGS, FENCES } from '../world.js';
+import { readData } from '../data-source.js'; import { readBase, eachObject, settle, middleOf, tileOf, tilesOf, homeOf, known, THINGS, FENCES } from '../world.js';
 import { THINGS as SMALL, SIDE, CELL, gone, masks, models, folders, objects, objectsAt, shapes, cutAt, gates, gateAt, spanOf, WALLS as HOLES, siteOf, siteHome, angleOf, landmarkOf } from '../edits.js';
 import { poseOf, UPRIGHT, tilted, matrixOf, anglesOf, times, across } from '../pose.js';
 import { voxelizeBuilding } from '../building-model.js'; import { Voxels, hexOf } from '../voxels.js';
@@ -15,7 +15,7 @@ export const turned = v => ((round(v * 10) % 3600 + 3600) % 3600) / 10;
 export function createObjects({ city, history, changed, titleOf = o => o.name, replacedBy = () => { } }) {
   const files = new Map(), loading = new Map(), lists = new Map(), solids = new WeakMap();
   function load(key) {
-    if (files.has(key)) return Promise.resolve(); if (!loading.has(key)) loading.set(key, fetch(new URL(`../data/base/${key}.json`, import.meta.url)).then(r => { if (!r.ok) throw new Error('missing base ' + key); return r.json(); }).then(readBase).then(f => { files.set(key, f); }).finally(() => loading.delete(key))); return loading.get(key);
+    if (files.has(key)) return Promise.resolve(); if (!loading.has(key)) loading.set(key, readData(`base/${key}.json`).then(readBase).then(f => { files.set(key, f); }).finally(() => loading.delete(key))); return loading.get(key);
   }
   const homesOf = key => [key, ...(objectsAt.get(key) || []).map(e => e.home).filter(Boolean)], ready = key => homesOf(key).every(k => files.has(k)), loadTile = key => Promise.all(homesOf(key).map(load));
   const record = (o, key) => ({ ...o, group: groupOf(o.kind), tile: key, y: o.y ?? null, rot: turned(o.rot || 0), pitch: o.pitch || 0, roll: o.roll || 0, scale: o.scale ?? 1 });
@@ -84,7 +84,7 @@ export function createObjects({ city, history, changed, titleOf = o => o.name, r
   function renameGroup(g, name) { history.begin('Nazwa grupy'); write([[g.id, { ...g, name }]]); changed(); }
   function editFor(o, p) {
     const at = { x: cm(p.x), z: cm(p.z), y: p.y == null ? null : cm(p.y), rot: turned(p.rot) }, more = {}; for (const k in UPRIGHT) more[k] = p[k] ?? UPRIGHT[k]; for (const k of ['height', 'floors']) if (p[k] != null) more[k] = p[k]; if (!o.first) { const r = { ...o.edit, ...at, ...more }; for (const k in UPRIGHT) if (r[k] == UPRIGHT[k]) delete r[k]; return r; } const { x, z, y, rot, ...set } = o.edit?.set || {}, { x: _, z: __, y: ___, rot: ____, ...was } = o.edit?.was || {}, f = o.first;
-    if (set.outline || abs(at.x - f.x) > .004 || abs(at.z - f.z) > .004) { set.x = at.x; set.z = at.z; was.x = f.x; was.z = f.z; } if (abs(at.rot - turned(f.rot)) > .04) { set.rot = at.rot; was.rot = f.rot; } if (at.y !== f.y) { set.y = at.y; was.y = f.y; } for (const k in more) { const v = UPRIGHT[k] ?? o.was?.[k] ?? null; if (more[k] === v) { delete set[k]; delete was[k]; } else { set[k] = more[k]; was[k] = v; } } return Object.keys(set).length ? { id: o.id, ...(o.home && { home: o.home }), set, was } : null;
+    if (set.outline || abs(at.x - f.x) > .004 || abs(at.z - f.z) > .004) { set.x = at.x; set.z = at.z; was.x = f.x; was.z = f.z; } if (abs(at.rot - turned(f.rot)) > .04) { set.rot = at.rot; was.rot = f.rot; } if (at.y !== f.y) { set.y = at.y; was.y = f.y; } for (const k in more) { const v = UPRIGHT[k] ?? o.was?.[k] ?? null; if (more[k] === v) { delete set[k]; delete was[k]; } else { set[k] = more[k]; was[k] = v; } } if (o.id.includes('@')) was.rot = f.rot /* newer map data may not have this thing any more */; return Object.keys(set).length ? { id: o.id, ...(o.home && { home: o.home }), set, was } : null;
   }
   /* Puts a model of voxels in the place of a building, within a step already begun; returns the edit that takes the building away.
      p: as in place(); p.along: its angles are counted from the walls, not from the axes the building has on the map */
@@ -132,7 +132,7 @@ export function createObjects({ city, history, changed, titleOf = o => o.name, r
     history.begin(name); const next = [], sites = ids.map(landmarkOf).filter(k => k && gone.sites.has(k)); for (const id of ids) { if (id.startsWith('u:') && models.has(id.slice(2))) city.removeModel(id.slice(2)); else if (objects.has(id)) next.push([id, null]); }
     const lost = new Set(ids.filter(id => id.startsWith('u:'))); if (next.length || groups().some(g => g.items.some(id => lost.has(id)))) write(next, lost); if (sites.length) city.setGone({ ...gone, sites: [...gone.sites].filter(k => !sites.includes(k)) }); changed();
   }
-  const landmarks = () => SITE_KEYS.filter(k => !SITES[k].added && !gone.sites.has(k)).map(landmark), placed = () => [...models.keys()].filter(id => SITES[siteOf(id)]).map(model);
+  const landmarks = () => SITE_KEYS.filter(k => !SITES[k].added && !SITES[k].away && !gone.sites.has(k)).map(landmark), placed = () => [...models.keys()].filter(id => SITES[siteOf(id)]).map(model);
   return {
     known: key => files.has(key), loaded: () => files.keys(), curves: key => files.get(key)?.curves || [],
     /* the object of the map that an edit changes, if its file is loaded */

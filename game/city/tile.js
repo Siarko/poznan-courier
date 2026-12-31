@@ -2,7 +2,7 @@
 // Data and meshes are in metres; city.js applies the city scale.
 import { reopened } from './reopen.js'; import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
-import earcut from './earcut.js'; import { clearMouths } from './tunnels.js'; import { isCurve, layStreets, stripName } from './roads.js'; import { isBridge } from './decks.js'; import { spanStyle } from './bridge-styles.js'; import { drawSpan, drawPier } from './bridge-look.js'; import { PATCH, inside, isJunction } from './crossroads.js';
+import { readData } from './data-source.js'; import earcut from './earcut.js'; import { clearMouths } from './tunnels.js'; import { isCurve, layStreets, stripName } from './roads.js'; import { isBridge } from './decks.js'; import { spanStyle } from './bridge-styles.js'; import { drawSpan, drawPier } from './bridge-look.js'; import { PATCH, inside, isJunction } from './crossroads.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
 import { faceOf, mapper, repeatOf, roofFrame, onRoof, plain, ROOF_FACE } from './surface.js';
 import { applyCuts, gone, fenceId, objectsAt, makerOf, textures, materials } from './edits.js';
@@ -329,16 +329,16 @@ export const groundColor = key => { const q = builtOf(key); return q?.use == 'gr
 
 const cache = new Map();
 let most = 34;
-/* one file of the data; called ahead of time it starts the download */
+/* one file of the data, base: see data-source.js; called ahead of time it starts the download */
 export function region(base, i, j) {
   if (i < 0 || j < 0 || i >= NT || j >= NT) return null; const a = i / REG | 0, b = j / REG | 0, k = a + '_' + b; let p = cache.get(k);
-  if (!p) { p = fetch(`${base}data/r${k}.json`).then(r => { if (!r.ok) throw new Error('missing file ' + k); return r.json(); }).then(l => new Map(l.map(t => [t.i + ',' + t.j, t]))); p.catch(() => cache.delete(k)); } else cache.delete(k);
+  if (!p) { p = readData(`r${k}.json`, base).then(l => new Map(l.map(t => [t.i + ',' + t.j, t]))); p.catch(() => cache.delete(k)); } else cache.delete(k);
   cache.set(k, p); while (cache.size > most) cache.delete(cache.keys().next().value); return p;
 }
 export const keepRegions = n => { most = n; };
 export async function tileData(base, i, j) { const D = reopened((await region(base, i, j))?.get(i + ',' + j)); return D ? furnish(D) : null; }
 /* rows of a tile with the edits of its objects; only edited tiles need the base */
-const bases = new Map(), baseOf = (base, key) => { let p = bases.get(key); if (!p) { bases.set(key, p = fetch(`${base}data/base/${key}.json`).then(r => { if (!r.ok) throw new Error('missing base ' + key); return r.json(); }).then(readBase)); p.catch(() => bases.delete(key)); if (bases.size > 12) bases.delete(bases.keys().next().value); } return p; };
+const bases = new Map(), baseOf = (base, key) => { let p = bases.get(key); if (!p) { bases.set(key, p = readData(`base/${key}.json`, base).then(readBase)); p.catch(() => bases.delete(key)); if (bases.size > 12) bases.delete(bases.keys().next().value); } return p; };
 async function edited(base, D, { top }) {
   const key = D.i + '_' + D.j, every = objectsAt.get(key); if (!every) return D; const l = every.filter(e => !isCurve(e) && !isBridge(e) && !isJunction(e)), near = l.length == every.length ? [] : (await Promise.all([-1, 0, 1].flatMap(a => [-1, 0, 1].map(async b => a || b ? (await region(base, D.i + a, D.j + b))?.get(`${D.i + a},${D.j + b}`) : null)))).filter(Boolean), h = sampler(top), ox = D.i * T - R, oz = D.j * T - R, H = (x, z) => h(x - ox, z - oz); if (!l.length) return layStreets(D, every, H, near); const files = new Map(); for (const k of new Set([key, ...l.map(e => e.home).filter(Boolean)])) files.set(k, await baseOf(base, k));
   return layStreets(compileTile(key, D, files, l, H), every, H, near);

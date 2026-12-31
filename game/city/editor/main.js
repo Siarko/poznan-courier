@@ -7,8 +7,8 @@ import { createMinimap } from './minimap.js';
 import { builtOf } from '../built-textures.js';
 import { createHighlight } from '../highlight.js';
 import { hits, polyIn } from '../solids.js';
-import { gone, models, masks, gates, objects as edits, shapes, textures, pictures, materials, siteHome, landmarkOf, packProject, encodeEdits, decodeEdits } from '../edits.js';
-import { draft } from './draft.js';
+import { gone, models, masks, gates, objects as edits, shapes, textures, pictures, materials, siteHome, landmarkOf, packProject, encodeEdits, decodeEdits, reviewed, setReviewed, madeOn } from '../edits.js'; import { bringUp } from '../carry.js'; import { readBase } from '../world.js'; import { readData, setSource } from '../data-source.js';
+import { draft, world } from './draft.js';
 import { matrixOf } from '../pose.js';
 import { createHistory } from './history.js';
 import { createObjects } from './objects.js';
@@ -26,8 +26,11 @@ import { parseNumber, number, counted, WALL_NAMES } from './names.js';
 
 const $ = id => document.getElementById(id), canvas = $('c'), { abs, cos, sin, PI, min, max, hypot, round } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), MOST = 500; // objects selected at once
 let noteTimer = 0; const note = (text, stay = false) => { $('note').textContent = text; clearTimeout(noteTimer); if (!stay) noteTimer = setTimeout(() => { $('note').textContent = ''; }, 6000); };
-const saved = await draft.read(); let looking = null;
-const view = createViewer({ canvas, traffic: false, stencil: true, edits: saved?.file || null, flying: code => looking?.fly || code != 'Space' && !transform.op, level: () => !looking?.fly, pace: () => pace(), wheel, fog: false, eager: true }), { map, cam, free, scene } = view, { city } = map; view.setTime(1);
+const saved = await draft.read(); let looking = null, news = null;
+/* unfinished work may have been made on older data from OpenStreetMap */
+setSource(world); const today = await readData('base/date.json').catch(() => null);
+if (saved?.file && today) try { const r = await bringUp(saved.file, today, { history: d => readData(`history/${d}.json`), load: k => readData(`base/${k}.json`).then(readBase), bridges: () => readData('base/bridges.json') }); if (r.moved) { saved.file = r.file; await draft.write(saved); const n = r.file.review?.length || 0; news = `Mapa ma nowsze dane (${today.split('-').reverse().join('.')}), Twoje zmiany są już na nich.` + (n ? ` Do sprawdzenia: ${n}, lista jest w zakładce „Zmiany”.` : ''); } } catch (e) { news = 'Nie udało się przenieść zmian na nowsze dane mapy: ' + e.message; }
+const view = createViewer({ canvas, traffic: false, stencil: true, edits: saved?.file || null, data: world, flying: code => looking?.fly || code != 'Space' && !transform.op, level: () => !looking?.fly, pace: () => pace(), wheel, fog: false, eager: true }), { map, cam, free, scene } = view, { city } = map; view.setTime(1);
 
 /* ---- state shared by the tools ---- */
 let inner = null /* the group whose items are picked one by one */, mode = 'objects', tool = 'move', brushTool = 'cut', groundTool = 'raise', roadTool = 'street', selection = [], records = [], axes = 'world', press = null, hover = null, carried = null, clipboard = [], facing = 0; const locked = new Set();
@@ -52,6 +55,7 @@ const app = { sculpt, bore, streets, get drawingRoads() { return roadTool == 'dr
   removeSelected() { if (!records.length || busy()) return; const n = records.length, { name } = records[0]; objects.remove(records); note(n > 1 ? 'Usunięto: ' + counted(n, 'obiekt', 'obiekty', 'obiektów') + '.' : `Usunięto: ${name}.`); },
   idle: () => { const s = city.stats(); return !s.inFlight && !s.queued && s.tileCount > 0; }, collisions: o => inTheWay(o, { city, objects }).length, cutUnder(o) { const n = brush.cutUnder(o.id.slice(2)); note(n == null ? 'Model jeszcze się wczytuje.' : n ? 'Wycięto to, co kolidowało z modelem.' : 'Pod tym modelem wszystko jest już wycięte.'); },
   relook() { objects.relook(records, library.lot); },
+  checked(list) { const s = new Set(list); setReviewed(reviewed().filter(r => !s.has(r))); changed(); }, async removeFromMap(id, home) { await objects.loadTile(home); const o = objects.get(id); if (o) objects.remove([o]); else note('Tej rzeczy nie ma już na mapie.'); },
   returnFence(id) { history.begin('Cofnięcie zmiany'); city.setGone({ ...gone, fences: [...gone.fences].filter(q => q != id) }); changed(); }, fill: brush.fill,
 };
 /* a click takes the whole group, unless its inside was opened by a double click */
@@ -215,7 +219,8 @@ function flyTo(list) { const b = new THREE.Box3(), K = city.scale; for (const o 
 function goTo(x, y, z, far) { const heading = +free.place().split(',')[3], a = heading * PI / 180, pitch = -30 * PI / 180; free.goTo({ x: x - sin(a) * cos(pitch) * far, y: y - sin(pitch) * far, z: z + cos(a) * cos(pitch) * far, heading, pitch: -30 }); }
 const groundAt = (x, z) => { const K = city.scale; return city.at(x * K, z * K)?.ok ? city.ground(x * K, z * K) / K : 15; };
 /* id: as in the list of changes; at: place of what has no record */
-async function goToChange(id, at) {
+async function goToChange(id, at, home = null) {
+  if (home) await objects.loadTile(home);
   if (edits.get(id)?.kind == 'group') { const g = edits.get(id); await objects.loadGroup(g); if (mode != 'objects') setMode('objects'); inner = null; select(g.items); if (records.length) flyTo(records); return; }
   if (edits.get(id)?.kind == 'tunnel') { setMode('cuts'); setTool('bore'); bore.pick(id); refresh(); const m = bore.middle().divideScalar(city.scale); return goTo(m.x, m.y + 3, m.z, max(30, bore.measure(bore.picked).L * 1.1)); }
   if (isJunction(edits.get(id) || {})) { const q = edits.get(id); setMode('roads'); setTool('street'); await streets.pick(id, q); refresh(); return goTo(q.x, groundAt(q.x, q.z), q.z, 60); }
@@ -264,11 +269,13 @@ $('undo').onclick = undo; $('redo').onclick = redo; const sizeText = () => { $('
 let asked = 0; const go = q => { $('found').hidden = true; $('search').blur(); if (q.place) free.goTo(q.place); else goTo(q.x, groundAt(q.x, q.z), q.z, 120); };
 $('search').oninput = async () => { const n = ++asked, l = await findPlaces($('search').value); if (n != asked) return; $('found').replaceChildren(...l.map(q => { const li = document.createElement('li'), b = document.createElement('button'); b.textContent = q.name; b.onpointerdown = e => { e.preventDefault(); go(q); }; b.onclick = () => go(q); li.append(b); return li; })); $('found').hidden = !l.length; $('found').first = l[0]; };
 $('search').onkeydown = async e => { if (e.key == 'Enter') { const [q] = await findPlaces($('search').value); q ? go(q) : note('Nie ma takiego miejsca. Wpisz nazwę ulicy, zabytku albo współrzędne.'); } else if (e.key == 'Escape') { $('found').hidden = true; $('search').blur(); } }; $('search').onblur = () => setTimeout(() => { $('found').hidden = true; }, 200);
-$('play').onclick = async () => { if (await store()) window.open('../index.html?draft#poznan=' + free.place(), 'poznan-game'); }; $('demo').onclick = e => { e.preventDefault(); location.href = 'index.html#' + free.place(); };
+$('play').onclick = async () => { if (await store()) world ? window.open(`index.html?draft&world=${encodeURIComponent(world)}#${free.place()}`, 'map-demo') : window.open('../index.html?draft#poznan=' + free.place(), 'poznan-game'); }; $('demo').onclick = e => { e.preventDefault(); location.href = 'index.html#' + free.place(); };
 $('save').onclick = async () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(await encodeEdits(models, masks))], { type: 'application/json' })); a.download = 'edits.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); };
 /* a page loaded anew is the simplest way to show another set of changes */
+const enter = w => { clearTimeout(saveTimer); location.href = location.pathname + (w ? '?world=' + encodeURIComponent(w) : '') + (w ? '#0,75,190,0,-22' : ''); };
+$('world').textContent = world ? 'Wróć do Poznania' : 'Otwórz pusty świat'; $('worldAbout').textContent = world ? 'To pusty świat: płaska ziemia, na której wszystko stawiasz od zera. Poznań i Twoje zmiany w nim są osobno.' : 'Pusty świat to płaska ziemia, na której budujesz od zera tymi samymi narzędziami. Zmiany w Poznaniu zostają osobno.'; $('world').onclick = async () => { if (await store()) enter(world ? null : 'blank'); };
 const reopen = () => { clearTimeout(saveTimer); window.history.replaceState(null, '', '#' + free.place()); location.reload(); };
-$('open').onclick = () => panels.ask('.json', async f => { try { const file = JSON.parse(await f.text()); await decodeEdits(file); if (panels.changes().length && !confirm('Plik zastąpi zmiany, które masz teraz w edytorze.')) return; clearTimeout(saveTimer); await draft.write({ file }); reopen(); } catch { note('To nie jest plik ze zmianami mapy.', true); } });
+$('open').onclick = () => panels.ask('.json', async f => { try { const file = JSON.parse(await f.text()); await decodeEdits(file); if ((file.world || null) == world && panels.changes().length && !confirm('Plik zastąpi zmiany, które masz teraz w edytorze.')) return; clearTimeout(saveTimer); draft.of(file.world); await draft.write({ file }); (file.world || null) == world ? reopen() : enter(file.world); } catch { note('To nie jest plik ze zmianami mapy.', true); } });
 $('reset').onclick = async () => { if (!confirm('Wrócić do opublikowanej mapy? Zmiany, których nie masz w zapisanym pliku, znikną.')) return; clearTimeout(saveTimer); await draft.clear(); reopen(); };
 
 /* ---- the ground ---- */
@@ -353,7 +360,7 @@ const draw = () => { surfaces.tick(); marks(); view.draw(); views.draw(...viewed
 const minimap = createMinimap({ box: $('mini'), canvas: $('miniMap'), label: $('miniName'), place: () => free.place().split(',').map(Number), go: (x, z) => { if (!busy()) goTo(x, groundAt(x, z), z, max(80, min(700, distance(ahead()) / city.scale))); } });
 const prepared = new WeakSet(); let listAt = ''; function tick() { panels.paintNext(); legend(); $('place').textContent = city.err || free.place(); for (const t of city.tiles.values()) if (t.hi && !objects.ready(t.i + '_' + t.j)) objects.loadTile(t.i + '_' + t.j).catch(() => { }); for (const g of objects.groups()) if (!prepared.has(g)) { prepared.add(g); objects.loadGroup(g).catch(() => prepared.delete(g)); } if (panels.tab == 'list' && !busy() && listAt != free.place()) { listAt = free.place(); panels.refreshList(); } }
 
-await city.editsReady; for (const [id, { text, scale, size }] of saved?.sources || []) { const k = models.get(id)?.model, s = shapes.get(k); if (s && !s.source) city.setShape(k, { ...s, source: { scale, size, packed: await packProject(text) } }); }
-setMode('objects'); panels.refreshShelf(); panels.open('props'); if (city.err) note('Nie udało się wczytać zmian: ' + city.err, true); else if (saved) note('Wczytano Twoje niedokończone zmiany.');
+await city.editsReady; if (!saved?.file && today) madeOn(today, world); for (const [id, { text, scale, size }] of saved?.sources || []) { const k = models.get(id)?.model, s = shapes.get(k); if (s && !s.source) city.setShape(k, { ...s, source: { scale, size, packed: await packProject(text) } }); }
+setMode('objects'); panels.refreshShelf(); panels.open('props'); if (city.err) note('Nie udało się wczytać zmian: ' + city.err, true); else if (news) note(news, true); else if (saved) note('Wczytano Twoje niedokończone zmiany.');
 window.demo = { builder, scatter, carve, sown, sculpt, bore, streets, relief, covers, palette, view, map, cam, free, scene, step: view.step, draw, tick, models, masks, gates, shapes, textures, pictures, materials, edits, gone, objects, history, brush, library, transform, surfaces, surfaceUnder, bodies, gizmo, panels, minimap, select, selected: () => records, insert, dress, targetAt, wayOf, inView, setTool, setMode, views, setView, undo, redo, store, app };
 view.run(tick, draw);
