@@ -1,4 +1,4 @@
-import { SIDE, gone, folders, masks, gates, models, objects, shapes, textures, materials, packMask, unpackMask } from '../edits.js'; import { relief, covers, palette } from '../relief.js'; import { linings, portals } from '../tunnel-styles.js';
+import { SIDE, gone, folders, masks, gates, models, objects, shapes, textures, materials, packMask, unpackMask } from '../edits.js'; import { relief, covers, palette } from '../relief.js'; import { linings, portals } from '../tunnel-styles.js'; import { kinds } from '../street-kinds.js';
 const LONGEST = 200, R = 9000;
 /* the numbers given by edits.js do not count as a difference */
 const same = (a, b) => a == b || !!a && !!b && [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => k == 'rev' || k == 'slot' || a[k] === b[k]);
@@ -8,9 +8,9 @@ export const areaOf = keys => { const r = [1e9, 1e9, -1e9, -1e9]; for (const k o
 /* One history for all tools. begin(name) comes before a change; keep(tile) before the first change of its mask within the step. */
 export function createHistory({ city, changed }) {
   const past = [], future = [], packed = k => [k, ...[masks, gates].map(l => l.has(k) ? packMask(l.get(k)) : null)];
-  const now = (name, keys) => ({ name, models: new Map(models), shapes: new Map(shapes), textures: new Map(textures), materials: { ...materials }, folders: { ...folders }, linings: new Map(linings), portals: new Map(portals), objects: [...objects.values()], relief: new Map(relief), covers: new Map(covers), palette: [...palette], masks: keys.map(packed), sites: gone.sites, fences: gone.fences });
+  const now = (name, keys) => ({ name, models: new Map(models), shapes: new Map(shapes), textures: new Map(textures), materials: { ...materials }, folders: { ...folders }, linings: new Map(linings), portals: new Map(portals), kinds: new Map(kinds), objects: [...objects.values()], relief: new Map(relief), covers: new Map(covers), palette: [...palette], masks: keys.map(packed), sites: gone.sites, fences: gone.fences });
   function restore(s) {
-    Object.assign(folders, s.folders);
+    Object.assign(folders, s.folders); kinds.clear(); for (const [k, q] of s.kinds) kinds.set(k, q);
     const looks = differing(textures, s.textures), shaped = differing(shapes, s.shapes), placed = differing(models, s.models);
     for (const id of placed) if (!s.models.has(id)) city.removeModel(id); for (const k of shaped) city.setShape(k, s.shapes.get(k) || null); for (const id of placed) if (s.models.has(id)) city.addModel(id, s.models.get(id));
     if (looks.length || !same(materials, s.materials)) city.setTextures(looks.map(k => [k, s.textures.get(k) || null]), s.materials);
