@@ -17,7 +17,8 @@ export const readRoutes = D => D.t.map(r => Object.assign(decode(r, 2), { k: r[0
 /* a few bus routes are listed in the map from the last stop to the first */
 export function turnRound(q) { const n = q.n, p = q.p.slice(), l = q.l.slice(); for (let i = 0; i < n; i++) { q.p.set(p.subarray((n - 1 - i) * 3, (n - i) * 3), i * 3); q.l[i] = q.L - l[n - 1 - i]; } }
 
-export function createFlow(E, daily, { reach, limit, cell = 200 }) {
+/* bans: forbidden turns, [number of a street, direction, number, direction, …bits], see rules.js */
+export function createFlow(E, daily, { reach, limit, cell = 200, bans = [] }) {
   const { min, max, abs, floor } = Math, out = new Map(), into = new Map(), put = (m, k, v) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
   const day = new Float32Array(E.length * 2), live = new Uint8Array(E.length * 2).fill(1), shut = new Uint8Array(E.length * 2), id = (q, d) => q.i * 2 + (d > 0 ? 0 : 1), end = (q, d) => d > 0 ? q.b : q.a;
   for (const q of E) { day[q.i * 2] = daily[q.i * 2] * 10; day[q.i * 2 + 1] = q.one ? 0 : daily[q.i * 2 + 1] * 10; for (const d of q.one ? [1] : [1, -1]) { put(out, d > 0 ? q.a : q.b, [q, d]); put(into, end(q, d), [q, d]); } if (q.one) live[q.i * 2 + 1] = 0; }
@@ -26,12 +27,13 @@ export function createFlow(E, daily, { reach, limit, cell = 200 }) {
   const onward = (q, d, dead) => { for (const [o, e] of out.get(end(q, d)) || []) if (o != q && live[id(o, e)] && !dead?.[id(o, e)]) return true; return false; }, leaves = (q, d) => !(out.get(end(q, d)) || []).some(([o]) => o != q) && isExit(q, d), before = (q, d) => (into.get(d > 0 ? q.a : q.b) || []).filter(a => a[0] != q);
   { const todo = []; for (const q of E) for (const d of q.one ? [1] : [1, -1]) todo.push([q, d]); while (todo.length) { const [q, d] = todo.pop(), k = id(q, d); if (!live[k] || onward(q, d) || leaves(q, d)) continue; live[k] = 0; todo.push(...before(q, d)); } }
   /* Closed streets, by number, until the next call. Streets that lead only to them are left empty too; who is already there drives on through */
-  function close(list) { shut.fill(0); turns.fill(undefined); cx = 1e9; const todo = [], put = (q, d) => { shut[id(q, d)] = 1; todo.push(...before(q, d)); }; for (const i of list) for (const d of [1, -1]) put(E[i], d); while (todo.length) { const [q, d] = todo.pop(), k = id(q, d); if (live[k] && !shut[k] && !onward(q, d, shut) && !leaves(q, d)) put(q, d); } }
+  function close(list) { shut.fill(0); turns.fill(undefined); cx = 1e9; const todo = [], put = (q, d) => { shut[id(q, d)] = 1; todo.push(...before(q, d)); }; for (const i of [...list, ...barred]) for (const d of [1, -1]) put(E[i], d); while (todo.length) { const [q, d] = todo.pop(), k = id(q, d); if (live[k] && !shut[k] && !onward(q, d, shut) && !leaves(q, d)) put(q, d); } }
 
+  const barred = E.filter(q => q.barred || q.closed).map(q => q.i);
   const heading = (q, d, last) => { const n = q.n, i = last == d > 0 ? n - 1 : 1, a = i * 3 - 3, x = (q.p[a + 3] - q.p[a]) * d, z = (q.p[a + 5] - q.p[a + 2]) * d, l = Math.sqrt(x * x + z * z) || 1; return [x / l, z / l]; };
-  const turns = new Array(E.length * 2);
+  const turns = new Array(E.length * 2), never = new Set(); for (let k = 0; k < bans.length; k += 5) if (bans[k + 4] & 1) never.add(id(E[bans[k]], bans[k + 1]) * day.length + id(E[bans[k + 2]], bans[k + 3]));
   function options(q, d) {
-    const k = id(q, d); if (turns[k]) return turns[k]; const ways = (out.get(end(q, d)) || []).filter(([o, e]) => o != q && live[id(o, e)]), open = ways.filter(([o, e]) => !shut[id(o, e)]), l = open.length ? open : ways, [x, z] = heading(q, d, true); let sum = 0;
+    const k = id(q, d); if (turns[k]) return turns[k]; const known = (out.get(end(q, d)) || []).filter(([o, e]) => o != q && live[id(o, e)]), legal = known.filter(([o, e]) => !never.has(k * day.length + id(o, e))), ways = legal.length ? legal : known, open = ways.filter(([o, e]) => !shut[id(o, e)]), l = open.length ? open : ways, [x, z] = heading(q, d, true); let sum = 0;
     const cum = l.map(([o, e]) => { const [u, v] = heading(o, e, false), s = u * x + v * z; return sum += (day[id(o, e)] + 5) * (s < -.7 ? .01 : s > .7 ? 1.5 : 1); }); return turns[k] = { l, cum, sum };
   }
   const next = (q, d) => { const { l, cum, sum } = options(q, d); if (!l.length) return null; const r = Math.random() * sum; let i = 0; while (i < l.length - 1 && cum[i] < r) i++; return l[i]; };
@@ -41,11 +43,12 @@ export function createFlow(E, daily, { reach, limit, cell = 200 }) {
 
   const cap = 1 << 14, pickP = new Int32Array(cap), pickC = new Float32Array(cap), SPOT = { q: null, d: 1, s: 0 }; let n = 0, sum = 0, hour = 12, cx = 1e9, cz = 1e9;
   /* vehicles expected on a piece of one direction: vehicles per hour / speed × length */
-  const expected = (k, dir) => { const e = pe[k], i = e * 2 + dir; return live[i] && !shut[i] ? day[i] * HOURS[hour] / (FREE[E[e].c] * PACE[hour]) * pl[k] / 1000 : 0; };
+  const expected = (k, dir) => { const e = pe[k], i = e * 2 + dir; return live[i] && !shut[i] ? day[i] * HOURS[hour] / ((E[e].limit || FREE[E[e].c]) * PACE[hour]) * pl[k] / 1000 : 0; };
   function around(x, z) {
     if (abs(x - cx) < 60 && abs(z - cz) < 60) return; cx = x; cz = z; n = 0; sum = 0; const r = reach + cell * .7;
     for (let i = floor((x - reach) / cell); i <= floor((x + reach) / cell); i++) for (let j = floor((z - reach) / cell); j <= floor((z + reach) / cell); j++) { const dx = (i + .5) * cell - x, dz = (j + .5) * cell - z; if (dx * dx + dz * dz > r * r) continue; const l = cells.get(i + ',' + j); if (l) for (const k of l) for (let d = 0; d < 2; d++) { const v = expected(k, d); if (v > 0 && n < cap) { pickP[n] = k * 2 + d; pickC[n++] = sum += v; } } }
   }
   function spot() { if (!n) return null; const r = Math.random() * sum; let a = 0, b = n - 1; while (a < b) { const m = a + b >> 1; if (pickC[m] < r) a = m + 1; else b = m; } const k = pickP[a] >> 1; SPOT.q = E[pe[k]]; SPOT.d = pickP[a] & 1 ? -1 : 1; const s = ps[k] + Math.random() * pl[k]; SPOT.s = SPOT.d > 0 ? s : SPOT.q.L - s; return SPOT; }
+  if (barred.length) close([]);
   return { next, out, heading, around, spot, live, day, id, target: () => min(limit, sum * SHOWN), close, setHour(h) { if (h == hour) return false; hour = h; cx = 1e9; return true; } };
 }

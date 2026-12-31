@@ -33,19 +33,20 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
     kinds.forEach((k, i) => { const f = FLEET[k], o = FLEET[f.far]; Object.assign(MOD[k], { m, part: [i, farKinds.indexOf(f.far || k)], stretch: o && V(f.width / o.width, f.height / o.height, f.length / o.length) }); });
   }
 
-  const load = (streets || loadStreets(edits)).then(({ E: streets, daily, lines, signals, joined, finish }) => {
+  const load = (streets || loadStreets(edits)).then(({ E: streets, daily, lines, signals, joined, finish, bans }) => {
     E = streets;
-    flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS }); for (const q of E) if (onRamp(q.p)) flow.live[q.i * 2] = flow.live[q.i * 2 + 1] = 0; flow.setHour(hour); net = createJunctions(E, flow, signals, joined); if (finish) signals = finish(net, flow); posts = signals?.posts || []; for (const k in signals?.tracks) tracks[k] = signals.tracks[k];
+    flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS, bans }); for (const q of E) if (onRamp(q.p)) flow.live[q.i * 2] = flow.live[q.i * 2 + 1] = 0; flow.setHour(hour); net = createJunctions(E, flow, signals, joined); if (finish) signals = finish(net, flow); posts = signals?.posts || []; for (const k in signals?.tracks) tracks[k] = signals.tracks[k];
     for (const [at, q] of lines.entries()) { q.cross = signals?.routes[at] || []; q.tracks = signals?.routeTracks[at]; q.on = []; routes.push(q); const gap = q.k == 'p' ? 5200 : q.k == 't' ? 2500 : 2300, n = max(1, Math.round(q.L / gap)); for (let i = 0; i < n; i++) pt.push({ r: q, k: q.k, s: (i + random() * .6) / n * q.L, v: 0, vm: q.k == 'p' ? rr(19, 26) : q.k == 't' ? rr(9.5, 12) : rr(10, 13), stop: rr(100, 500), hold: 0, id: pt.length, ty: q.k == 'p' ? ['pf', 'pm', 'pm', 'pr'] : q.k == 't' ? ['tf', 'tm', 'tm', 'tr'] : ['bus'], dead: 0, hp: [], ix: 0, claims: [], next: 0, ask: 0, wait: 0, len: 0 }); q.on.push(...pt.slice(-n)); }
   }).catch(e => { api.err = String(e); });
 
   /* o: shift to the right of the direction of travel */
   const PT = { x: 0, y: 0, z: 0, dx: 0, dz: 1 }, SEEK = { ix: 1 }, seek = () => { SEEK.ix = 1; return SEEK; };
   function at(q, s, d, o, u) { s = clamp(s, 0, q.L); if (d < 0) s = q.L - s; let i = u.ix || 1; if (i >= q.n || i < 1) i = 1; while (i < q.n - 1 && q.l[i] < s) i++; while (i > 1 && q.l[i - 1] > s) i--; u.ix = i; const a = i * 3 - 3, b = i * 3, l = q.l[i] - q.l[i - 1] || 1e-6, t = (s - q.l[i - 1]) / l, dx = (q.p[b] - q.p[a]) / l * d, dz = (q.p[b + 2] - q.p[a + 2]) / l * d; PT.x = q.p[a] + (q.p[b] - q.p[a]) * t - dz * o; PT.y = q.p[a + 1] + (q.p[b + 1] - q.p[a + 1]) * t; PT.z = q.p[a + 2] + (q.p[b + 2] - q.p[a + 2]) * t + dx * o; PT.dx = dx; PT.dz = dz; if (rise) PT.y += rise(PT.x, PT.z, PT.y); return PT; }
+  const usual = e => e.limit ? e.limit / 3.6 : [24, 16, 14, 9.5][e.c]; // m/s
   function spawn(px, pz, first) {
     const o = flow.spot(); if (!o || o.q.L < 14 || net.inner[o.q.i]) return; const e = o.q, d = o.d; { at(e, o.s, d, 0, seek()); const D = hypot(PT.x - px, PT.z - pz); if (D > RAD + 9 || !first && D < 250) return; } const m = pickKind(e.c), { paint, pace, extra } = MOD[m], end = e.L - (net.gate[flow.id(e, d)]?.stop || 0) - 4 - extra; if (end < 9) return;
     const s = clamp(o.s, 8, end), ln = lanes(e, d) > 1 ? (random() * lanes(e, d) | 0) / (lanes(e, d) - 1) : +(random() < .6); at(e, s, d, laneOffset(e, d, ln), {}); const D = hypot(PT.x - px, PT.z - pz); if (D > RAD || !first && D < 260) return; for (const c of cars) if (c.e == e && c.d == d && abs(c.s - s) < 13 + MOD[c.m].extra + extra) return;
-    const c = { e, d, s, v: 6, m, ln, col: paint[random() * paint.length | 0], vm: [24, 16, 14, 9.5][e.c] * pace * rr(.85, 1.15), u: {}, u2: {}, path: [], ended: false, turn: turns++ % 12, beside: [], od: 0, passed: -1e9, claims: [], g: null, ask: 0, wait: 0, bend: 0, ax: null, w: 0, x: PT.x, y: PT.y, z: PT.z, a: atan2(PT.dx, PT.dz) }; plan(c); seekGate(c); cars.push(c);
+    const c = { e, d, s, v: 6, m, ln, col: paint[random() * paint.length | 0], vm: usual(e) * pace * rr(.85, 1.15), u: {}, u2: {}, path: [], ended: false, turn: turns++ % 12, beside: [], od: 0, passed: -1e9, claims: [], g: null, ask: 0, wait: 0, bend: 0, ax: null, w: 0, x: PT.x, y: PT.y, z: PT.z, a: atan2(PT.dx, PT.dz) }; plan(c); seekGate(c); cars.push(c);
   }
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), EU = new THREE.Euler(0, 0, 0, 'YXZ'), P0 = V(), S1 = V(1, 1, 1), F = {}, G = {};
   const pose = (o, fx, fy, fz, bx, by, bz) => { o.x = (fx + bx) / 2; o.y = (fy + by) / 2; o.z = (fz + bz) / 2; const L = hypot(fx - bx, fz - bz) || 1e-3; o.a = atan2(fx - bx, fz - bz); o.p = -atan2(fy - by, L); return M.compose(P0.set(o.x, o.y + .03, o.z), Q.setFromEuler(EU.set(o.p, o.a, 0)), S1); };
@@ -162,7 +163,7 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
     for (let i = -1, s = c.s + H; i < 1; i++) { const X = tracks[i < 0 ? flow.id(c.e, c.d) : c.path[0] ? flow.id(...c.path[0]) : -1]; if (X) { const d = railGap(X, s, gap - 4.6 - MOD[c.m].extra, c.v, H * 2); if (d < Infinity) go = min(go, d < .3 ? 0 : Math.sqrt(5 * d)); } s -= c.e.L; if (s < -30) break; }
     if ((c.w -= dt) > 0) gap = 0; go = min(go, max(0, (gap - 6.5 - MOD[c.m].extra) * .9)); c.v += clamp(go - c.v, -11 * dt, 3.2 * dt); c.s += c.v * dt; c.od += c.v * dt; if (c.v < .2) c.idle = (c.idle || 0) + dt; else c.idle = 0; if (c.idle > 80 && hypot(px - c.x, pz - c.z) > 90) c.gone = 1;
     if (c.claims.length) release(c);
-    if (c.s > L) { if (!c.path.length) { c.gone = 1; return; } c.pv = [c.e, c.d]; c.s -= L; [c.e, c.d] = c.path.shift(); c.u = c.u2; c.u2 = {}; c.vm = [24, 16, 14, 9.5][c.e.c] * MOD[c.m].pace * rr(.85, 1.15); plan(c); if (!c.g) seekGate(c); }
+    if (c.s > L) { if (!c.path.length) { c.gone = 1; return; } c.pv = [c.e, c.d]; c.s -= L; [c.e, c.d] = c.path.shift(); c.u = c.u2; c.u2 = {}; c.vm = usual(c.e) * MOD[c.m].pace * rr(.85, 1.15); plan(c); if (!c.g) seekGate(c); }
     const m = MOD[c.m], h = m.L * .32; steer(c, h, dt); const A = c.ax; pose(c, A[0], A[1], A[2], A[3], A[4], A[5]); drawCar(m, c, px, py, pz); if (abs(c.x - px) < 34 && abs(c.z - pz) < 34) box(c, m, c, 0);
   }
   /* the speed at which a bus or a tram may go on, given the junctions on its route; `clear` = free way ahead of its front */

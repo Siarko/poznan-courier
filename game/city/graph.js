@@ -1,12 +1,12 @@
 /* The network of everything that moves: nodes and the lines between them, made from the curves of streets, paths and tracks and from the edits of them. It is never stored, so it cannot differ from the streets.
    Data: data/ways.json (map/ways.mjs). Coordinates in metres of the map. No three.js here: it runs in a worker, on a page and in node.
    A curve is cut into lines where it meets another one and where its cross-section changes. */
-import { TYPES, DRIVEN, before, after, isCurve, pathOf, profile } from './roads.js'; import { expandCurve } from './world.js';
+import { TYPES, DRIVEN, before, after, isCurve, pathOf, profile } from './roads.js'; import { expandCurve } from './world.js'; import { ruleGraph, allowed } from './rules.js';
 const { min, hypot, floor, ceil, round, sign } = Math, EDGE = 9000, BORDER = 60, CELL = 500, N = EDGE * 2 / CELL; // metres; what ends nearer than BORDER to the edge of the map goes on outside of it
 export const LAYERS = ['car', 'service', 'walk', 'bike', 'tram', 'rail'], CELLS = N
-export const CAR = 1, WALK = 2, BIKE = 4, TRAM = 8, RAIL = 16; // who may use a line, as bits
+export const CAR = 1, WALK = 2, BIKE = 4, TRAM = 8, RAIL = 16, BUS = 32; // who may use a line, as bits
 export const PROBLEMS = ['gap', 'piece', 'trap', 'end'], GAP = 5, SCRAP = 10; // most metres between the end of a path and the way that it does not reach; a shorter piece on its own, such as steps by a door, is `minor`
-const FAST = /^(motorway|trunk)/, USERS = [CAR, WALK, BIKE, TRAM, RAIL], MAIN = [CAR, CAR, WALK, BIKE, TRAM, RAIL];
+const FAST = /^(motorway|trunk)/, USERS = [CAR, WALK, BIKE, TRAM, RAIL, BUS], MAIN = [CAR, CAR, WALK, BIKE, TRAM, RAIL];
 
 /* the strips on which something moves: { layer, kind, width, dir, o: metres to the right of the line } */
 export function lanesOf(type, section) {
@@ -16,7 +16,7 @@ export function lanesOf(type, section) {
 /* what a cross-section means for the traffic: { lanes, layer, allow, dir: 1 along, -1 against, 0 both ways, driven: number of lanes } */
 export function meaningOf(type, section) {
   if (type == 'construction' || type == 'line') return null; const lanes = lanesOf(type, section); if (!lanes.length) return null; const driven = lanes.filter(q => DRIVEN.has(q.kind)), has = k => lanes.some(q => q.kind == k), tracks = lanes.some(q => q.kind == 'track');
-  const layer = driven.length ? driven[0].layer : min(...lanes.map(q => q.layer)); let allow = 0; if (driven.length) allow |= FAST.test(type) ? CAR : CAR | WALK | BIKE; if (has('walk')) allow |= WALK; if (has('cycle') || type == 'path') allow |= BIKE; if (tracks) allow |= type == 'rail' ? RAIL : TRAM;
+  const layer = driven.length ? driven[0].layer : min(...lanes.map(q => q.layer)); let allow = 0; if (driven.length) allow |= (has('lane') ? CAR | BUS : BUS) | (FAST.test(type) ? 0 : WALK | BIKE); if (has('walk')) allow |= WALK; if (has('cycle') || type == 'path') allow |= BIKE; if (tracks) allow |= type == 'rail' ? RAIL : TRAM;
   const f = driven.some(q => q.dir > 0), b = driven.some(q => q.dir < 0), both = driven.some(q => !q.dir); return { lanes, layer, allow, dir: both || f == b ? 0 : f ? 1 : -1, driven: driven.length, type, section };
 }
 const grow = (Type, n) => { let a = new Type(n), k = 0; return { push(v) { if (k == a.length) { const b = new Type(k * 2); b.set(a); a = b; } a[k++] = v; }, get n() { return k; }, done: () => a.slice(0, k) }; };
@@ -43,7 +43,7 @@ function gather(file, edits, formOf) {
   } return out;
 }
 
-/* file: contents of ways.json; edits: a list, of which only curves count. The result is made of typed arrays, so that a worker can hand it over:
+/* file: contents of ways.json; edits: a list, of which only curves and rules (rules.js) count. The result is made of typed arrays, so that a worker can hand it over:
    nodes: X, Z, and the lines of the node i are joints[near[i]] … joints[near[i + 1]]
    lines: from, to, way, form, len, on (0 ground, 1 bridge, 2 tunnel), piece (0 = in the main part of its network, otherwise a problem + 1); the points start[i] … start[i + 1] of px, pz, py (NaN = on the ground)
    ways: ids, types, names; forms: from meaningOf; cells: [line, first point, last point, …] of the cell c from first[c] to first[c + 1]
@@ -62,6 +62,7 @@ export function buildGraph(file, edits = []) {
   }); start.push(px.n);
   const g = { X: X.done(), Z: Z.done(), from: from.done(), to: to.done(), way: way.done(), form: form.done(), len: len.done(), on: on.done(), start: start.done(), px: px.done(), pz: pz.done(), py: py.done(), ids: list.map(q => q.id), types: list.map(q => q.type), names: list.map(q => q.name), forms };
   const { n, m } = { n: g.X.length, m: g.from.length }, near = new Int32Array(n + 1); for (let i = 0; i < m; i++) { near[g.from[i] + 1]++; near[g.to[i] + 1]++; } for (let i = 0; i < n; i++) near[i + 1] += near[i]; const fill = near.slice(), joints = new Int32Array(m * 2); for (let i = 0; i < m; i++) { joints[fill[g.from[i]]++] = i; joints[fill[g.to[i]]++] = i; } Object.assign(g, { near, joints });
+  ruleGraph(g, edits, (f, q) => { const key = JSON.stringify([forms.indexOf(f), q]); let i = known.get(key); if (i === undefined) known.set(key, i = forms.push({ ...f, usual: f.allow, allow: q.closed ? 0 : allowed(f.allow, q.allow), rank: q.rank ?? null, speed: q.speed || null, closed: !!q.closed, tags: q.tags, ruled: true }) - 1); return i; });
   g.problems = check(g); Object.assign(g, sorted(g)); return g;
 }
 

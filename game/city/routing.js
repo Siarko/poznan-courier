@@ -1,26 +1,29 @@
 /* Finding the way over a network of lines: the nearest line, the best route, the distance from everywhere to one place, moving along a route. The networks come from streetsWeb and graphWeb.
    Metres of the map and seconds. No three.js: it runs in a worker and in node.
    web: { m, from, to, len, start, px, pz, py, along, X, Y, Z, near, joints } with the points start[i] … start[i + 1] of the line i, along = metres from the start of its line, py and Y NaN = on the ground; info(i), allow(i), dir(i), shut[i] = closed */
-import { CAR, WALK, BIKE, TRAM, RAIL } from './graph.js'; import { classOf } from './roads.js';
+import { CAR, WALK, BIKE, TRAM, RAIL, BUS } from './graph.js'; import { classOf } from './roads.js';
 const { min, max, abs, hypot, atan2, floor, ceil, PI } = Math, CELL = 60, N = 304, HALF = N / 2; // cells of 60 m cover the map and a margin
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => { a = (a + PI) % (2 * PI); return a < 0 ? a + PI : a - PI; };
 
 /* who moves. fastest: m/s; bit: which lines of the graph; bend: smallest cosine of a turn; rate(line, d): seconds for a metre along (1) or against (-1) the line, Infinity = no way */
-const DRIVE = [80, 45, 38, 25, 15].map(v => v / 3.6), against = (q, d) => q.dir && q.dir != d;
+const DRIVE = [80, 45, 38, 25, 15].map(v => v / 3.6), byCar = (q, d) => against(q, d) ? Infinity : 1 / (q.speed / 3.6 || DRIVE[min(4, q.rank ?? classOf(q))]), against = (q, d) => q.dir && q.dir != d;
 export const USES = {
-  street: { fastest: DRIVE[0], rate: (q, d) => q.one && d < 0 ? Infinity : 1 / DRIVE[min(3, q.c)] }, // the streets of the traffic, without service roads
-  car: { fastest: DRIVE[0], bit: CAR, rate: (q, d) => against(q, d) ? Infinity : 1 / DRIVE[min(4, classOf(q))] },
+  street: { fastest: DRIVE[0], rate: (q, d) => q.one && d < 0 || q.barred ? Infinity : 1 / (q.limit / 3.6 || DRIVE[min(3, q.c)]) }, // the streets of the traffic, without service roads
+  car: { fastest: DRIVE[0], bit: CAR, rate: byCar },
+  bus: { fastest: DRIVE[0], bit: BUS, rate: byCar },
   walk: { fastest: 1.35, bit: WALK, rate: q => (q.layer == 0 ? q.lanes.some(l => l.kind == 'walk') ? 1.1 : classOf(q) > 2 ? 1.25 : 2 : q.layer == 1 ? 1.1 : 1) / 1.35 },
   bike: { fastest: 4.7, bit: BIKE, rate: (q, d) => { const own = q.lanes.some(l => l.kind == 'cycle'); return (own ? 1 : q.type == 'steps' ? 8 : q.driven ? against(q, d) ? Infinity : [9, 2, 1.5, 1.15, 1.2][min(4, classOf(q))] : 1.3) / 4.7; } },
   tram: { fastest: 9, bit: TRAM, bend: .5, rate: () => 1 / 9 },
   rail: { fastest: 22, bit: RAIL, bend: .7, rate: () => 1 / 22 },
 };
 
+/* forbidden turns, [line, direction, line, direction, bits, …], as Map(state → Map(state → bits)); state = line * 2, + 1 against the line */
+function banned(l) { if (!l.length) return null; const m = new Map(), state = (i, d) => i * 2 + (d < 0); for (let k = 0; k < l.length; k += 5) { const a = state(l[k], l[k + 1]), b = state(l[k + 2], l[k + 3]); m.has(a) || m.set(a, new Map()); m.get(a).set(b, l[k + 4]); } return m; }
 function joined(web) { const { m, from, to } = web, n = web.X.length, near = new Int32Array(n + 1); for (let i = 0; i < m; i++) { near[from[i] + 1]++; near[to[i] + 1]++; } for (let i = 0; i < n; i++) near[i + 1] += near[i]; const at = near.slice(), joints = new Int32Array(m * 2); for (let i = 0; i < m; i++) { joints[at[from[i]]++] = i; joints[at[to[i]]++] = i; } web.near = near; web.joints = joints; return web; }
 
 /* E: from readStreets in flow.js; a line of the web is the street with the same number */
-export function streetsWeb(E) {
-  const m = E.length, number = new Map(), X = [], Y = [], Z = [], start = new Int32Array(m + 1); E.forEach((q, i) => { start[i + 1] = start[i] + q.n; }); const size = start[m], web = { m, start, from: new Int32Array(m), to: new Int32Array(m), len: Float64Array.from(E, q => q.L), px: new Float32Array(size), py: new Float32Array(size), pz: new Float32Array(size), along: new Float32Array(size), shut: new Uint8Array(m), info: i => E[i], allow: () => -1, dir: i => E[i].one ? 1 : 0 };
+export function streetsWeb(E, bans = []) {
+  const m = E.length, number = new Map(), X = [], Y = [], Z = [], start = new Int32Array(m + 1); E.forEach((q, i) => { start[i + 1] = start[i] + q.n; }); const size = start[m], web = { m, start, from: new Int32Array(m), to: new Int32Array(m), len: Float64Array.from(E, q => q.L), px: new Float32Array(size), py: new Float32Array(size), pz: new Float32Array(size), along: new Float32Array(size), shut: Uint8Array.from(E, q => q.closed ? 1 : 0), top: E.reduce((n, q) => max(n, q.limit || 0), 0) / 3.6, bans: banned(bans), info: i => E[i], allow: () => -1, dir: i => E[i].one ? 1 : 0 };
   const node = (k, q, i) => { let n = number.get(k); if (n === undefined) number.set(k, n = X.length); X[n] = q.p[i]; Y[n] = q.p[i + 1]; Z[n] = q.p[i + 2]; return n; };
   E.forEach((q, i) => { const s = start[i]; for (let k = 0; k < q.n; k++) { web.px[s + k] = q.p[k * 3]; web.py[s + k] = q.p[k * 3 + 1]; web.pz[s + k] = q.p[k * 3 + 2]; } web.along.set(q.l, s); web.from[i] = node(q.a, q, 0); web.to[i] = node(q.b, q, q.n * 3 - 3); });
   web.X = Float32Array.from(X); web.Y = Float32Array.from(Y); web.Z = Float32Array.from(Z); return joined(web);
@@ -29,7 +32,7 @@ export function streetsWeb(E) {
 export function graphWeb(g) {
   const m = g.from.length, made = new Map(), form = i => g.forms[g.form[i]], along = new Float32Array(g.px.length), Y = new Float32Array(g.X.length).fill(NaN); for (let i = 0; i < m; i++) { for (let k = g.start[i] + 1; k < g.start[i + 1]; k++) along[k] = along[k - 1] + hypot(g.px[k] - g.px[k - 1], g.pz[k] - g.pz[k - 1]); for (const [e, k] of [[g.from[i], g.start[i]], [g.to[i], g.start[i + 1] - 1]]) if (Number.isNaN(Y[e])) Y[e] = g.py[k]; }
   const info = i => { let q = made.get(i); if (!q) { const f = form(i), l = f.driven ? f.lanes.filter(l => l.kind == 'lane' || l.kind == 'bus') : f.lanes; made.set(i, q = { ...f, i, id: g.ids[g.way[i]], type: g.types[g.way[i]], name: g.names[g.way[i]], on: g.on[i], L: g.len[i], w: max(...l.map(l => l.o + l.width / 2)) - min(...l.map(l => l.o - l.width / 2)), one: f.dir ? 1 : 0 }); } return q; };
-  return { m, from: g.from, to: g.to, len: g.len, start: g.start, px: g.px, py: g.py, pz: g.pz, along, X: g.X, Y, Z: g.Z, near: g.near, joints: g.joints, shut: new Uint8Array(m), info, form: i => g.form[i], forms: g.forms, allow: i => form(i).allow, dir: i => form(i).dir };
+  return { m, from: g.from, to: g.to, len: g.len, start: g.start, px: g.px, py: g.py, pz: g.pz, along, X: g.X, Y, Z: g.Z, near: g.near, joints: g.joints, shut: new Uint8Array(m), top: (g.top || 0) / 3.6, bans: banned(g.bans || []), info, form: i => g.form[i], forms: g.forms, allow: i => form(i).allow, dir: i => form(i).dir };
 }
 
 /* pieces of lines in cells: seg = number of the point where the piece ends, owner = its line */
@@ -58,7 +61,7 @@ export function follow(path, { speed = 1.35, side = 0, from = 0, ground = () => 
 }
 
 export function createRouter(web, { ground = null, rise = null } = {}) {
-  const { m, from, to, len, start, px, py, pz, along: ps, X, Y, Z, near, joints, shut, info } = web, heap = createHeap(), tables = new Map(); let grid = null, cost = null, prev, stamp, seen, turn = 0;
+  const { m, from, to, len, start, px, py, pz, along: ps, X, Y, Z, near, joints, shut, info } = web, heap = createHeap(), tables = new Map(); /* nodes where it matters from which line one came */ const strict = new Set(web.bans ? [...web.bans.keys()].map(s => s & 1 ? from[s >> 1] : to[s >> 1]) : []); let grid = null, cost = null, prev, stamp, seen, turn = 0;
   const usable = use => { const bit = USES[use].bit; return bit ? i => !shut[i] && !!(web.allow(i) & bit) : i => !shut[i]; }, degree = n => near[n + 1] - near[n], level = (k, x, z) => Number.isNaN(py[k]) ? ground ? ground(x, z) : NaN : rise ? py[k] + rise(x, z, py[k]) : py[k];
   /* for the graph the usual rates depend on the cross-section alone */
   function rates({ use, rate, avoid }) {
@@ -86,15 +89,15 @@ export function createRouter(web, { ground = null, rise = null } = {}) {
 
   /* The best route between two places from `nearest`, or null.
      rate(info, d): seconds for a metre instead of the usual ones; fastest: the greatest speed it allows, m/s, 0 = unknown; toll(info, d): seconds for entering a line; avoid: types taken only when there is no other way;
-     hx, hz and back: turning round at the start costs `back` seconds */
-  function route(A, B, { use = 'street', rate, fastest = rate ? 0 : USES[use].fastest, toll = null, avoid = null, hx = 0, hz = 0, back = 0 } = {}) {
+     free: forbidden turns do not count; hx, hz and back: turning round at the start costs `back` seconds */
+  function route(A, B, { use = 'street', rate, fastest = rate ? 0 : max(USES[use].fastest, web.top), toll = null, avoid = null, free = false, hx = 0, hz = 0, back = 0 } = {}) {
     if (!A || !B) return null; const w = rates({ use, rate, avoid }), bend = USES[use].bend, a = A.line, b = B.line, La = len[a], Lb = len[b]; if (!cost) { cost = new Float64Array(m * 2); prev = new Int32Array(m * 2); stamp = new Int32Array(m * 2); seen = new Int32Array(X.length); } turn++; heap.clear();
     const left = n => fastest ? hypot(X[n] - B.x, Z[n] - B.z) / fastest : 0, put = (s, c, p) => { if (c < Infinity && (stamp[s] != turn || c < cost[s])) { stamp[s] = turn; cost[s] = c; prev[s] = p; heap.push(c + left(s & 1 ? from[s >> 1] : to[s >> 1]), s); } };
     const k = start[a] + A.i, dot = (px[k] - px[k - 1]) * hx + (pz[k] - pz[k - 1]) * hz, round = hypot(hx, hz) > .1 ? back : 0; put(a * 2, (La - A.s) * w(a, 1) + (dot < 0 ? round : 0), -1); put(a * 2 + 1, A.s * w(a, -1) + (dot > 0 ? round : 0), -1);
-    const direct = a == b && A.s != B.s ? abs(A.s - B.s) * w(a, B.s > A.s ? 1 : -1) : a == b ? 0 : Infinity; let best = Infinity, end = -1, way = 1; const inB = B.s * w(b, 1), inBack = (Lb - B.s) * w(b, -1);
+    const direct = a == b && A.s != B.s ? abs(A.s - B.s) * w(a, B.s > A.s ? 1 : -1) : a == b ? 0 : Infinity; let best = Infinity, end = -1, way = 1; const limits = web.bans && !free ? { bans: web.bans, nodes: strict, bit: USES[use].bit || CAR } : null, inB = B.s * w(b, 1), inBack = (Lb - B.s) * w(b, -1);
     while (heap.size) {
-      if (heap.top() >= best) break; const s = heap.pop(), i = s >> 1, d = s & 1 ? -1 : 1, n = d > 0 ? to[i] : from[i]; if (bend ? stamp[s] == -turn : seen[n] == turn) continue; const c = cost[s]; if (bend) stamp[s] = -turn; else seen[n] = turn;
-      const [ex, ez] = bend ? heading(i, d, true) : [0, 0], fits = (j, e) => { if (!bend) return true; const [x, z] = heading(j, e, false); return x * ex + z * ez >= bend; };
+      if (heap.top() >= best) break; const s = heap.pop(), i = s >> 1, d = s & 1 ? -1 : 1, n = d > 0 ? to[i] : from[i], each = bend || limits?.nodes.has(n); if (each ? stamp[s] == -turn : seen[n] == turn) continue; const c = cost[s], ban = limits?.bans.get(s); if (each) stamp[s] = -turn; else seen[n] = turn;
+      const [ex, ez] = bend ? heading(i, d, true) : [0, 0], fits = (j, e) => { if (ban && ban.get(j * 2 + (e < 0)) & limits.bit) return false; if (!bend) return true; const [x, z] = heading(j, e, false); return x * ex + z * ez >= bend; };
       if (from[b] == n && c + inB < best && fits(b, 1)) { best = c + inB; end = s; way = 1; } if (to[b] == n && c + inBack < best && fits(b, -1)) { best = c + inBack; end = s; way = -1; }
       for (let k = near[n]; k < near[n + 1]; k++) { const j = joints[k]; if (j == i && from[j] != to[j]) continue; for (const e of from[j] == to[j] ? [1, -1] : [from[j] == n ? 1 : -1]) { const v = w(j, e); if (v == Infinity || !bend && seen[e > 0 ? to[j] : from[j]] == turn || stamp[j * 2 + (e < 0)] == -turn || !fits(j, e)) continue; put(j * 2 + (e < 0), c + len[j] * v + (toll ? toll(info(j), e) : 0), s); } }
     }

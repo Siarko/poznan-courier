@@ -39,7 +39,7 @@ export function createCourier(g) {
   let save = { n: 0, cash: 0, gat: false, turbo: false }; try { save = { ...save, ...JSON.parse(storage.getItem('auto-kurier') || '{}') }; if (save.n > 1) save.turbo = true; } catch { } const store = () => { try { storage.setItem('auto-kurier', JSON.stringify(save)); } catch { } };
 
   /* the courier and the pursuers may drive against one-way traffic, it is just costlier */
-  const SP = [21, 15, 12.5, 8], against = (q, d) => q.one && d < 0, DRIVE = { fastest: SP[0], rate: (q, d) => (against(q, d) ? 1.5 : 1) / SP[min(3, q.c)], toll: (q, d) => against(q, d) ? 5.6 : .6, back: 5 };
+  const SP = [21, 15, 12.5, 8], against = (q, d) => q.one && d < 0, DRIVE = { free: true, fastest: SP[0], rate: (q, d) => (against(q, d) ? 1.5 : 1) / SP[min(3, q.c)], toll: (q, d) => against(q, d) ? 5.6 : .6, back: 5 };
   const net = () => g.network(), route = (A, B, hx = 0, hz = 0) => net().route(A, B, { ...DRIVE, hx, hz });
 
   /* one distance field shared by all pursuers */
