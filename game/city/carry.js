@@ -84,6 +84,7 @@ export async function carry(file, history, { load, bridges }) {
     for (const c of list) { if (!c || c == id && H.lost[id]) continue; const e = out.get(c), k = home.get(c) ?? H.heirs[id]?.find(h => h[0] == c)?.[1], q = e ? after(e) : k && await find(c, k); if (!q?.points) continue; const v = min(...alongLine(xy(q), 1).map(p => hypot(p[0] - x, p[1] - z))); if (v < d) { d = v; best = c; } } return best;
   };
   for (const q of [...out.values()]) {
+    if (q.kind == 'curve' && q.points.some(p => p.tie)) { const points = []; for (const p of q.points) { if (!p.tie) { points.push(p); continue; } const { tie, ...o } = p, w = await wayAt(tie, [p.x, p.z]); points.push(w ? { ...o, tie: w } : o); if (!w) ask(q.id, 'rule'); } put({ ...q, points }); continue; }
     if (isTurn(q)) { const ways = [await wayAt(q.ways[0], q.from), await wayAt(q.ways[1], q.to)]; if (ways.includes(null)) ask(q.id, 'rule'); else if (ways.join() != q.ways.join()) put({ ...q, ways }); }
     else if (isUse(q)) { const by = new Map(); for (const s of q.spots) { const w = await wayAt(q.way, s); by.has(w) ? by.get(w).push(s) : by.set(w, [s]); } if (by.has(null)) ask(q.id, 'rule'); const l = [...by].filter(([w]) => w); if (!l.length || l.length == 1 && l[0][0] == q.way) continue; l.forEach(([way, spots], n) => { const [x, z] = spots[spots.length >> 1]; put({ ...q, id: n ? q.id + '-' + n : q.id, way, x, z, spots }); }); }
   }
@@ -98,7 +99,7 @@ async function collide(out, H, shapes, find, ask) {
   for (const e of out.values()) {
     let ring = null, line = null; const q = e.gone ? null : e.kind ? e : e.set && isCurve(e) && e.set.points ? after(e) : null; if (!q) continue;
     if (q.kind == 'model') { const s = SITES[q.model.replace(/^landmark:/, '')], w = s && s.r * 1.2, m = shapes[q.model] || s && { S: 1, lo: [-w / 2, 0, -w / 2], N: [w, 1, w] }; if (!m) continue; const e = m.S * (q.scale ?? 1) * .9, a = (q.rot || 0) * PI / 180, c = Math.cos(a), d = Math.sin(a), [x0, x1, z0, z1] = [m.lo[0] * e, (m.lo[0] + m.N[0]) * e, m.lo[2] * e, (m.lo[2] + m.N[2]) * e]; ring = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].flatMap(([u, v]) => [q.x + u * c - v * d, q.z + u * d + v * c]); }
-    else if (q.kind == 'building') { ring = settle(q).outline[0]; } else if (q.points && isCurve({ was: q })) line = alongLine(xy(q)); else continue;
+    else if (q.kind == 'building') { ring = settle(q).outline[0]; } else if (q.points && q.type != 'line' && isCurve({ was: q })) line = alongLine(xy(q)); else continue;
     const b = box(ring ? pairs(ring) : line), o = { id: e.id, ring, line, b }; for (let x = b[0]; ; x = min(b[2], x + 400)) { for (let z = b[1]; ; z = min(b[3], z + 400)) { const k = homeOf(x, z); if (!at.get(k)?.includes(o)) add(k, o); if (z >= b[3]) break; } if (x >= b[2]) break; }
   }
   if (!at.size) return; const seen = new Set();
