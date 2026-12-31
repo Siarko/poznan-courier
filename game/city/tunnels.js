@@ -16,12 +16,12 @@ export function modern(o) {
 export function checkTunnel(o) { const num = Number.isFinite, bad = p => !num(p?.x) || !num(p.z) || !(p.r > 0) || ![p.y, p.h, p.g].every(v => v == null || num(v)); if (o.points ? !Array.isArray(o.points) || o.points.length < 2 || o.points.some(bad) || !num(o.x) || !num(o.z) : ![o.a, o.b].every(p => Array.isArray(p) && p.every(num)) || ![o.x, o.z, o.ya, o.yb, o.depth].every(num) || !(o.width > 0 && o.height > 0)) throw new Error('damaged tunnel ' + o.id); }
 export const heightOf = p => p.y ?? p.g ?? 0;
 /* a smooth line through values at places U that never overshoots them; corner(i): it may break there */
-function smooth(U, V, corner) {
+export function smooth(U, V, corner = () => false) {
   const n = U.length, d = Array.from({ length: n - 1 }, (_, i) => (V[i + 1] - V[i]) / max(.01, U[i + 1] - U[i])), slope = (i, side) => i == 0 ? d[0] : i == n - 1 ? d[n - 2] : corner(i) ? d[side < 0 ? i - 1 : i] : d[i - 1] * d[i] <= 0 ? 0 : 2 * d[i - 1] * d[i] / (d[i - 1] + d[i]);
   return u => { let i = 0; while (i < n - 2 && u > U[i + 1]) i++; const w = max(.01, U[i + 1] - U[i]), t = clamp((u - U[i]) / w, 0, 1), a = t * t, b = a * t; return (2 * b - 3 * a + 1) * V[i] + (b - 2 * a + t) * w * slope(i, 1) + (3 * a - 2 * b) * V[i + 1] + (b - a) * w * slope(i + 1, -1); };
 }
 /* the curve on the ground as a dense line, and the places of the points in it */
-function lineOf(P) {
+export function lineOf(P) {
   const n = P.length, unit = (a, b) => { const x = b.x - a.x, z = b.z - a.z, l = hypot(x, z) || 1; return [x / l, z / l]; }, d = Array.from({ length: n - 1 }, (_, i) => unit(P[i], P[i + 1])), way = (i, side) => i == 0 ? d[0] : i == n - 1 ? d[n - 2] : P[i].corner ? d[side < 0 ? i - 1 : i] : [(d[i - 1][0] + d[i][0]) / 2, (d[i - 1][1] + d[i][1]) / 2], xy = [], at = [];
   for (let i = 0; i < n - 1; i++) { const a = P[i], b = P[i + 1], L = hypot(b.x - a.x, b.z - a.z), m = max(2, ceil(L * 2)), p = way(i, 1), q = way(i + 1, -1); at.push(xy.length); for (let k = 0; k < m; k++) { const t = k / m, u = t * t, v = u * t, c = [2 * v - 3 * u + 1, (v - 2 * u + t) * L, 3 * u - 2 * v, (v - u) * L]; xy.push([c[0] * a.x + c[1] * p[0] + c[2] * b.x + c[3] * q[0], c[0] * a.z + c[1] * p[1] + c[2] * b.z + c[3] * q[1]]); } }
   at.push(xy.length); xy.push([P[n - 1].x, P[n - 1].z]); return { xy, at };
