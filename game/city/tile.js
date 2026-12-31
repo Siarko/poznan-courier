@@ -14,7 +14,7 @@ export const WALL = [pal(['#ead9bd', '#e2c9a0', '#d9b98c', '#e8dccb', '#d3c8b4',
 export const ROOF = [pal(['#8a8782', '#77746f', '#98938b', '#a29c92']), pal(['#a5533a', '#93462f', '#b0614a']), pal(['#5b5855', '#504f51']), pal(['#7a5645', '#6b4c3e'])];
 const MARKET_COLORS = pal(['#b98650', '#a2574a', '#7b9279', '#c9ae66', '#c2a184', '#a5767a', '#8797a5', '#cdbd92', '#9a5a4b', '#959a6c', '#c8a578', '#b7b1a2']), onMarketSquare = (r, ox, oz) => { const x = r[0] / 10 + ox, z = r[1] / 10 + oz; return x > -112 && x < 98 && z > -100 && z < 112; };
 /* lane lines, metres: length and gap; 0 middle of the road, 1 between lanes, 2 double solid */
-const DASH = [[4, 5], [3, 6], [1e3, 0]];
+const DASH = [[4, 5], [3, 6], [1e3, 0], [1e3, 0]];
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const GN = 100;   // terrain cells per tile edge (every 5 m)
 /* second differences in cm, deflate, base64 → metres */
@@ -124,7 +124,7 @@ export function buildTile(D, HM, hi = false, TOP = null) {
     }
     rng[bi * 2 + 1] = ni - rng[bi * 2]; if (!hi) sol.push({ x0: x0 + ox, z0: z0 + oz, x1: x1 + ox, z1: z1 + oz, y0: mn ? y0 : gm - (overGarage((x0 + x1) / 2 + ox, (z0 + z1) / 2 + oz, 20) ? .5 : 2), y1, rings, bi, col: wc, rc: c, gd, fh, mat: m });
   }
-  const ASPHALT = hex(ROAD[0]), SERVICE = hex(ROAD[4]), BED = hex('#80756a'), side = hex('#a9a297'), PAVE = hex('#b3aca0'), KERB = hex('#d9d3c6'), STEEL = hex('#8b8f94'), BALL = hex('#ffffff'), LINE = hex('#e8e2d4'), GREEN = hex('#5d7f3a'), POST = hex('#6b6f73');
+  const ASPHALT = hex(ROAD[0]), SERVICE = hex(ROAD[4]), BED = hex('#80756a'), side = hex('#a9a297'), PAVE = hex('#b3aca0'), KERB = hex('#d9d3c6'), STEEL = hex('#8b8f94'), BALL = hex('#ffffff'), LINE = hex('#e8e2d4'), GREEN = hex('#5d7f3a'), POST = hex('#6b6f73'), TOPS = { green: hex(LAND[0]), grass_track: hex(LAND[0]), gravel_track: BED, cycle: hex('#9c4f43'), parking: SERVICE };
   const segs = [], beds = (D.st || []).filter(l => ['parking', 'lane'].includes(stripName(l[0]))).map(l => [3, l[1], -1, 0, ...l.slice(2)]); for (const r of D.r) if (!(r[3] & 2)) for (let i = 6; i < r.length; i += 2) segs.push([r[i - 2] / 10, r[i - 1] / 10, r[i] / 10, r[i + 1] / 10, r[1] / 20, r[0]]);
   const sd2 = (q, x, z) => { const dx = q[2] - q[0], dz = q[3] - q[1], t = Math.min(1, Math.max(0, ((x - q[0]) * dx + (z - q[1]) * dz) / (dx * dx + dz * dz || 1))); return Math.hypot(x - q[0] - dx * t, z - q[1] - dz * t); };
   const rails = (ax, ay, az, bx, by, bz, y, tr) => { const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, nx = -dz / L, nz = dx / L; for (const g of [-.75, .75]) beam(ax + nx * g, ay, az + nz * g, bx + nx * g, by, bz + nz * g, tr ? .06 : .05, y, y + (tr ? .05 : .15), STEEL, 5); };
@@ -157,7 +157,7 @@ export function buildTile(D, HM, hi = false, TOP = null) {
   D.k.forEach(([c, hw, ax, az, ay, bx, bz, by, hm, inn, edges, marks, deep], n_, all) => {
     const n = all[n_].n ?? n_; edges ||= [];
     ax /= 10; az /= 10; bx /= 10; bz /= 10; ay /= 100; by /= 100; const w = hw / 10, dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, e = .25 + w * .06, foot = c > 4 && c < 8, th = deep ? deep / 10 : foot ? .5 : c == 8 ? 1.3 : 1, sl = (by - ay) / L; const A = [ax - ux * e, ay - sl * e, az - uz * e], B = [bx + ux * e, by + sl * e, bz + uz * e];
-    beam(...A, ...B, w, inn ? -.05 : -th, foot ? .06 : c == 4 ? .01 : c == 9 ? .02 : .03, side, 5, c == 8 ? BED : foot ? PAVE : c == 4 ? SERVICE : ASPHALT, c == 8 || foot ? 6 : 5, !inn);
+    beam(...A, ...B, w, inn ? -.05 : -th, foot ? .06 : c == 4 ? .01 : c == 9 ? .02 : .03, side, 5, TOPS[all[n_].kind] || (c == 8 ? BED : foot ? PAVE : c == 4 ? SERVICE : ASPHALT), c == 8 || foot ? 6 : 5, !inn);
     const on = (t, o, h = 0) => [ax + ux * t - uz * o, ay + sl * t + h, az + uz * t + ux * o];
     for (let i = 0; i < edges.length; i += 4) { // side, 1 = kerb, 2 = parapet with a railing, from, to; runs that reach the end of a span overlap the next one
       const o = edges[i], rail = edges[i + 1] > 1, t0 = edges[i + 2] < 2 ? -e : edges[i + 2] / 10, t1 = edges[i + 3] > L * 10 - 2 ? L + e : edges[i + 3] / 10;
@@ -165,11 +165,16 @@ export function buildTile(D, HM, hi = false, TOP = null) {
       const p = on(t0, o * (w - .14)), q = on(t1, o * (w - .14)); beam(...p, ...q, .14, 0, foot || c > 7 ? .35 : .55, side, 5); if (hi || t1 - t0 > 6) beam(...p, ...q, .05, .95, 1.07, POST, 5); if (hi) for (let t = Math.max(t0, 0) + 1; t < Math.min(t1, L); t += 2.2) { const [x, y, z] = on(t, o * (w - .14)); box(x, z, ux, uz, .06, .06, y + .3, y + 1, POST, 5); }
     }
     if (c == 8) { beam(...A, ...B, 1.5, .02, .1, BALL, 6, BALL, 14, false, .125); rails(...A, ...B, .1, false); } else if (c == 9) rails(...A, ...B, .03, true);
-    if (hi && marks) for (let i = 1; i < marks.length; i += 4) { const [style, off, m0, m1] = marks.slice(i, i + 4), [dash, gap] = DASH[style], P = dash + gap, a = style == 2 ? .08 : .13, f = marks[0] / 10; for (const o of style == 2 ? [-.17, .17] : [0]) for (let t = style == 2 ? m0 / 10 : Math.floor((m0 / 10 + f) / P) * P - f; t < m1 / 10; t += P) { const t0 = Math.max(t, m0 / 10), t1 = Math.min(t + dash, m1 / 10, L), q = off / 10 + o; if (t1 - t0 > 1.5) quad(on(t0, q + a, .045), on(t1, q + a, .045), on(t1, q - a, .045), on(t0, q - a, .045), [0, 1, 0], LINE); } }
+    if (hi && marks) for (let i = 1; i < marks.length; i += 4) { const [style, off, m0, m1] = marks.slice(i, i + 4), [dash, gap] = DASH[style], P = dash + gap, a = style == 2 ? .08 : .13, f = marks[0] / 10; for (const o of style == 2 ? [-.17, .17] : [0]) for (let t = style > 1 ? m0 / 10 : Math.floor((m0 / 10 + f) / P) * P - f; t < m1 / 10; t += P) { const t0 = Math.max(t, m0 / 10), t1 = Math.min(t + dash, m1 / 10, L), q = off / 10 + o; if (t1 - t0 > 1.5) quad(on(t0, q + a, .045), on(t1, q + a, .045), on(t1, q - a, .045), on(t0, q - a, .045), [0, 1, 0], LINE); } }
     const mx = (ax + bx) / 2, mz = (az + bz) / 2, my = (ay + by) / 2, g0 = hAt(mx, mz); if (!inn && !deep && my - g0 > 3 && (n % 3 == 1 || foot && n % 2)) {
       let ok = true; for (const q of segs) if ((q[5] < 7 || q[5] > 7) && sd2(q, mx, mz) < q[4] + 1.1) { ok = false; break; } if (ok) { const pw = foot ? .3 : Math.min(w * .62, 3.2); box(mx, mz, -uz, ux, pw, foot ? .3 : .55, g0 - 1, my - th + .05, side, 5); if (!foot) box(mx, mz, -uz, ux, Math.min(w * .92, 5.5), .7, my - th - .8, my - th + .02, side, 5, side, 5, true); } }
     if (!hi) sol.push({ x: mx + ox, z: mz + oz, y0: Math.min(ay, by) - th, y1: Math.max(ay, by) + .03, ya: A[1] + .03, yb: B[1] + .03, hx: w, hz: L / 2 + e, s: ux, c: uz });
   });
+  for (const [k, h, ...p] of D.eg || []) for (let i = 3; i < p.length; i += 3) {
+    const a = [p[i - 3] / 10, p[i - 1] / 100, p[i - 2] / 10], b = [p[i] / 10, p[i + 2] / 100, p[i + 1] / 10], H = h / 100, L = Math.hypot(b[0] - a[0], b[2] - a[2]); if (L < .05) continue; const ux = (b[0] - a[0]) / L, uz = (b[2] - a[2]) / L, wide = [.12, .16, .06][k];
+    if (k < 2) beam(...a, ...b, wide, -.3, H, k ? side : KERB, 5); else { beam(...a, ...b, .04, H - .32, H, STEEL, 5); if (hi) for (let t = .6; t < L; t += 2) box(a[0] + ux * t, a[2] + uz * t, ux, uz, .05, .05, a[1] + (b[1] - a[1]) * t / L - .3, a[1] + (b[1] - a[1]) * t / L + H - .1, POST, 5); }
+    if (k && !hi) sol.push({ x: (a[0] + b[0]) / 2 + ox, z: (a[2] + b[2]) / 2 + oz, y0: Math.min(a[1], b[1]) - .3, y1: Math.max(a[1], b[1]) + H, hx: wide, hz: L / 2, s: ux, c: uz });
+  }
   const roof = { pos: [], uv: [], idx: [] }, LIT = hex('#fff1d6'), TILE = hex('#b9b6aa'), CONC = hex('#7f7b74');
   for (const [c, fl, s0, hw, X0, Z0, Y0, X1, Z1, Y1, nax, naz, nbx, nbz, ...rest] of D.g || []) {
     const w = hw / 10, n = rest.length / 3, off = rest.slice(0, n).map(v => v / 10), ta = rest.slice(n, 2 * n).map(v => v / 100), tb = rest.slice(2 * n).map(v => v / 100), ay = Y0 / 100, by = Y1 / 100;
@@ -288,9 +293,10 @@ export function drawGround(g, S, D) {
   for (const c of [7, 6]) for (const r of R_) if (r.c == c) line(r, Math.max(r.w, 14), ROAD[c]);
   for (const r of R_) if (r.c < 4 || r.c == 5) line(r, r.w + 46, '#b3aca0');
   for (const r of R_) if (r.c < 4) line(r, r.w + 7, '#d6d0c3');
-  for (const l of D.st || []) { const kind = stripName(l[0]), w = l[1], stroke = (width, colour) => { g.lineWidth = width; g.strokeStyle = colour; g.stroke(); }; g.lineCap = 'butt'; g.beginPath(); path(l.slice(2)); stroke(w, { walk: '#b3aca0', cycle: '#9c4f43', parking: ROAD[4], green: LAND[0], track: '#625f65', lane: ROAD[0] }[kind]); if (S > 300 && kind == 'parking') { g.setLineDash([2, 53]); stroke(w, '#e8e2d4'); g.setLineDash([]); } if (S > 300 && kind == 'track') { stroke(17, '#4a4542'); stroke(12.5, '#625f65'); } g.lineCap = 'round'; }
+  const strip = l => { const kind = stripName(l[0]), w = l[1], stroke = (width, colour) => { g.lineWidth = width; g.strokeStyle = colour; g.stroke(); }; g.lineCap = 'butt'; g.beginPath(); path(l.slice(2)); stroke(w, { walk: '#b3aca0', cycle: '#9c4f43', parking: ROAD[4], green: LAND[0], track: '#625f65', lane: ROAD[0], bus: '#7a4a45', grass_track: LAND[0], gravel_track: '#80756a' }[kind]); if (S > 300 && kind == 'parking') { g.setLineDash([2, 53]); stroke(w, '#e8e2d4'); g.setLineDash([]); } if (S > 300 && kind.endsWith('track')) { if (kind == 'gravel_track') { g.setLineDash([2.5, 4]); stroke(24, '#5f564c'); g.setLineDash([]); } stroke(17, '#4a4542'); stroke(12.5, { track: '#625f65', grass_track: LAND[0], gravel_track: '#80756a' }[kind]); } g.lineCap = 'round'; }, above = l => ['track', 'bus'].includes(stripName(l[0]));
+  for (const l of D.st || []) if (!above(l)) strip(l);
   for (const r of R_) if (r.c == 8) line(r, 44, '#80756a');
-  for (const c of [5, 4, 3, 2, 1, 0]) for (const r of R_) if (r.c == c) line(r, r.w, ROAD[c]);
+  for (const c of [5, 4, 3, 2, 1, 0]) for (const r of R_) if (r.c == c) line(r, r.w, ROAD[c]); for (const l of D.st || []) if (above(l)) strip(l);
   if (S > 300) {
     g.lineCap = 'butt'; for (const l of D.y || []) { const [dash, gap] = DASH[l[0]]; g.beginPath(); path(l.slice(1)); g.strokeStyle = '#e8e2d4'; if (l[0] == 2) { g.lineWidth = 5.4; g.stroke(); g.strokeStyle = ROAD[0]; g.lineWidth = 1.8; } else { g.setLineDash([dash * 10, gap * 10]); g.lineWidth = 2.6; } g.stroke(); g.setLineDash([]); } g.lineCap = 'round';
     for (const r of R_) if (r.c > 7) { line(r, r.c == 8 ? 18 : 17, '#4a4542'); line(r, r.c == 8 ? 12 : 12.5, r.c == 8 ? '#80756a' : '#625f65'); }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { STEP, EDGE, modern, planOf, vault, floorAt, floorHalf, wideHalf, sectionAt, sharesAt, survey, open, plans, tilesOfPlan, roofed as isRoofed, passages } from './tunnels.js';
+import { STEP, EDGE, RISE, SILL, BRIM, modern, planOf, vault, floorAt, floorHalf, wideHalf, sectionAt, sharesAt, survey, open, plans, tilesOfPlan, roofed as isRoofed, passages } from './tunnels.js';
 import { T, R, OWN, WALL, ROOF as TILES, groundColor } from './tile.js'; import { textures, shapes, doors, setMask, tileKey, CELL, SIDE as SIDE_ } from './edits.js'; import { builtOf, GROUND_LAYERS as GROUND, LINING_LAYERS as LINING } from './built-textures.js'; import { ENDS, endingOf } from './tunnel-styles.js'; import { turned, meshOf } from './voxel-mesh.js'; import { repeatOf } from './surface.js'; import earcut from './earcut.js';
 const { min, max, abs, floor, ceil, round, hypot, exp } = Math, lin = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2);
 const PLAIN = 5, LIT = 15, UV = 1 / 26, STONE = lin('#a8a196'), DARK = lin('#918a7f'), TUBE = lin('#fff1d6'), COPING = .8, SHELL = .9; // width of the stones along the edges, how much of a tube is above its vault where it stands free
@@ -39,7 +39,7 @@ export function shapeOf(q, ground) {
   const bar = (p, r, hw, y0, y1) => { const dx = r[0] - p[0], dz = r[2] - p[2], l = hypot(dx, dz) || 1; sol.push({ x: X0 + (p[0] + r[0]) / 2, z: Z0 + (p[2] + r[2]) / 2, y0, y1, hx: hw, hz: l / 2, s: dx / l, c: dz / l }); };
   /* from frame a to frame b, across from v0 to v1 */
   const box = (a, b, v0, v1, y0, y1, e0 = 0, e1 = 0) => bar(P(a, (v0 + v1) / 2, 0, e0), P(b, (v0 + v1) / 2, 0, e1), (v1 - v0) / 2, y0, y1);
-  const lay = (k, v) => { const y = f(k, v), up = g(k, v); return up - y >= EDGE ? y : q.forced[k] || q.house[k] ? max(y, up) + .03 : y - .1; }, half = Float64Array.from(q.X, (_, k) => floorHalf(q, at(k)));
+  const lay = (k, v) => { const y = f(k, v), up = g(k, v); return y + RISE * (1 - min(1, max(0, up - y) / .25)); }, half = Float64Array.from(q.X, (_, k) => floorHalf(q, at(k)));
   /* the cross-section at frame k, where rock juts out of its outline; it is smooth at mouths and where styles meet */
   const mixed = k => k >= 0 && k <= n && q.styleAt(at(k)).t > 0; function ringAt(k, l) { const p = sectionAt(q, at(k), l), { rough } = looks[k]; if (!rough || mixed(k - 1) || mixed(k) || mixed(k + 1) || looks[k - 1] && looks[k - 1] != looks[k] || looks[k + 1] && looks[k + 1] != looks[k]) return p; const most = rough * max(0, min(1, (reach[k] - 1) / 2)), mid = q.H[k] * .4; return p.map(([v, h], i) => { if (!i || i == p.length - 1) return [v, h]; const r = hypot(v, h - mid) || 1, d = most * bumps(at(k), l[i]); return [v + v / r * d, max(0, h + (h - mid) / r * d)]; }); }
   /* a band around the vault, e0 to e1 metres from frame k, that stands `deep` out of it */
@@ -70,9 +70,9 @@ export function shapeOf(q, ground) {
         for (const s of [-1, 1]) clad([P(k, w0 * s, low(k, w0 * s, y0)), P(e, w1 * s, low(e, w1 * s, y1)), P(e, w1 * s, t1), P(k, w0 * s, t0)], s < 0 ? left(k) : right(k), [[u0, 0], [u1, 0], [u1, q.H[e]], [u0, q.H[k]]], skin); if (y0 > g(k, 0) + EDGE || y1 > g(e, 0) + EDGE) face([P(k, -w0, y0 - .4), P(e, -w1, y1 - .4), P(e, w1, y1 - .4), P(k, w0, y0 - .4)], DOWN, plain([[u0, 0], [u1, 0], [u1, 1], [u0, 1]]), STONE, PLAIN);
       }
     } else for (const s of [-1, 1]) {
-      const v0 = h0 * s, v1 = h1 * s, a = f(k, v0), b = f(e, v1), w0 = v0 + COPING * s, w1 = v1 + COPING * s, t0 = max(g(k, v0), g(k, w0)) + .12, t1 = max(g(e, v1), g(e, w1)) + .12; if (max(g(k, v0) - a, g(e, v1) - b) < EDGE) continue;
+      const v0 = h0 * s, v1 = h1 * s, a = f(k, v0), b = f(e, v1), w0 = v0 + COPING * s, w1 = v1 + COPING * s, t0 = max(g(k, v0), g(k, w0)) + .12, t1 = max(g(e, v1), g(e, w1)) + .12; if (max(g(k, v0) - a, g(e, v1) - b) < EDGE) { const z0 = v0 + BRIM * s, z1 = v1 + BRIM * s, c = g(k, z0) + RISE, d = g(e, z1) + RISE, skin = skinFor(look.floor); clad([P(k, v0, lay(k, v0)), P(e, v1, lay(e, v1)), P(e, z1, d), P(k, z0, c)], UP, [[u0, v0], [u1, v1], [u1, z1], [u0, z0]], skin); clad([P(k, z0, c), P(e, z1, d), P(e, z1, d - .3), P(k, z0, c - .3)], s < 0 ? left(k) : right(k), [[u0, 0], [u1, 0], [u1, .3], [u0, .3]], skin); continue; }
       clad([P(k, v0, a - .4), P(e, v1, b - .4), P(e, v1, t1), P(k, v0, t0)], s < 0 ? right(k) : left(k), [[u0, -.4], [u1, -.4], [u1, t1 - b], [u0, t0 - a]], skin, dark);
-      face([P(k, v0, t0), P(e, v1, t1), P(e, w1, t1), P(k, w0, t0)], UP, plain([[u0, 0], [u1, 0], [u1, 1], [u0, 1]]), STONE, PLAIN); face([P(k, w0, g(k, w0) - .4), P(e, w1, g(e, w1) - .4), P(e, w1, t1), P(k, w0, t0)], s < 0 ? left(k) : right(k), plain([[u0, 0], [u1, 0], [u1, .5], [u0, .5]]), STONE, PLAIN);
+      face([P(k, v0, t0), P(e, v1, t1), P(e, w1, t1), P(k, w0, t0)], UP, plain([[u0, 0], [u1, 0], [u1, 1], [u0, 1]]), STONE, PLAIN); for (const [j, v, w, t, y] of [[k, v0, w0, t0, a], [e, v1, w1, t1, b]]) if (j == 0 || j == n) face([P(j, v, y - .4), P(j, w, y - .4), P(j, w, t), P(j, v, t)], j ? ahead(j) : back(j), plain([[v, -.4], [w, -.4], [w, t - y], [v, t - y]]), STONE, PLAIN); face([P(k, w0, g(k, w0) - .4), P(e, w1, g(e, w1) - .4), P(e, w1, t1), P(k, w0, t0)], s < 0 ? left(k) : right(k), plain([[u0, 0], [u1, 0], [u1, .5], [u0, .5]]), STONE, PLAIN);
     }
     /* solids of two metres each */
     if (k % 4) continue; const end = min(n, k + 4); for (let a = k; a < end;) {
@@ -82,6 +82,12 @@ export function shapeOf(q, ground) {
     }
   }
   tone = null; for (let j = 1; j < q.points.length - 1; j++) { const k = round(q.U[j] / STEP); if (q.points[j].blend === 0 && over(k) && over(max(0, k - 1)) && looks[max(0, k - 1)] != looks[min(n, k + 1)]) rib(k, -.45, .45, .12, SKINS.concrete); }
+  /* the floor goes on over the ground outside */
+  for (const [k, out, on] of [[0, -1, q.from], [n, 1, q.to]]) {
+    const E = over(k) && (endingOf(o.ends?.[k ? 1 : 0]) || endingOf(q.house[k] ? 'flush' : looks[k].end)), long = E ? max(SILL, E.out + .2) : SILL, w = half[k] + (on ? BRIM : 0), m = max(2, ceil(2 * w)), rows = on ? ceil(long / .5) : 0, skin = skinFor(looks[k].floor), e = i => i / max(1, rows) * long * out, y = (i, v) => i ? g(k, v, e(i)) + RISE : abs(v) > half[k] ? g(k, v) + RISE : lay(k, v), wall = (p, r, to) => clad([p, r, [r[0], r[1] - .3, r[2]], [p[0], p[1] - .3, p[2]]], to, [[0, 0], [1, 0], [1, .3], [0, .3]], skin);
+    for (let j = 0; j < m; j++) { const a = w * (j / m * 2 - 1), b = w * ((j + 1) / m * 2 - 1), p = (i, v) => P(k, v, y(i, v), e(i)); for (let i = 0; i < rows; i++) clad([p(i, a), p(i + 1, a), p(i + 1, b), p(i, b)], UP, [[e(i), a], [e(i + 1), a], [e(i + 1), b], [e(i), b]], skin); wall(p(rows, a), p(rows, b), out < 0 ? back(k) : ahead(k)); }
+    for (let i = 0; i < rows; i++) for (const s of [-1, 1]) wall(P(k, w * s, y(i, w * s), e(i)), P(k, w * s, y(i + 1, w * s), e(i + 1)), s < 0 ? left(k) : right(k));
+  }
   /* the fronts: a wall around the opening, up to the ground behind it; an end deep in the ground is closed */
   for (let k = 0; k <= n; k++) for (const out of [-1, 1]) {
     const last = k + out < 0 || k + out > n; if (!over(k) || !last && over(k + out)) continue; const u = at(k), l = sharesAt(q, u, u), ring = sectionAt(q, u, l), y = f(k, 0), look = out < 0 ? back(k) : ahead(k), wide = wideHalf(q, u);

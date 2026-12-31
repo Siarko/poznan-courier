@@ -5,7 +5,7 @@
    base of the building (or above the ground where there is none); from 0 = from the very bottom, to 255 = up to the top. */
 import { SITES, Vol } from './landmarks.js';
 import { overGarage } from './garages.js';
-import { FORMAT, tilesOf, WALLS as WALL_KINDS } from './world.js'; import { builtOf } from './built-textures.js'; import { poseOf, UPRIGHT } from './pose.js'; import { setPlans, checkTunnel, modern } from './tunnels.js'; import { linings, portals, soundLining, soundEnding } from './tunnel-styles.js'; import { isCurve, checkCurve } from './roads.js'; import { isBridge, checkBridge, after, turnOf } from './decks.js'; import { relief, covers, palette, groundPictures, SPOTS, nameOf, keyOf, chunkToBytes, chunkFromBytes } from './relief.js';
+import { FORMAT, tilesOf, WALLS as WALL_KINDS } from './world.js'; import { builtOf } from './built-textures.js'; import { poseOf, UPRIGHT } from './pose.js'; import { setPlans, checkTunnel, modern } from './tunnels.js'; import { linings, portals, soundLining, soundEnding } from './tunnel-styles.js'; import { isCurve, checkCurve } from './roads.js'; import { kinds, soundKind } from './street-kinds.js'; import { isBridge, checkBridge, after, turnOf } from './decks.js'; import { relief, covers, palette, groundPictures, SPOTS, nameOf, keyOf, chunkToBytes, chunkFromBytes } from './relief.js';
 export const CELL = .5, WALLS = 1, THINGS = 2, DEEPEST = 31.5, SIDE = 1000;
 const TILE = SIDE * CELL, R = 9000;
 /* the map asks about single points very often, hence the plain array next to the keys */
@@ -25,7 +25,7 @@ export const models = new Map(), masks = new Masks(flat), gates = new Masks(flat
    materials: { kind of wall: texture used for it in the whole city } */
 export const shapes = new Map(), textures = new Map(), pictures = new Map(), materials = {}, MOST_TEXTURES = 64;
 /* folders of the library, used only by the editor: { models, textures, tunnels }, each a list of { id, name, items: [`type:key`] } or null = the starting set of shelf.js */
-export const folders = { models: null, textures: null, tunnels: null };
+export const folders = { models: null, textures: null, tunnels: null, streets: null };
 
 const cell = (x, z, flat_ = flat) => { const u = Math.floor((x + R) / CELL), v = Math.floor((z + R) / CELL); if (u < 0 || v < 0 || u >= 36 * SIDE || v >= 36 * SIDE) return 0; const m = flat_[Math.floor(u / SIDE) * 36 + Math.floor(v / SIDE)]; return m ? m[(v % SIDE) * SIDE + u % SIDE] : 0; };
 /* x, z in metres of the map */
@@ -66,8 +66,8 @@ function placeBridge(e) {
   placeSite(k, { x: to[0] + x * c - z * s, z: to[1] + x * s + z * c, y: (h.y ?? 0) + to[2] - from[2], rot: angleOf(h) + a * 180 / Math.PI });
 }
 /* the message with which the page tells the worker about a change */
-export function applyEdit({ shapes: s = [], models: a = [], masks: b = [], gone: c, objects: d, kept: e, textures: t = [], materials: w, folders: f, relief: h = [], covers: g = [], palette: l, grounds: q = [], gates: y = [], linings: u = [], portals: v = [] }) {
-  for (const [l, all] of [[u, linings], [v, portals]]) for (const [k, s] of l) s ? all.set(k, s) : all.delete(k); if ((u.length || v.length) && !d) setPlans([...objects.values()].filter(q => q.kind == 'tunnel'), [...u, ...v].map(q => q[0]));
+export function applyEdit({ shapes: s = [], models: a = [], masks: b = [], gone: c, objects: d, kept: e, textures: t = [], materials: w, folders: f, relief: h = [], covers: g = [], palette: l, grounds: q = [], gates: y = [], linings: u = [], portals: v = [], streets = [] }) {
+  for (const [l, all] of [[u, linings], [v, portals], [streets, kinds]]) for (const [k, s] of l) s ? all.set(k, s) : all.delete(k); if ((u.length || v.length) && !d) setPlans([...objects.values()].filter(q => q.kind == 'tunnel'), [...u, ...v].map(q => q[0]));
   if (f) Object.assign(folders, f);   if (e) kept = e; if (d) { for (const k of [...homes.keys()]) placeSite(k, null); razed.clear(); objects.clear(); objectsAt.clear(); for (const q of d) { objects.set(q.id, q); if (q.set && landmarkOf(q.id)) placeSite(landmarkOf(q.id), q.set); if (isBridge(q)) placeBridge(q); for (const k of tilesOf(q)) objectsAt.has(k) ? objectsAt.get(k).push(q) : objectsAt.set(k, [q]); } setPlans(d.filter(q => q.kind == 'tunnel'), [...u, ...v].map(q => q[0])); } if (c) { gone.sites = new Set(c.sites); gone.fences = new Set(c.fences); }
   for (const [k, c] of h) c ? relief.set(k, c) : relief.delete(k); for (const [k, c] of g) c ? covers.set(k, c) : covers.delete(k); if (l) palette.splice(0, palette.length, ...l); for (const [k, p] of q) p ? groundPictures.set(k, p) : groundPictures.delete(k);
   for (const [k, m] of s) setShape(k, m); for (const [id, m] of a) setModel(id, m); for (const [k, m] of b) setMask(k, m); for (const [k, m] of y) setMask(k, m, gates); for (const [k, q] of t) setTexture(k, q); if (w) { for (const k in materials) delete materials[k]; Object.assign(materials, w); }
@@ -94,6 +94,7 @@ const toText = b => { let s = ''; for (let i = 0; i < b.length; i += 8192) s += 
 /* The file: { version, atlas: { models, textures, pictures, materials }, objects, cuts: { tile: runs }, gates: { tile: runs }, terrain: { chunk: relief }, ground: { palette, spots: { chunk: runs } } } (the last two in relief.js)
    atlas.models: { key: { name, author, licence, S, lo, N, pal, cells, source } }, where source is the Blockbench project: { scale, size, packed } or, in the published file, { scale, size, file }
    atlas.linings and atlas.portals: styles of tunnels and of their mouths made in the editor, by key, see tunnel-styles.js
+   atlas.streets: kinds of streets made in the editor, see street-kinds.js
    atlas.textures and materials: as above; atlas.pictures: { key: data URL }, also for pictures taken out of the projects
    objects: placed models { id, kind: 'model', model, x, z, y (null = on the ground), rot (degrees clockwise), pitch, roll, scale (see pose.js) }, and edits of map objects (see world.js),
    where `landmark:key` is a model from SITES (set: x, z, y, rot) and `fence@x,z` a piece of a fence with this middle. What this version does not understand is kept and written back. */
@@ -113,7 +114,7 @@ export async function encodeEdits(models, masks) {
     if (!inProject.has(p)) inProject.set(p, await picturesOf(p)); for (const q of inProject.get(p)) if (pictures.has(q)) out.pictures[q] = pictures.get(q);
   }
   for (const [k, { slot, ...t }] of textures) { out.textures[k] = t; out.pictures[t.picture] = pictures.get(t.picture); }
-  for (const [name, all] of [['linings', linings], ['portals', portals]]) if (all.size) out[name] = Object.fromEntries(all);
+  for (const [name, all] of [['linings', linings], ['portals', portals], ['streets', kinds]]) if (all.size) out[name] = Object.fromEntries(all);
   if (Object.values(folders).some(Boolean)) out.folders = Object.fromEntries(Object.entries(folders).filter(f => f[1])); for (const [id, { model, x, z, y, rot, ...m }] of models) list.push({ id: 'u:' + id, kind: 'model', model, x, z, y, rot, ...poseOf(m) });
   for (const k of gone.sites) list.push({ id: 'landmark:' + k, gone: true }); for (const id of gone.fences) list.push({ id: 'fence@' + fencePlace(id).join(), gone: true });
   const terrain = {}, spots = {}; for (const [k, c] of relief) { if (!packed.has(c)) { const b = chunkToBytes(c); packed.set(c, b && await pack(b)); } if (packed.get(c)) terrain[nameOf(k)] = packed.get(c); } for (const [k, c] of covers) { const r = packMask(c); if (r.length) spots[nameOf(k)] = r; }
@@ -127,12 +128,12 @@ function fromFirst({ models = [], cuts, removed }) {
 /* returns the message for applyEdit() and the pictures */
 export async function decodeEdits(file) {
   const o = file?.version === 1 && Array.isArray(file.models) ? fromFirst(file) : file; if (o?.version > FORMAT) throw new Error('made by a newer editor'); if (o?.version !== FORMAT || !Array.isArray(o.objects)) throw new Error('not a file with map edits');
-  const { version, atlas = {}, objects: all, cuts, gates: partial, terrain, ground, ...kept } = o, { models: known = {}, textures: looks = {}, pictures: images = {}, materials: walls = {}, folders: sorted = {}, linings: bodies = {}, portals: mouths = {}, ...others } = atlas, shapes = new Map(), models = [], masks = [], gates = [], sites = [], fences = [], objects = [], textures = [], materials = {}; if (Object.keys(others).length) kept.atlas = others;
+  const { version, atlas = {}, objects: all, cuts, gates: partial, terrain, ground, ...kept } = o, { models: known = {}, textures: looks = {}, pictures: images = {}, materials: walls = {}, folders: sorted = {}, linings: bodies = {}, portals: mouths = {}, streets = {}, ...others } = atlas, shapes = new Map(), models = [], masks = [], gates = [], sites = [], fences = [], objects = [], textures = [], materials = {}; if (Object.keys(others).length) kept.atlas = others;
   for (const [k, m] of Object.entries(known)) { const cells = await unpack(m.cells); if (cells.length != m.N[0] * m.N[1] * m.N[2] || !Number.isFinite(m.S)) throw new Error('damaged model ' + k); packed.set(cells, m.cells); shapes.set(k, { ...m, cells }); }
   for (const [k, t] of Object.entries(looks)) { if (!PICTURE.test(images[t.picture] || '') || !(t.width > 0) || !(t.px?.[0] > 0 && t.px[1] > 0) || !/^#[\da-f]{6}$/i.test(t.mean)) throw new Error('damaged texture ' + k); if (textures.length < MOST_TEXTURES) textures.push([k, t]); }
   for (const k of WALL_KINDS) if (looks[walls[k]] || builtOf(walls[k])) materials[k] = walls[k];
-  for (const [all, sound] of [[bodies, soundLining], [mouths, soundEnding]]) for (const k in all) if (!sound(all[k])) throw new Error('damaged tunnel style ' + k);
-  const folders = Object.fromEntries(['models', 'textures', 'tunnels'].map(k => [k, Array.isArray(sorted[k]) ? sorted[k].filter(f => typeof f?.id == 'string' && typeof f.name == 'string' && Array.isArray(f.items)) : null]));
+  for (const [all, sound] of [[bodies, soundLining], [mouths, soundEnding], [streets, soundKind]]) for (const k in all) if (!sound(all[k])) throw new Error('damaged style ' + k);
+  const folders = Object.fromEntries(['models', 'textures', 'tunnels', 'streets'].map(k => [k, Array.isArray(sorted[k]) ? sorted[k].filter(f => typeof f?.id == 'string' && typeof f.name == 'string' && Array.isArray(f.items)) : null]));
   for (const q of all) {
     if (typeof q.id != 'string') throw new Error('object without an id'); const landmark = landmarkOf(q.id);
     if (q.kind == 'model') { if (typeof q.model != 'string' || !shapes.has(q.model) && !SITES[landmarkOf(q.model)] || ![q.x, q.z, q.rot].every(Number.isFinite)) throw new Error('damaged model ' + q.id); models.push([q.id.replace(/^u:/, ''), { model: q.model, x: q.x, z: q.z, y: q.y ?? null, rot: q.rot, ...poseOf(q) }]); }
@@ -141,5 +142,5 @@ export async function decodeEdits(file) {
   for (const k in cuts || {}) if (/^\d+_\d+$/.test(k) && k.split('_').every(n => n < 36)) masks.push([k, unpackMask(cuts[k])]); for (const k in partial || {}) if (/^\d+_\d+$/.test(k) && k.split('_').every(n => n < 36)) gates.push([k, unpackMask(partial[k], SIDE * SIDE, Uint16Array)]);
   const relief = [], covers = [], CHUNKS = 360, place = k => { if (!/^\d+_\d+$/.test(k) || k.split('_').some(n => n > CHUNKS)) throw new Error('damaged terrain ' + k); return keyOf(k); };
   for (const k in terrain || {}) { const c = chunkFromBytes(await unpack(terrain[k])); packed.set(c, terrain[k]); relief.push([place(k), c]); } const palette = (ground?.palette || []).filter(k => typeof k == 'string'); for (const k in ground?.spots || {}) covers.push([place(k), unpackMask(ground.spots[k], SPOTS * SPOTS)]);
-  return { edit: { relief, covers, palette, shapes: [...shapes], models, masks, gates, gone: { sites, fences }, objects, kept, textures, materials, folders, linings: Object.entries(bodies), portals: Object.entries(mouths) }, pictures: Object.entries(images) };
+  return { edit: { relief, covers, palette, shapes: [...shapes], models, masks, gates, gone: { sites, fences }, objects, kept, textures, materials, folders, linings: Object.entries(bodies), portals: Object.entries(mouths), streets: Object.entries(streets) }, pictures: Object.entries(images) };
 }
