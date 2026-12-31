@@ -6,7 +6,7 @@ import { FULL, withBand, buildKit, kitDepthMaterial } from './lod.js';
 import { createFlow } from './flow.js';
 import { loadStreets } from './street-network.js';
 import { laneFor } from './laws.js'; import { CYCLE, createJunctions, lanes, laneOf, laneOffset } from './junctions.js';
-import { FLEET, KINDS, paletteOf, pickKind, buildVehicle } from './fleet.js';
+import { haltsOf, countOf } from './transit.js'; import { FLEET, KINDS, paletteOf, pickKind, buildVehicle } from './fleet.js';
 const SHADOWS = 290, SWITCH = [120, 132], MARGIN = 25; // world units from the camera; the margin covers its distance from the car
 const { min, max, abs, atan2, PI, floor, random, sign } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, rr = (a, b) => a + random() * (b - a), hypot = (a, b, c = 0) => Math.sqrt(a * a + b * b + c * c); // Math.hypot is slow and allocates
 
@@ -36,7 +36,7 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
   const load = (streets || loadStreets(edits)).then(({ E: streets, daily, lines, signals, joined, finish, bans }) => {
     E = streets;
     flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS, bans }); for (const q of E) if (onRamp(q.p)) flow.live[q.i * 2] = flow.live[q.i * 2 + 1] = 0; flow.setHour(hour); net = createJunctions(E, flow, signals, joined); if (finish) signals = finish(net, flow); posts = signals?.posts || []; for (const k in signals?.tracks) tracks[k] = signals.tracks[k];
-    for (const [at, q] of lines.entries()) { q.cross = signals?.routes[at] || []; q.tracks = signals?.routeTracks[at]; q.on = []; routes.push(q); const gap = q.k == 'p' ? 5200 : q.k == 't' ? 2500 : 2300, n = max(1, Math.round(q.L / gap)); for (let i = 0; i < n; i++) pt.push({ r: q, k: q.k, s: (i + random() * .6) / n * q.L, v: 0, vm: q.k == 'p' ? rr(19, 26) : q.k == 't' ? rr(9.5, 12) : rr(10, 13), stop: rr(100, 500), hold: 0, id: pt.length, ty: q.k == 'p' ? ['pf', 'pm', 'pm', 'pr'] : q.k == 't' ? ['tf', 'tm', 'tm', 'tr'] : ['bus'], dead: 0, hp: [], ix: 0, claims: [], next: 0, ask: 0, wait: 0, len: 0 }); q.on.push(...pt.slice(-n)); }
+    for (const [at, q] of lines.entries()) { q.cross = signals?.routes[at] || []; q.tracks = signals?.routeTracks[at]; q.on = []; routes.push(q); q.halts = haltsOf(q, q.stops || [], q.cross); const n = countOf(q); for (let i = 0; i < n; i++) pt.push({ r: q, k: q.k, s: (i + random() * .6) / n * q.L, v: 0, vm: q.k == 'p' ? rr(19, 26) : q.k == 't' ? rr(9.5, 12) : rr(10, 13), halt: 0, hold: 0, id: pt.length, ty: q.k == 'p' ? ['pf', 'pm', 'pm', 'pr'] : q.k == 't' ? ['tf', 'tm', 'tm', 'tr'] : ['bus'], dead: 0, hp: [], ix: 0, claims: [], next: 0, ask: 0, wait: 0, len: 0 }); if (n) q.on.push(...pt.slice(-n)); } for (const c of pt) seat(c);
   }).catch(e => { api.err = String(e); });
 
   /* o: shift to the right of the direction of travel */
@@ -194,18 +194,21 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
       claim(c, g); c.next++;
     } return true;
   }
+  /* the next stop of a vehicle that was put somewhere on its route */
+  function seat(c) { const i = c.r.halts.findIndex(h => h.s > c.s); c.halt = i < 0 ? c.r.halts.length : i; }
+  const resting = c => c.r.night && hour > 5 && hour < 22;
   /* a jammed bus or tram goes on elsewhere on its route, out of sight */
   function leave(c, px, pz) {
     release(c, true); c.idle = c.v = c.next = 0;
-    for (let i = 0; i < 20; i++) { c.s = random() * c.r.L; at(c.r, c.s, 1, 0, seek()); if (hypot(PT.x - px, PT.z - pz) > 1150) return; }
+    for (let i = 0; i < 20; i++) { c.s = random() * c.r.L; at(c.r, c.s, 1, 0, seek()); if (hypot(PT.x - px, PT.z - pz) > 1150) break; } seat(c);
   }
   function driveTransit(c, dt, px, py, pz) {
-    const q = c.r, tr = c.ty.length, m0 = MOD[c.ty[0]]; c.len ||= c.ty.reduce((n, k) => n + MOD[k].L + .35, 0); if (c.dead && time - c.dead > 25) { if (!c.near) { c.dead = 0; c.gone = null; c.hp = []; c.hold = 0; c.s = random() * q.L; c.next = 0; } }
-    if ((c.hold -= dt) > 0) c.v = max(0, c.v - 4 * dt); else { c.idle = c.v < .2 ? (c.idle || 0) + dt : 0; let go = c.vm, clear = 99; if (c.claims.length) c.stop = max(c.stop, 40); if ((c.stop -= c.v * dt) < 40 && c.k != 'p') go = max(1.5, c.stop * .3); if (c.stop < 1) { c.hold = c.k == 'p' ? 12 : rr(5, 9); c.stop = c.k == 'p' ? rr(2500, 5000) : rr(330, 620); }
+    if (resting(c)) { if (c.near) { c.near = false; c.O = c.M = null; release(c, true); } return; } const q = c.r, tr = c.ty.length, m0 = MOD[c.ty[0]]; c.len ||= c.ty.reduce((n, k) => n + MOD[k].L + .35, 0); if (c.dead && time - c.dead > 25) { if (!c.near) { c.dead = 0; c.gone = null; c.hp = []; c.hold = 0; c.s = random() * q.L; c.next = 0; seat(c); } }
+    if ((c.hold -= dt) > 0) c.v = max(0, c.v - 4 * dt); else { c.idle = c.v < .2 ? (c.idle || 0) + dt : 0; let go = c.vm, clear = 99; const h = q.halts[c.halt], left = h ? h.s - c.s : 1e9; if (left < (c.k == 'p' ? 300 : 45)) go = min(go, max(1.2, c.k == 'p' ? Math.sqrt(1.4 * max(0, left)) : left * .3)); if (left < .6) { if (left > -4) c.hold = h.stop.wait || (c.k == 'p' ? 25 : rr(7, 13)); c.halt++; }
       if (c.near) { const f = c.O[0], fx = Math.sin(f.a), fz = Math.cos(f.a), look = c.k == 'p' ? 70 : 26, stop = h => { go = min(go, max(0, (h - m0.L / 2 - 5) * .7)); }; stop(ahead(f, fx, fz, look, player.x, player.y, player.z, 2.2)); if ((frame + c.id) % 12 == 0 || !c.beside) { near(c.beside ||= [], c.k == 'p' ? trains : transit, f, look + 14); near(c.cars ||= [], c.k == 'p' ? [] : cars, f, look + 14); } for (const e of c.beside) { const o = e.of; if (o == c) continue; const ex = e.x - f.x, ez = e.z - f.z; if (abs(ex) > look || abs(ez) > look) continue; if (ex * ex + ez * ez < 9) { const cos = Math.cos(e.a - f.a), h = ex * fx + ez * fz, lead = h + ex * Math.sin(e.a) + ez * Math.cos(e.a); if (cos < -.5) continue; if (e != o.O?.[0] ? h > 0 : cos > .3 && abs(lead) > 1 ? lead > 0 : o.id < c.id) go = 0; else continue; } if (Math.cos(e.a - f.a) > .3) stop(ahead(f, fx, fz, look, e.x, e.y, e.z, 2)); } for (const o of c.cars) if (abs(o.x - f.x) < look && abs(o.z - f.z) < look && (c.k == 't' || Math.cos(o.a - f.a) > .5)) { const h = ahead(f, fx, fz, look, o.x, o.y, o.z, c.k == 't' && c.idle > 8 && c.claims.length && Math.cos(o.a - f.a) < .7 ? 1.2 : 1.9) - MOD[o.m].extra; stop(h); clear = min(clear, h - 2.3 - m0.L / 2); } if (c.k != 'p') go = min(go, crossings(c, clear, dt)); if (q.tracks) { let i = 0; while (i < q.tracks.length && q.tracks[i + 1] / 10 < c.s) i += 4; const d = railGap(q.tracks.slice(i, i + 8), c.s, clear, c.v, c.len); if (d < Infinity) go = min(go, d < .3 ? 0 : Math.sqrt(4 * d)); } }
       c.v += clamp(go - c.v, -5 * dt, (c.k == 'p' ? .8 : 1.5) * dt); }
     if (c.idle > 80 && c.near && c.O && c.k != 'p' && hypot(c.O[0].x - px, c.O[0].z - pz) > 130) leave(c, px, pz);
-    c.s += c.v * dt; if (c.claims.length) release(c, c.dead); if (c.s > q.L) { c.s = 0; c.v = 0; c.next = 0; release(c, true); } at(q, c.s, 1, 0, c); { const was = c.near; c.near = hypot(PT.x - px, PT.z - pz) < 1100; if (c.near && !was) for (const o of close) if (o.near && o.O && o != c && (o.k == 'p') == (c.k == 'p') && abs(o.O[0].y - PT.y) < 4 && hypot(o.O[0].x - PT.x, o.O[0].z - PT.z) < 75) { c.near = false; if (!close.includes(c)) c.s += 80; break; } if (c.near && !was) close.push(c); } if (!c.near) { c.O = c.M = null; if (c.claims.length) release(c, true); return; }
+    c.s += c.v * dt; if (c.claims.length) release(c, c.dead); if (c.s > q.L) { c.s = 0; c.v = 0; c.next = 0; seat(c); release(c, true); } at(q, c.s, 1, 0, c); { const was = c.near; c.near = hypot(PT.x - px, PT.z - pz) < 1100; if (c.near && !was) for (const o of close) if (o.near && o.O && o != c && (o.k == 'p') == (c.k == 'p') && abs(o.O[0].y - PT.y) < 4 && hypot(o.O[0].x - PT.x, o.O[0].z - PT.z) < 75) { c.near = false; if (!close.includes(c)) c.s += 80; break; } if (c.near && !was) close.push(c); } if (!c.near) { c.O = c.M = null; if (c.claims.length) release(c, true); return; }
     c.O ||= c.ty.map(() => ({})); c.M ||= c.ty.map(() => new THREE.Matrix4()); let s = c.s; for (let i = 0; i < tr; i++) { const m = MOD[c.ty[i]], h = m.L * .34; c.us ||= []; const u = c.us[i] ||= {}; at(q, s - m.L / 2 + h, 1, 0, u); F.x = PT.x; F.y = PT.y; F.z = PT.z; at(q, s - m.L / 2 - h, 1, 0, u); const y = c.k == 'p' ? .28 : .05; c.M[i].copy(pose(c.O[i], F.x, F.y + y, F.z, PT.x, PT.y + y, PT.z)); s -= m.L + (c.k == 'p' ? .7 : .35); if (s < 0 || c.gone?.[i]) { c.O[i].x = c.O[i].x + (c.gone?.[i] ? 0 : 0); if (c.gone?.[i]) continue; } draw(m, c.O[i], px, py, pz); if (abs(c.O[i].x - px) < 44 && abs(c.O[i].z - pz) < 44) box(c.O[i], m, c, i); }
   }
   function update(dt, eye = driver) {
