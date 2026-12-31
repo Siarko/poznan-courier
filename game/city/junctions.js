@@ -15,6 +15,13 @@ export function laneOffset(e, d, ln) {
   return e.one ? (e.w > 6 ? (i ? 1 : -1) * e.w / 4 : 0) : e.w > 12 ? (i ? e.w / 2 - 1.9 : 1.8) : e.w / 4; // lane counts unknown
 }
 
+/* A place `s` metres along streets [[street, direction], …], where some are links made by hand (`via`, see linkStreets in manual-links.js), and a car that starts on lane ln:
+   [street, direction, metres along it, place on a link or null, lane there]; the curve of a link takes the ends of the streets beside it */
+export function laneAlong(list, s, ln) {
+  let i = 0; while (i < list.length - 1 && s > list[i][0].L) { if (list[i][0].via) ln = list[i][0].ln; s -= list[i++][0].L; }
+  const [q, d] = list[i], next = list[i + 1]?.[0], last = list[i - 1]?.[0]; if (q.via) return [q, d, s, [s], ln]; if (next?.via && s > q.L - next.cut[0]) return [next, 1, s - q.L, [s - q.L], ln]; if (last?.via && s < last.cut[1]) return [last, 1, last.L + s, [last.L + s], ln]; return [q, d, s, null, ln];
+}
+
 /* A movement is a path through a junction. Its points are 1 m apart; point i lies `from + i` metres past the node where the approach ends. */
 function sample(from, to, point) {
   const n = max(2, floor(to - from) + 1), raw = new Float32Array(n * 3), p = new Float32Array(n * 3), box = [1e9, 1e9, -1e9, -1e9];
@@ -98,9 +105,10 @@ export function createJunctions(E, { id, day, out, heading }, baked, joined = []
   const movements = new Map(); let count = 0;
   /* path: the streets after the approach, up to and including the first one outside the junction */
   function movement(a, path, ln) {
-    let key = a.k + ':' + laneOf(a.q, a.d, ln); for (const [q, d] of path) key += ',' + id(q, d) + ':' + laneOf(q, d, ln); let m = movements.get(key); if (m) return m;
+    let key = a.k + ':' + laneOf(a.q, a.d, ln), over = false, now = ln; for (const [q, d] of path) { if (q.via) { over = true; now = q.ln; } key += ',' + id(q, d) + ':' + laneOf(q, d, now); } let m = movements.get(key); if (m) return m;
     let len = 0; for (let i = 0; i < path.length - 1; i++) len += path[i][0].L; const [exit, exitDir] = path[path.length - 1], back = min(PRE, a.room), [x, z] = heading(exit, exitDir, false), dot = x * a.x + z * a.z, left = x * a.z - z * a.x;
-    m = sample(-back, len + min(POST, exit.L), s => { if (s <= 0) { let i = 0; while (i < a.way.length - 1 && a.way[i][0].L + s < 0) s += a.way[i++][0].L; const [q, d] = a.way[i]; return on(q, q.L + s, d, laneOffset(q, d, ln)); } for (const [q, d] of path) { if (s <= q.L || q == exit) return on(q, s, d, laneOffset(q, d, ln)); s -= q.L; } });
+    const whole = over && [...a.way].reverse().concat(path), before = over && a.way.reduce((n, [q]) => n + q.L, 0);
+    m = sample(-back, len + min(POST, exit.L), s => { if (over) { const [q, d, m, at, k] = laneAlong(whole, s + before, ln); return at ? q.at(at[0]).slice() : on(q, m, d, laneOffset(q, d, k)); } if (s <= 0) { let i = 0; while (i < a.way.length - 1 && a.way[i][0].L + s < 0) s += a.way[i++][0].L; const [q, d] = a.way[i]; return on(q, q.L + s, d, laneOffset(q, d, ln)); } for (const [q, d] of path) { if (s <= q.L || q == exit) return on(q, s, d, laneOffset(q, d, ln)); s -= q.L; } });
     Object.assign(m, { i: count++, a, lane: laneOf(a.q, a.d, ln), exit, exitDir, out: len, turn: left > .5 && dot < .85 ? -1 : left < -.5 && dot < .85 ? 1 : 0, dot }); movements.set(key, m); return m;
   }
   /* a stretch of a bus or tram route, as a movement; s0 is where the front has to stop */

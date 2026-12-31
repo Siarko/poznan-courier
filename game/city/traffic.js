@@ -5,7 +5,7 @@ import { voxGeo, voxelize, meshVox, voxMaterial, shadowInstanced } from './voxel
 import { FULL, withBand, buildKit, kitDepthMaterial } from './lod.js';
 import { createFlow } from './flow.js';
 import { loadStreets } from './street-network.js';
-import { laneFor } from './laws.js'; import { CYCLE, createJunctions, lanes, laneOf, laneOffset } from './junctions.js';
+import { laneFor } from './laws.js'; import { CYCLE, createJunctions, lanes, laneOf, laneOffset, laneAlong } from './junctions.js'; import { linkStreets } from './manual-links.js';
 import { haltsOf, countOf } from './transit.js'; import { FLEET, KINDS, paletteOf, pickKind, buildVehicle } from './fleet.js';
 const SHADOWS = 290, SWITCH = [120, 132], MARGIN = 25; // world units from the camera; the margin covers its distance from the car
 const { min, max, abs, atan2, PI, floor, random, sign } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, rr = (a, b) => a + random() * (b - a), hypot = (a, b, c = 0) => Math.sqrt(a * a + b * b + c * c); // Math.hypot is slow and allocates
@@ -33,9 +33,9 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
     kinds.forEach((k, i) => { const f = FLEET[k], o = FLEET[f.far]; Object.assign(MOD[k], { m, part: [i, farKinds.indexOf(f.far || k)], stretch: o && V(f.width / o.width, f.height / o.height, f.length / o.length) }); });
   }
 
-  const load = (streets || loadStreets(edits)).then(({ E: streets, daily, lines, signals, joined, finish, bans }) => {
+  const load = (streets || loadStreets(edits)).then(({ E: streets, daily, lines, signals, joined, finish, bans, links }) => {
     E = streets;
-    flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS, bans }); for (const q of E) if (onRamp(q.p)) flow.live[q.i * 2] = flow.live[q.i * 2 + 1] = 0; flow.setHour(hour); net = createJunctions(E, flow, signals, joined); if (finish) signals = finish(net, flow); posts = signals?.posts || []; for (const k in signals?.tracks) tracks[k] = signals.tracks[k];
+    flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS, bans, links: links?.length ? linkStreets(E, links) : undefined }); for (const q of E) if (onRamp(q.p)) flow.live[q.i * 2] = flow.live[q.i * 2 + 1] = 0; flow.setHour(hour); net = createJunctions(E, flow, signals, joined); if (finish) signals = finish(net, flow); posts = signals?.posts || []; for (const k in signals?.tracks) tracks[k] = signals.tracks[k];
     for (const [at, q] of lines.entries()) { q.cross = signals?.routes[at] || []; q.tracks = signals?.routeTracks[at]; q.on = []; routes.push(q); q.halts = haltsOf(q, q.stops || [], q.cross); const n = countOf(q); for (let i = 0; i < n; i++) pt.push({ r: q, k: q.k, s: (i + random() * .6) / n * q.L, v: 0, vm: q.k == 'p' ? rr(19, 26) : q.k == 't' ? rr(9.5, 12) : rr(10, 13), halt: 0, hold: 0, id: pt.length, ty: q.k == 'p' ? ['pf', 'pm', 'pm', 'pr'] : q.k == 't' ? ['tf', 'tm', 'tm', 'tr'] : ['bus'], dead: 0, hp: [], ix: 0, claims: [], next: 0, ask: 0, wait: 0, len: 0 }); if (n) q.on.push(...pt.slice(-n)); } for (const c of pt) seat(c);
   }).catch(e => { api.err = String(e); });
 
@@ -51,8 +51,11 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), EU = new THREE.Euler(0, 0, 0, 'YXZ'), P0 = V(), S1 = V(1, 1, 1), F = {}, G = {};
   const pose = (o, fx, fy, fz, bx, by, bz) => { o.x = (fx + bx) / 2; o.y = (fy + by) / 2; o.z = (fz + bz) / 2; const L = hypot(fx - bx, fz - bz) || 1e-3; o.a = atan2(fx - bx, fz - bz); o.p = -atan2(fy - by, L); return M.compose(P0.set(o.x, o.y + .03, o.z), Q.setFromEuler(EU.set(o.p, o.a, 0)), S1); };
   /* Streets that go straight on may have their axes aside from each other, for example a slip road that starts in the middle of the carriageway, so a car reaches its lane there after a few metres */
-  const DRIFT = 14, drift = (c, e, d, s, [q, b]) => { const o = laneOffset(e, d, c.ln); if (s >= DRIFT) return o; const [x, z] = flow.heading(q, b, true), [u, v] = flow.heading(e, d, false); return x * u + z * v < .8 ? o : o + (laneOffset(q, b, c.ln) - o) * (1 - s / DRIFT); };
-  const axle = (c, s, R) => { let e = c.e, d = c.d, u = c.u, i = 0; if (s < 0 && c.pv) { [e, d] = c.pv; s += e.L; u = seek(); } else while (s > e.L && i < c.path.length) { s -= e.L; [e, d] = c.path[i]; u = i++ ? seek() : c.u2; } at(e, s, d, i || c.pv && e == c.e ? drift(c, e, d, s, i > 1 ? c.path[i - 2] : i ? [c.e, c.d] : c.pv) : laneOffset(e, d, c.ln), u); R.x = PT.x; R.y = PT.y; R.z = PT.z; return R; };
+  const DRIFT = 14, drift = (ln, e, d, s, [q, b]) => { const o = laneOffset(e, d, ln); if (s >= DRIFT) return o; const [x, z] = flow.heading(q, b, true), [u, v] = flow.heading(e, d, false); return x * u + z * v < .8 ? o : o + (laneOffset(q, b, ln) - o) * (1 - s / DRIFT); };
+  /* links made by hand: does one lie on the way of a car close to it, and which lane will it have on a street further on */
+  const linked = c => c.e.via || c.pv?.[0].via || c.path.some(o => o[0].via), laneOn = (c, e) => { let ln = c.ln; if (c.e == e) return ln; if (c.e.via) ln = c.e.ln; for (const [q] of c.path) { if (q == e) break; if (q.via) ln = q.ln; } return ln; };
+  const over = (c, s, R) => { const list = [[c.e, c.d], ...c.path]; if (c.pv) { list.unshift(c.pv); s += c.pv[0].L; } if (s < 0) s = 0; const [q, d, m, on, ln] = laneAlong(list, s, c.ln); if (on) { [R.x, R.y, R.z] = q.at(on[0]); if (rise) R.y += rise(R.x, R.z, R.y); } else { const i = list.findIndex(o => o[0] == q && o[1] == d), last = list[i - 1]; at(q, m, d, last && !last[0].via ? drift(ln, q, d, m, last) : laneOffset(q, d, ln), seek()); R.x = PT.x; R.y = PT.y; R.z = PT.z; } return R; };
+  const axle = (c, s, R) => { if (c.bow) return over(c, s, R); let e = c.e, d = c.d, u = c.u, i = 0; if (s < 0 && c.pv) { [e, d] = c.pv; s += e.L; u = seek(); } else while (s > e.L && i < c.path.length) { s -= e.L; [e, d] = c.path[i]; u = i++ ? seek() : c.u2; } at(e, s, d, i || c.pv && e == c.e ? drift(c.ln, e, d, s, i > 1 ? c.path[i - 2] : i ? [c.e, c.d] : c.pv) : laneOffset(e, d, c.ln), u); R.x = PT.x; R.y = PT.y; R.z = PT.z; return R; };
   /* The path has corners and steps sideways between streets, so the front axle only chases a point ahead of it, and the rear axle is towed. */
   function steer(c, h, dt) {
     const look = 3.5 + c.v * .2, A = c.ax; axle(c, c.s - h, G); if (!A) { axle(c, c.s + h, F); c.ax = [F.x, F.y, F.z, G.x, G.y, G.z]; return; }
@@ -85,31 +88,42 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
   }
   /* who is around changes slowly, so each vehicle looks for its neighbours in every twelfth frame */
   const near = (out, all, o, r) => { out.length = 0; for (const q of all) { const x = q.x - o.x, z = q.z - o.z; if (x < r && x > -r && z < r && z > -r) out.push(q); } };
-  const half = c => 2.3 + MOD[c.m].extra, sameLane = (e, d, a, b) => laneOf(e, d, a.ln) == laneOf(e, d, b.ln), TAIL = { c: null };
+  const half = c => 2.3 + MOD[c.m].extra, sameLane = (e, d, a, b) => laneOf(e, d, a.ln) == laneOf(e, d, b.ln), isInner = q => q.via || net.inner[q.i], goal = c => { const [q, d] = c.path[0] || []; return !q ? null : q.via ? flow.id(...q.to) * 8 + laneOf(...q.to, q.ln) : flow.id(q, d) * 8 + laneOf(q, d, c.ln); }, TAIL = { c: null };
   /* distance to the rear of the last car already on street e, counted from its start */
-  const tail = (c, e, d) => { TAIL.c = null; const l = lists.get(flow.id(e, d)); if (l) for (const o of l) if (o != c && sameLane(e, d, o, c)) { TAIL.c = o; return o.s - MOD[o.m].extra; } return Infinity; };
+  const tail = (c, e, d) => { TAIL.c = null; const l = lists.get(flow.id(e, d)), ln = l && c.bow ? laneOn(c, e) : c.ln; if (l) for (const o of l) if (o != c && laneOf(e, d, o.ln) == laneOf(e, d, ln)) { TAIL.c = o; return o.s - MOD[o.m].extra; } return Infinity; };
   /* the way ahead is known far enough to stop before any junction on it, and always to the far side of a junction */
   function plan(c) {
     const p = c.path; let L = 0, last = p[p.length - 1]; for (const o of p) L += o[0].L;
-    while (!c.ended && p.length < 16 && (p.length < 2 || L < 125 || net.inner[last[0].i])) {
+    while (!c.ended && p.length < 16 && (p.length < 2 || L < 125 || isInner(last[0]))) {
       last = p[p.length - 1] || [c.e, c.d]; let o = flow.next(...last);
       if (o && net.inner[last[0].i]) { let i = p.length - 1; while (i >= 0 && net.inner[p[i][0].i]) i--; const [x, z] = flow.heading(...(i < 0 ? c.pv && net.inner[c.e.i] ? c.pv : [c.e, c.d] : p[i]), true); for (let t = 0; t < 4 && o; t++) { const [u, v] = flow.heading(...o, false); if (u * x + v * z > -.7) break; o = flow.next(...last); } }
       if (!o) { c.ended = true; break; } p.push(o); L += o[0].L; last = o;
-    }
+    } c.bow = linked(c);
   }
+  /* On a street that a link made by hand leads from, a car takes a link of the lane that it is on, or changes to the lane of its link; when it is too late for that, it goes where its lane leads */
+  function settle(c) {
+    const v = c.path[0]?.[0]; if (!v?.via || c.claims.length) return; const l = flow.ways(c.e, c.d), n = laneOf(c.e, c.d, c.ln), from = q => laneOf(c.e, c.d, q.from), put = q => { c.path[0] = [q, 1]; c.g = null; }; if (from(v) == n) return;
+    const same = l.filter(q => q.to[0] == v.to[0] && q.to[1] == v.to[1]), mine = same.filter(q => from(q) == n); if (mine.length) return put(mine[random() * mine.length | 0]);
+    const best = same.reduce((a, b) => abs(b.from - c.ln) < abs(a.from - c.ln) ? b : a), room = c.e.L - c.s - (net.gate[flow.id(c.e, c.d)]?.stop || 0), was = c.ln; if (room > 14 && (c.s > 14 || !c.pv)) { c.ln = best.from; if (!beside(c, 1.7)) return put(best); c.ln = was; } if (room > 24) return;
+    const other = l.filter(q => from(q) == n); if (!other.length) { c.ln = best.from; if (!beside(c, 1.7)) return put(best); c.ln = was; return; } const q = other[random() * other.length | 0]; c.path = [[q, 1]]; c.ended = false; c.g = null; plan(c);
+  }
+  /* on a lane that leads nowhere: the car waits at its end for a gap on the lane that it has to change to */
+  const astray = c => { const v = c.path[0]?.[0]; return v?.via && !flow.ways(c.e, c.d).some(q => laneOf(c.e, c.d, q.from) == laneOf(c.e, c.d, c.ln)); };
+  /* is there a car on the lane next to this one, or one about to be */
+  const beside = (c, time) => (lists.get(flow.id(c.e, c.d)) || []).some(o => o != c && abs(o.s - c.s) < 7 + MOD[o.m].extra + MOD[c.m].extra + max(0, o.s > c.s ? c.v - o.v : o.v - c.v) * time && sameLane(c.e, c.d, o, c));
   /* c.g: the next junction to ask for. Distances along the way are kept on the car's odometer (od). */
   function seekGate(c) {
-    c.g = null; let end = c.od - c.s; const p = c.path;
+    if (c.bow) settle(c); c.g = null; let end = c.od - c.s; const p = c.path;
     for (let k = -1; k < p.length; k++) {
       const [e, d] = k < 0 ? [c.e, c.d] : p[k]; end += e.L; const a = net.gate[flow.id(e, d)]; if (!a || end <= c.passed + .01) continue;
-      let n = k + 1; while (n < p.length && net.inner[p[n][0].i]) n++; if (n >= p.length) return; const way = p.slice(k + 1, n + 1); let m = net.movement(a, way, c.ln), tuned = true;
-      if (lanes(e, d) > 1) { tuned = k < 0 && !c.claims.length && (c.s > 14 || !c.pv); const want = laneFor(e, d, m.turn, c.ln) ?? (m.turn < 0 ? 0 : m.turn > 0 ? 1 : c.ln); if (tuned && want != c.ln && e.L - c.s > a.stop + 14) { const was = c.ln; c.ln = want; for (const o of lists.get(flow.id(e, d)) || []) if (o != c && abs(o.s - c.s) < 7 + MOD[o.m].extra + MOD[c.m].extra + max(0, o.s > c.s ? c.v - o.v : o.v - c.v) * 1.7 && sameLane(e, d, o, c)) { c.ln = was; break; } m = net.movement(a, way, c.ln); } }
+      let n = k + 1; while (n < p.length && isInner(p[n][0])) n++; if (n >= p.length) return; const way = p.slice(k + 1, n + 1); let m = net.movement(a, way, c.bow ? laneOn(c, e) : c.ln), tuned = true;
+      if (way[0][0].via) tuned = k < 0 && (c.s > 14 || !c.pv); else if (lanes(e, d) > 1) { tuned = k < 0 && !c.claims.length && (c.s > 14 || !c.pv); const want = laneFor(e, d, m.turn, c.ln) ?? (m.turn < 0 ? 0 : m.turn > 0 ? 1 : c.ln); if (tuned && want != c.ln && e.L - c.s > a.stop + 14) { const was = c.ln; c.ln = want; for (const o of lists.get(flow.id(e, d)) || []) if (o != c && abs(o.s - c.s) < 7 + MOD[o.m].extra + MOD[c.m].extra + max(0, o.s > c.s ? c.v - o.v : o.v - c.v) * 1.7 && sameLane(e, d, o, c)) { c.ln = was; break; } m = net.movement(a, way, c.ln); } }
       c.g = { a, J: a.J, m, end, line: end - a.stop, tuned }; return;
     }
   }
   /* where lanes are added, a car may take any lane that its own one turns into */
   function spread(c) {
-    const [e, d] = c.pv, a = lanes(e, d), b = lanes(c.e, c.d); if (b <= a || c.claims.length || net.inner[e.i] || net.inner[c.e.i]) return; const i = laneOf(e, d, c.ln), from = floor(i * b / a), ln = (from + floor(random() * (floor((i + 1) * b / a - .01) - from + 1))) / (b - 1), was = c.ln;
+    if (c.e.via) return; const [e, d] = c.pv; if (e.via) { c.ln = e.ln; return; } const a = lanes(e, d), b = lanes(c.e, c.d); if (b <= a || c.claims.length || net.inner[e.i] || net.inner[c.e.i]) return; const i = laneOf(e, d, c.ln), from = floor(i * b / a), ln = (from + floor(random() * (floor((i + 1) * b / a - .01) - from + 1))) / (b - 1), was = c.ln;
     c.ln = ln; for (const o of lists.get(flow.id(c.e, c.d)) || []) if (o != c && sameLane(c.e, c.d, o, c) && o.s < 9 + MOD[o.m].extra + MOD[c.m].extra + max(0, c.v - o.v) * 1.7) { c.ln = was; return; } if (ln != was) c.g = null;
   }
   /* progress of the front and the rear of a vehicle along its movement */
@@ -126,7 +140,7 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
     const { J, m, end } = g, v = own.v, light = net.light(J, group, time); if (light == 'red') return false; const wait = reach(d, v); if (light == 'yellow' && d > v * v / 9 && !(own.wait > 1 && m.turn < 0) || wait > 1 && net.light(J, group, time + wait) == 'red') return false;
     const at = front({ own, end }); let need = len + 7; STUCK.length = 0;
     for (const o of J.active) {
-      if (o.own == own) continue; if (!own.r && !o.own.r) { if (o.m.exit == m.exit && o.m.exitDir == m.exitDir && rear(o) < m.out && laneOf(m.exit, m.exitDir, o.own.ln) == laneOf(m.exit, m.exitDir, own.ln)) need += half(o.own) * 2 + 2.5; }
+      if (o.own == own) continue; if (!own.r && !o.own.r) { if (o.m.exit == m.exit && o.m.exitDir == m.exitDir && rear(o) < m.out && laneOf(m.exit, m.exitDir, laneOn(o.own, m.exit)) == laneOf(m.exit, m.exitDir, laneOn(own, m.exit))) need += half(o.own) * 2 + 2.5; }
       let z = net.zone(m, o.m); if (z && m.a && m.a == o.m.a && m.lane == o.m.lane) z = z.again; if (!z || own.r && o.own.r && z.along && min(z[0], z[2]) < 1) continue; const rest = z[3] + .5 - rear(o); if (rest < 0 || o.own.v < .3 && (rest < 1 || own.wait > 15 && o.own.idle > 8) || o.own.v > 3 && rest / min(o.own.v, 4.5) + .8 < reach(z[0] - at, v)) continue; if (d < 2 && stuck(o)) { STUCK.push(o); continue; } return false;
     }
     if (own.r) { STUCK.forEach(revoke); return true; } let t = tail(own, m.exit, m.exitDir), past = m.exit.L; if (t == Infinity && past < need) { const p = own.path, i = p.findIndex(o => o[0] == m.exit), n = p[i + 1]; if (i >= 0 && n) t = past + tail(own, ...n); } if (t < need && t + TAIL.c.v * 1.5 < need) return false;
@@ -145,10 +159,10 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
     } return Infinity;
   }
   function driveCar(c, dt, px, py, pz) {
-    const L = c.e.L, l = lists.get(flow.id(c.e, c.d)), left = L - c.s, H = half(c), fx = Math.sin(c.a), fz = Math.cos(c.a); let gap = 99, go = c.vm, first = null, blocked = 99; const ahead1 = left < 35 && c.path[0], merging = o => ahead1 && o.path[0]?.[0] == ahead1[0] && sameLane(...ahead1, o, c);
+    const L = c.e.L, l = lists.get(flow.id(c.e, c.d)), left = L - c.s, H = half(c), fx = Math.sin(c.a), fz = Math.cos(c.a); let gap = 99, go = c.vm, first = null, blocked = 99; const ahead1 = left < 35 && c.path[0], merging = o => ahead1 && goal(o) == goal(c);
     for (const o of l) if (o != c && o.s > c.s && (sameLane(c.e, c.d, o, c) || merging(o))) { gap = o.s - c.s - MOD[o.m].extra; first = o; break; }
     let far = left; for (const [e, d] of c.path) { if (far > 45) break; const t = tail(c, e, d); if (t < Infinity) { if (far + t < gap) { gap = far + t; first = TAIL.c; } break; } far += e.L; }
-    const lead = gap; if (left < 45 && c.path.length) { const [e, d] = c.path[0]; at(e, 0, d, 0, seek()); const tx = PT.dx, tz = PT.dz; at(c.e, L, c.d, 0, seek()); if (PT.dx * tx + PT.dz * tz < .75) go = min(go, 5.5 + max(0, left - 5) * .35); }
+    const lead = gap; if (left < 45 && c.path.length) { const [e, d] = c.path[0][0].via ? c.path[0][0].to : c.path[0]; at(e, 0, d, 0, seek()); const tx = PT.dx, tz = PT.dz; at(c.e, L, c.d, 0, seek()); if (PT.dx * tx + PT.dz * tz < .75) go = min(go, 5.5 + max(0, left - 5) * .35); }
     if (c.bend > .06) go = min(go, max(4.5, 9 - c.bend * 12));
     const ox = player.x - c.x, oz = player.z - c.z, ah = ox * fx + oz * fz; if (ah > 0 && ah < 16 && abs(ox * fz - oz * fx) < 2.4 && player.y - c.y < 3.4 && player.y > c.y - 2) gap = min(gap, ah);
     if ((frame + c.turn) % 12 == 0) near(c.beside, inCity, c, 64); for (const q of c.beside) {
@@ -156,10 +170,12 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
       if (same > .5) { if (h > 3 && h < 54 && side < 2) { gap = min(gap, h - (q.L - 4.6) / 2); blocked = min(blocked, h - q.L / 2 - H); } } else if (q.v > .4 && !c.claims.length && h > 2 && h < 12 && side < 2.6 && same > -.9) gap = min(gap, h - 3);
     }
     for (const o of c.claims) { const s = c.od - o.end; for (const q of o.J.active) if (q.own != c && q.m.a && q.m.a == o.m.a && q.m.lane == o.m.lane) { const p = q.own.od - q.end; if (p > s && rear(q) < net.zone(o.m, q.m)?.[3]) gap = min(gap, p - s - MOD[q.own.m].extra); } }
+    if (c.path[0]?.[0].via && (frame + c.turn) % 12 == 0 && !c.claims.length && laneOf(c.e, c.d, c.ln) != laneOf(c.e, c.d, c.path[0][0].from)) seekGate(c);
+    if (c.bow && !c.claims.length && astray(c)) { const d = L - c.s - (net.gate[flow.id(c.e, c.d)]?.stop || 3) - H - 1; if (d < c.v * c.v / 5 + 4) go = min(go, d < .3 ? 0 : Math.sqrt(5 * d)); }
     if (c.g && !c.g.tuned && !c.claims.length && c.s > 14) seekGate(c);
     const g = c.g; if (g) {
       const d = g.line - c.od - H; if (d < c.v * c.v / 5 + 4) {
-        let ok = d < -3; if (!ok && blocked > d && (c.ask -= dt) <= 0 && !(first && lead < g.line - c.od && !g.J.active.some(o => o.own == first))) { c.ask = .12; ok = mayEnter(c, g, g.a.group, d, H * 2); }
+        let ok = d < -3; if (!ok && !(c.bow && g.a.q == c.e && astray(c)) && blocked > d && (c.ask -= dt) <= 0 && !(first && lead < g.line - c.od && !g.J.active.some(o => o.own == first))) { c.ask = .12; ok = mayEnter(c, g, g.a.group, d, H * 2); }
         if (ok) {
           const waited = c.wait; claim(c, g); c.passed = g.end; seekGate(c); const n = c.g; // where there is no room to wait before the next junction, both have to be free
           if (n && n.line - g.end < H * 2 + 3 && d >= -3 && c.idle < 25) { if (mayEnter(c, n, n.a.group, n.line - c.od - H, H * 2)) { claim(c, n); c.passed = n.end; seekGate(c); } else { drop(c.claims[c.claims.length - 1]); c.passed = g.end - .02; c.g = g; c.wait = waited; ok = false; } }

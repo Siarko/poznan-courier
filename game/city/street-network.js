@@ -1,5 +1,5 @@
 /* The streets that the traffic uses, with bus, tram and train routes and with changes made in the editor. Vehicles and routes for games share them. No three.js. */
-import { readStreets, readRoutes, turnRound } from './flow.js'; import { source, readData } from './data-source.js'; import { forTraffic, rewire, tilesUnder } from './network.js'; import { T, R, sampler, terrain, region } from './tile.js'; import { reopened } from './reopen.js'; import { isRule, isUse, isJoin, ruleStreets, placeIn } from './rules.js'; import { streetsUnderLaw, carryBans } from './laws.js'; import { createRouter, streetsWeb, graphWeb } from './routing.js';
+import { readStreets, readRoutes, turnRound } from './flow.js'; import { source, readData } from './data-source.js'; import { forTraffic, rewire, tilesUnder } from './network.js'; import { T, R, sampler, terrain, region } from './tile.js'; import { reopened } from './reopen.js'; import { isRule, isUse, isJoin, ruleStreets, placeIn } from './rules.js'; import { streetsUnderLaw, carryBans } from './laws.js'; import { streetLinks } from './manual-links.js'; import { createRouter, streetsWeb, graphWeb } from './routing.js';
 import { transitOf, isTransit, courseOf, roundOf, spotOn, lineOf, heightsFrom, KIND } from './transit.js'; import { countGraph } from './graph-source.js'; import { Grid } from './signal-rules.js';
 const { floor, abs, hypot, max, min } = Math;
 
@@ -7,7 +7,7 @@ const { floor, abs, hypot, max, min } = Math;
 const groundUnder = list => groundOn(tilesUnder(list));
 async function groundOn(tiles) { const all = new Map(await Promise.all(tiles.map(async k => { const [i, j] = k.split('_').map(Number); return [k, sampler(await terrain(reopened((await region(source, i, j))?.get(i + ',' + j))))]; }))); return (x, z) => { const i = floor((x + R) / T), j = floor((z + R) / T); return all.get(i + '_' + j)?.(x - i * T + R, z - j * T + R) ?? 0; }; }
 
-/* edits: a promise of the list of changes, or null. The result: { E, daily, lines, transit: see transitOf in transit.js, lost: Map(id of a route that is not whole → [x, z]), signals, joined, finish, see rewire in network.js, bans: see ruleStreets } */
+/* edits: a promise of the list of changes, or null. The result: { E, daily, lines, transit: see transitOf in transit.js, lost: Map(id of a route that is not whole → [x, z]), signals, joined, finish, see rewire in network.js, bans: see ruleStreets, links: see streetLinks in manual-links.js, absent without rules } */
 export async function loadStreets(edits = null) {
   const [D, daily, signals, laws, about, changes] = await Promise.all([...['traffic', 'flow', 'signals', 'street-laws'].map(f => readData(`${f}.json`)), readData('transit.json').catch(() => ({ stops: [], routes: [] })), edits]), E = readStreets(D), lines = readRoutes(D), own = signals.streets == E.length ? signals : null; // otherwise signals were made from another map
   for (const i of own?.flip || []) turnRound(lines[i]); const bans = streetsUnderLaw(E, laws), list = forTraffic(changes || []), all = { E, daily, lines, signals: own }, rules = (changes || []).filter(q => isRule(q) && !isJoin(q)), transit = transitOf(about, lines, (changes || []).filter(isTransit)), lost = new Map(), done = o => { o.lines.forEach((r, i) => { const { id, ends, night, count, color } = transit.routes[i]; Object.assign(r, { i, id, ends, night, count, color, stops: transit.routes[i].stops.map(k => transit.stops.get(k)).filter(Boolean) }); }); return { ...o, transit, lost }; };
@@ -18,7 +18,7 @@ export async function loadStreets(edits = null) {
     const cut = new Map([...made.cut].filter(([i]) => !ways.has(i))); if (cut.size) { await bend(cut); made = again(); }
     async function bend(gaps) { const old = new Map([...gaps.keys()].map(i => [i, bent.get(i) || lines[i]])); for (const [i, r] of await courses(transit.routes, lines, new Map([...gaps].map(([i, l]) => [i, { round: l, line: old.get(i) }])), made.E, changes, H, lost)) if (r.L) bent.set(i, r); }
   }
-  if (!rules.length) return done({ ...made, bans }); const place = placeIn(createRouter(streetsWeb(made.E)).nearest); return done({ ...made, bans: ruleStreets(rules, place, carryBans(bans, E, made.E, place)) });
+  if (!rules.length) return done({ ...made, bans }); const place = placeIn(createRouter(streetsWeb(made.E)).nearest); return done({ ...made, bans: ruleStreets(rules, place, carryBans(bans, E, made.E, place)), links: streetLinks(made.E, rules, place) });
 }
 /* routes that need a course from the network. plan: number → places it goes through, null = no course at all; round: number → parts of the line that are closed */
 function plans(routes, lines, rules, plan, round) {
