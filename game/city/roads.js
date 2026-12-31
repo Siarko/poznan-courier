@@ -2,6 +2,7 @@
    Curves that meet share the id of the point. Strips go from left to right: { kind, width, dir: 1 along the points, -1 against, 0 both ways, bed of a track: road, grass or gravel }; the line of the points is the middle of the carriageway.
    edges: of a section, one for each boundary from the left, null = as usual: { kind: none, a key of LINES or of STANDING, height }. A section may have a type of its own, and `like`: its kind (street-kinds.js).
    y: height of the street at the point, missing or null = on the ground; g: height of the ground there when it was drawn. A street above the ground lies on spans (decks.js).
+   in: id of a tunnel whose floor carries the street there; between two such points nothing of it lies on the ground (tunnel-view.js draws it).
    blend: metres over which the width of the section before turns into this one. ends: widths to which the first and the last metres narrow, or null.
    An edit of a curve of the map always carries `was` with all its points and sections, so the tiles can be changed without the base. No three.js here: the worker uses it too. */
 import { linesOf, standing } from './markings.js'; import { isJunction, inside, tilesOfJunction, boxOf } from './crossroads.js'; import { before, after, isBridge, tilesOfBridge, layers, partOf, spanOf, slabsOf, slabY, spanY, layLine, risesOf, finishEdges, spanRow, slabRow, pierRows, deckAt, levelIn } from './decks.js'; export { before, after };
@@ -12,6 +13,8 @@ export const TYPES = {
   unclassified: [3, 2.75, 1, 1], residential: [3, 2.75, 1, 1], living_street: [3, 2.5, 1, 1], service: [4, 4], construction: [4, 6], pedestrian: [5, 6], track: [6, 3], footway: [7, 2], line: [7, .5], path: [7, 1.8], cycleway: [7, 2.2], steps: [7, 2], rail: [8, 3], tram: [9, 2.4], light_rail: [9, 2.4], narrow_gauge: [9, 2.4],
 };
 export const classOf = q => q.footway == 'sidewalk' || q.footway == 'crossing' ? 7 : (TYPES[q.type] || TYPES.service)[0];
+/* id of a tunnel → the edit of the street that runs through it */
+export const streetsIn = new Map();
 export const isCurve = e => e.kind == 'curve' || !!e.was?.points;
 export const DRIVEN = new Set(['lane', 'bus']);
 /* { lanes, left, right: strips beside the carriageway from the inside out, width, f, b } */
@@ -46,17 +49,21 @@ export function layoutOf(s, c) {
   }
   const walls = []; for (let i = 0; i <= l.length; i++) { const e = s.edges?.[i]; if (e && e.kind in STANDING) walls.push({ kind: e.kind, h: e.height ?? STANDING[e.kind], o: i < l.length ? at[i][0] : x }); } return { ways, strips, walls, width: p.width };
 }
-/* pieces of one width: { c, w, flags, lines: [[style, metres to the right], …], xy }, strips beside and on them: { kind, w, xy } and what stands between them: { kind, h, xy } */
+/* the parts of a street that run through tunnels, in metres of its line */
+export function hiddenIn(q, at, s) { const l = []; q.points.forEach((p, i) => { const b = q.points[i + 1]; if (!p.in || b?.in != p.in) return; const u = s[at[i]], v = s[at[i + 1]]; if (l.length && l.at(-1)[1] > u - .01) l.at(-1)[1] = v; else l.push([u, v]); }); return l; }
+/* a part from one length to another, cut where it goes into a tunnel: [[from, to, in a tunnel], …] */
+function parted(a, b, holes) { const o = []; let u = a; for (const [x, y] of holes) { if (y <= u || x >= b) continue; if (x > u + .01) o.push([u, x, false]); o.push([max(u, x), min(b, y), true]); u = min(b, y); } if (b > u + .01) o.push([u, b, false]); return o; }
+/* pieces of one width: { c, w, flags, lines: [[style, metres to the right], …], xy }, strips beside and on them: { kind, w, xy } and what stands between them: { kind, h, xy }; under: in a tunnel, only for the names and the map */
 export function piecesOf(q) {
-  const { xy, at } = pathOf(q), s = lengths(xy), L = s.at(-1), roads = [], strips = [], walls = []; if (L < .3 || q.type == 'line') return { roads, strips, walls };
+  const { xy, at } = pathOf(q), s = lengths(xy), L = s.at(-1), roads = [], strips = [], walls = [], holes = hiddenIn(q, at, s); if (L < .3 || q.type == 'line') return { roads, strips, walls };
   const starts = q.sections.map(k => { const i = q.points.findIndex(p => p.id == k.at); return i < 0 ? 0 : s[at[i]]; }); starts[0] = 0; let last = null;
   q.sections.forEach((k, i) => {
-    const c = classOf(k.type ? k : q), a = starts[i], b = i + 1 < starts.length ? starts[i + 1] : L, p = layoutOf(k, c); if (b - a < .3) { last = p; return; } if (k.type == 'line') { last = null; return; } const put = (w, u, v, whole) => { const l = part(xy, s, u, v), m = w / p.width; for (const o of p.ways) { const g = beside(l, o.o * m); roads.push({ c, w: o.w * m, flags: o.flags + (whole && o.marked ? 256 : 0), ...(whole && o.lines && { lines: o.lines }), xy: o.back ? g.slice().reverse() : g }); } };
+    const c = classOf(k.type ? k : q), a = starts[i], b = i + 1 < starts.length ? starts[i + 1] : L, p = layoutOf(k, c); if (b - a < .3) { last = p; return; } if (k.type == 'line') { last = null; return; } const put = (w, u0, v0, whole) => { const m = w / p.width; for (const [u, v, under] of parted(u0, v0, holes)) for (const o of p.ways) { const g = beside(part(xy, s, u, v), o.o * m); roads.push({ c, ...(under && { under }), w: o.w * m, flags: o.flags + (whole && o.marked ? 256 : 0), ...(whole && o.lines && { lines: o.lines }), xy: o.back ? g.slice().reverse() : g }); } };
     let from = a, to = b; const narrow = (w, l, end) => { const n = max(1, round(l / 3)); for (let j = 0; j < n; j++) { const u = l * j / n, v = l * (j + 1) / n, W = w + (p.width - w) * (j + .5) / n; end ? put(W, b - v, b - u) : put(W, a + u, a + v); } end ? to = b - l : from = a + l; };
     const first = i ? last?.width : q.ends?.[0], final = i + 1 == starts.length ? q.ends?.[1] : null; if (first != null && abs(first - p.width) > .1) narrow(first, min(i ? k.blend ?? 15 : (p.width - first) * 5, (b - a) / (final != null ? 2 : 1), 60)); if (final != null && abs(final - p.width) > .1) narrow(final, min((p.width - final) * 5, (b - from) / (first != null ? 1 : 2), 30), true);
     if (to - from > .1) put(p.width, from, to, true); last = p; if (!p.strips.length && !p.walls.length) return;
-    const l = part(xy, s, a, b, [from, to]), t = lengths(l), wide = t.map(v => { v += a; return v < from - .01 ? first + (p.width - first) * (v - a) / (from - a) : v > to + .01 ? final + (p.width - final) * (b - v) / (b - to) : p.width; }), moved = o => beside(l, from == a && to == b ? o : wide.map(w => abs(o) <= p.width / 2 + .001 ? o * w / p.width : o + (o < 0 ? p.width - w : w - p.width) / 2));
-    for (const o of p.strips) strips.push({ kind: o.kind, w: o.w, xy: moved(o.o), c }); for (const o of p.walls) walls.push({ kind: o.kind, h: o.h, xy: moved(o.o) });
+    for (const [a_, b_, under] of parted(a, b, holes)) { if (under) continue; const l = part(xy, s, a_, b_, [from, to]), t = lengths(l), wide = t.map(v => { v += a_; return v < from - .01 ? first + (p.width - first) * (v - a) / (from - a) : v > to + .01 ? final + (p.width - final) * (b - v) / (b - to) : p.width; }), moved = o => beside(l, from == a && to == b ? o : wide.map(w => abs(o) <= p.width / 2 + .001 ? o * w / p.width : o + (o < 0 ? p.width - w : w - p.width) / 2));
+    for (const o of p.strips) strips.push({ kind: o.kind, w: o.w, xy: moved(o.o), c }); for (const o of p.walls) walls.push({ kind: o.kind, h: o.h, xy: moved(o.o) }); }
   }); return { roads, strips, walls };
 }
 export const reach = q => Math.max(...q.sections.map(s => s.strips.reduce((n, k) => n + k.width, 0))) / 2;
@@ -88,7 +95,7 @@ export function layStreets(D, edits, H, near = []) {
     if (!b) continue; const { roads, strips, walls } = piecesOf(b), high = heightsOf(b, A.ground); let name = -1; if (b.name && classOf(b) < 6) { name = out.n.indexOf(b.name); if (name < 0) name = out.n.push(b.name) - 1; }
     /* the parts of a line on the ground; the others become spans */
     const lay = (q, c, row) => { if (!high) return [q.xy]; const { ground, spans } = layLine({ ...q, c, of: e.id }, high, A); if (q.kind == 'bus') return ground; A.spans = [...A.spans, ...spans]; if (row) { let run = null, last = null; for (const o of spans) { if (last && last.bx == o.ax && last.bz == o.az) run.push([o.bx, o.bz]); else row(run = [[o.ax, o.az], [o.bx, o.bz]]); last = o; } } return ground; };
-    for (const q of roads) { fresh.push(q); const over = []; for (const line of lay(q, q.c, run => over.push(run))) for (const xy of clip(line, ox, oz)) { out.r.push(Object.assign([q.c, round(q.w * 10), name, q.flags + ramp, ...dm(xy)], { of: e.id, lines: q.lines })); if (q.c > 7) out.rt.push(...track(q.c, xy, H, ox, oz)); } for (const run of over) for (const xy of clip(run, ox, oz)) out.r.push([q.c, round(q.w * 10), name, q.flags | 2, ...dm(xy)]); }
+    for (const q of roads) { if (q.under) { for (const xy of clip(q.xy, ox, oz)) out.r.push([q.c, round(q.w * 10), name, q.flags | 2, ...dm(xy)]); continue; } fresh.push(q); const over = []; for (const line of lay(q, q.c, run => over.push(run))) for (const xy of clip(line, ox, oz)) { out.r.push(Object.assign([q.c, round(q.w * 10), name, q.flags + ramp, ...dm(xy)], { of: e.id, lines: q.lines })); if (q.c > 7) out.rt.push(...track(q.c, xy, H, ox, oz)); } for (const run of over) for (const xy of clip(run, ox, oz)) out.r.push([q.c, round(q.w * 10), name, q.flags | 2, ...dm(xy)]); }
     for (const q of strips) { const rail = q.kind.endsWith('track') ? q.c == 8 ? 8 : 9 : 0; if (q.kind != 'bus') fresh.push({ ...q, c: rail || (q.kind == 'parking' ? 4 : 7) }); for (const line of lay(q, RAISED[q.kind])) for (const xy of clip(line, ox, oz)) { out.st.push([STRIPS.indexOf(q.kind), round(q.w * 10), ...dm(xy)]); if (rail) out.rt.push(...track(rail, xy, H, ox, oz)); } }
     for (const q of walls) for (const xy of clip(q.xy, ox, oz, 0)) posts.push({ ...q, xy, of: e.id, level: (x, z) => levelIn(A, high, x, z) });
   }
