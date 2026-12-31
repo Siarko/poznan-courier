@@ -4,13 +4,14 @@ import { Batch, M4, CYL } from './batch.js';
 import { voxGeo, voxelize, meshVox, voxMaterial, shadowInstanced } from './voxel.js';
 import { FULL, withBand, buildKit, kitDepthMaterial } from './lod.js';
 import { createFlow, readStreets, readRoutes, turnRound } from './flow.js';
+import { forTraffic, rewire, tilesUnder } from './network.js'; import { T, R, sampler, terrain, region } from './tile.js';
 import { CYCLE, createJunctions, lanes, laneOf, laneOffset } from './junctions.js';
 import { FLEET, KINDS, paletteOf, pickKind, buildVehicle } from './fleet.js';
 const SHADOWS = 290, SWITCH = [120, 132], MARGIN = 25; // world units from the camera; the margin covers its distance from the car
 const { min, max, abs, atan2, PI, floor, random, sign } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, rr = (a, b) => a + random() * (b - a), hypot = (a, b, c = 0) => Math.sqrt(a * a + b * b + c * c); // Math.hypot is slow and allocates
 
 /* driver: position of the player, whom vehicles give way to. They appear around it, unless update() gets another point */
-export function createTraffic({ scene, driver, smashFx, rise = null, base = new URL('./', import.meta.url).href }) {
+export function createTraffic({ scene, driver, smashFx, rise = null, edits = null, base = new URL('./', import.meta.url).href }) {
   const NC = 230, RAD = 560, CS = 200, group = new THREE.Group(); scene.add(group); group.visible = false; const NT = { value: 0 }, clock = { value: 0 }, ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   /* paint tints only white voxels; lights and windows keep their own colour and glow at night */
   const makeMat = () => { const mat = voxMaterial({ roughness: .6 }), f = mat.onBeforeCompile, L = h => { const c = new THREE.Color(h); return `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`; }; mat.onBeforeCompile = s => { f(s); s.uniforms.nt = NT; s.vertexShader = 'varying vec3 vRw;\n' + s.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\nvRw=color;if(min(color.r,min(color.g,color.b))<.95)vColor.xyz=color;'); s.fragmentShader = 'varying vec3 vRw;uniform float nt;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', `if(distance(vRw,${L('#fff6d8')})<.02)totalEmissiveRadiance+=vec3(1.,.9,.65)*(.25+nt*3.2);else if(distance(vRw,${L('#c5221a')})<.02)totalEmissiveRadiance+=vec3(1.,.06,.03)*(.15+nt*1.8);else if(distance(vRw,${L('#ffb52e')})<.02)totalEmissiveRadiance+=vec3(1.,.5,.06)*(.3+nt*1.4);else if(distance(vRw,${L('#2b3a46')})<.0012)totalEmissiveRadiance+=vec3(1.,.78,.45)*smoothstep(.5,1.,nt)*.8;`); }; mat.customProgramCacheKey = () => 'traffic'; return mat; }, levels = kit => [withBand(makeMat(), [-2, -1, ...SWITCH], kit), withBand(makeMat(), [...SWITCH, ...FULL.slice(2)], kit)], painted = levels(true), plain = levels(false);
@@ -31,10 +32,13 @@ export function createTraffic({ scene, driver, smashFx, rise = null, base = new 
     kinds.forEach((k, i) => { const f = FLEET[k], o = FLEET[f.far]; Object.assign(MOD[k], { m, part: [i, farKinds.indexOf(f.far || k)], stretch: o && V(f.width / o.width, f.height / o.height, f.length / o.length) }); });
   }
 
-  const load = Promise.all(['traffic', 'flow', 'signals'].map(f => fetch(base + `data/${f}.json`).then(r => r.json()))).then(([D, daily, signals]) => {
+  /* height of the ground under new streets, from the same files as the tiles */
+  async function groundUnder(list) { const all = new Map(await Promise.all(tilesUnder(list).map(async k => { const [i, j] = k.split('_').map(Number); return [k, sampler(await terrain((await region(base, i, j))?.get(i + ',' + j)))]; }))); return (x, z) => { const i = floor((x + R) / T), j = floor((z + R) / T); return all.get(i + '_' + j)?.(x - i * T + R, z - j * T + R) ?? 0; }; }
+  const load = Promise.all([...['traffic', 'flow', 'signals'].map(f => fetch(base + `data/${f}.json`).then(r => r.json())), edits]).then(async ([D, daily, signals, changes]) => {
     E = readStreets(D); if (signals.streets != E.length) signals = null; // made from another map
-    flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS }); for (const q of E) if (onRamp(q.p)) flow.live[q.i * 2] = flow.live[q.i * 2 + 1] = 0; flow.setHour(hour); net = createJunctions(E, flow, signals); posts = signals?.posts || []; for (const k in signals?.tracks) tracks[k] = signals.tracks[k];
-    for (const [at, q] of readRoutes(D).entries()) { q.cross = signals?.routes[at] || []; q.tracks = signals?.routeTracks[at]; q.on = []; if (signals?.flip.includes(at)) turnRound(q); routes.push(q); const gap = q.k == 'p' ? 5200 : q.k == 't' ? 2500 : 2300, n = max(1, Math.round(q.L / gap)); for (let i = 0; i < n; i++) pt.push({ r: q, k: q.k, s: (i + random() * .6) / n * q.L, v: 0, vm: q.k == 'p' ? rr(19, 26) : q.k == 't' ? rr(9.5, 12) : rr(10, 13), stop: rr(100, 500), hold: 0, id: pt.length, ty: q.k == 'p' ? ['pf', 'pm', 'pm', 'pr'] : q.k == 't' ? ['tf', 'tm', 'tm', 'tr'] : ['bus'], dead: 0, hp: [], ix: 0, claims: [], next: 0, ask: 0, wait: 0, len: 0 }); q.on.push(...pt.slice(-n)); }
+    let lines = readRoutes(D), finish = null, joined; for (const i of signals?.flip || []) turnRound(lines[i]); const list = forTraffic(changes || []); if (list.length) ({ E, daily, lines, signals, joined, finish } = rewire({ E, lines, daily, signals }, list, await groundUnder(list)));
+    flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS }); for (const q of E) if (onRamp(q.p)) flow.live[q.i * 2] = flow.live[q.i * 2 + 1] = 0; flow.setHour(hour); net = createJunctions(E, flow, signals, joined); if (finish) signals = finish(net, flow); posts = signals?.posts || []; for (const k in signals?.tracks) tracks[k] = signals.tracks[k];
+    for (const [at, q] of lines.entries()) { q.cross = signals?.routes[at] || []; q.tracks = signals?.routeTracks[at]; q.on = []; routes.push(q); const gap = q.k == 'p' ? 5200 : q.k == 't' ? 2500 : 2300, n = max(1, Math.round(q.L / gap)); for (let i = 0; i < n; i++) pt.push({ r: q, k: q.k, s: (i + random() * .6) / n * q.L, v: 0, vm: q.k == 'p' ? rr(19, 26) : q.k == 't' ? rr(9.5, 12) : rr(10, 13), stop: rr(100, 500), hold: 0, id: pt.length, ty: q.k == 'p' ? ['pf', 'pm', 'pm', 'pr'] : q.k == 't' ? ['tf', 'tm', 'tm', 'tr'] : ['bus'], dead: 0, hp: [], ix: 0, claims: [], next: 0, ask: 0, wait: 0, len: 0 }); q.on.push(...pt.slice(-n)); }
   }).catch(e => { api.err = String(e); });
 
   /* o: shift to the right of the direction of travel */
