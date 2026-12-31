@@ -13,19 +13,21 @@ footer{position:fixed;right:12px;bottom:6px;font-size:13px;text-shadow:0 1px 2px
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script></head><body>
 <canvas id="c"></canvas>
 <aside><h1>Mapa Poznania z kostek</h1><select id="time" aria-label="Pora dnia"></select>
-<label><input type="checkbox" id="traffic"> Ruch uliczny</label><label><input type="checkbox" id="garages"> Garaże podziemne</label><label><input type="checkbox" id="wire"> Siatka trójkątów</label>
+<label><input type="checkbox" id="traffic"> Ruch uliczny</label><label><input type="checkbox" id="people"> Piesi i rowery na próbę</label><label><input type="checkbox" id="garages"> Garaże podziemne</label><label><input type="checkbox" id="wire"> Siatka trójkątów</label>
 <p id="place"></p><p><a id="edit" href="editor.html">Edytor mapy</a></p>
 <dl><dt>W S A D</dt><dd>lot</dd><dt>E Q</dt><dd>w górę, w dół</dd><dt>Shift</dt><dd>szybciej</dd><dt>Mysz</dt><dd>przeciągnij, by się rozejrzeć</dd><dt>Kółko</dt><dd>zmiana prędkości</dd><dt>X</dt><dd>wybuch przed kamerą</dd></dl></aside>
 <footer><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Mapa © autorzy OpenStreetMap<span id="date"></span>, wysokości EU-DEM © Copernicus</a></footer>
 <script type="module">
 import * as THREE from 'three';
-import { createViewer } from './viewer.js'; import { readData, isBlank } from './data-source.js'; import { draft, world } from './editor/draft.js';
+import { createViewer } from './viewer.js'; import { createWalkers } from './walkers.js'; import { readData, isBlank } from './data-source.js'; import { draft, world } from './editor/draft.js';
 
 const $ = id => document.getElementById(id), query = new URLSearchParams(location.search), layer = name => query.get(name) != '0', canvas = $('c');
 /* ?world: another world than Poznań, see data-source.js; ?draft: with unpublished changes from the editor */
 const view = createViewer({ canvas, traffic: layer('traffic'), garages: layer('garages'), data: world, edits: query.has('draft') ? (await draft.read())?.file || null : null }), { map, sky, water, wire, cam, free, renderer, scene, step, draw, TIMES } = view, { city, cars } = map;
 const setTime = i => { $('time').value = i; view.setTime(i); }; TIMES.forEach((t, i) => $('time').add(new Option(t.n, i))); $('time').onchange = e => { setTime(+e.target.value); e.target.blur(); }; setTime(1);
 for (const name of ['traffic', 'garages']) { $(name).checked = layer(name); $(name).onchange = e => { query.set(name, e.target.checked ? 1 : 0); location.href = `${location.pathname}?${query}#${free.place()}`; }; }
+const people = createWalkers({ scene, network: map.network, scale: city.scale }); people.mesh.visible = $('people').checked = query.get('people') == '1'; $('people').onchange = e => { people.mesh.visible = e.target.checked; e.target.blur(); };
+const walk = dt => people.update(dt, cam.position.x / city.scale, cam.position.z / city.scale), move = dt => { step(dt); walk(dt); };
 $('wire').onchange = e => { wire.mode = e.target.checked ? 'overlay' : 'off'; e.target.blur(); };
 $('edit').onclick = e => { e.preventDefault(); location.href = 'editor.html' + (world ? '?world=' + encodeURIComponent(world) : '') + '#' + free.place(); };
 if (isBlank()) document.querySelector('footer').hidden = true; else readData('base/date.json').then(d => { $('date').textContent = ` (${d.split('-').reverse().join('.')})`; });
@@ -34,6 +36,6 @@ let drag = null; addEventListener('keydown', e => { if (e.code == 'KeyX' && !e.r
 canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); drag = [e.clientX, e.clientY]; }; canvas.onpointermove = e => { if (!drag) return; free.look(e.clientX - drag[0], e.clientY - drag[1]); drag = [e.clientX, e.clientY]; }; canvas.onpointerup = canvas.onpointercancel = () => drag = null;
 const dir = new THREE.Vector3(); function blast() { const hit = view.trace(cam.getWorldDirection(dir)); if (!hit) return null; city.smash(hit, 3.3, 1.2); cars?.blast(hit, 3.3); return hit; }
 
-window.demo = { map, sky, water, cam, free, renderer, scene, step, draw, blast, setTime, TIMES };
-view.run(() => { $('place').textContent = city.err || free.place(); });
+window.demo = { map, sky, water, cam, free, renderer, scene, step: move, draw, people, blast, setTime, TIMES };
+view.run(() => { $('place').textContent = city.err || free.place(); }, dt => { walk(dt); draw(); });
 </script></body></html>

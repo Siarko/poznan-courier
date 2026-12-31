@@ -1,4 +1,4 @@
-import { objects } from '../edits.js'; import { isUse, isTurn, isMover, DENIED, MOST_MOVERS, allowed, bitOf, bitsOf, moversOf, empty } from '../rules.js'; import { isPath } from '../graph.js'; import { newId } from './names.js';
+import { objects } from '../edits.js'; import { isUse, isTurn, isMover, isJoin, DENIED, MOST_MOVERS, allowed, bitOf, bitsOf, moversOf, empty } from '../rules.js'; import { isPath } from '../graph.js'; import { newId } from './names.js';
 const { hypot, round } = Math, r2 = v => round(v * 100) / 100, r3 = v => round(v * 1000) / 1000, BESIDE = 4; // metres from a node to the place that tells which line of a turn is meant
 
 /* Changes of the network: rules of lines and of whole curves, and forbidden turns (rules.js). Everything is one step of the common history.
@@ -73,6 +73,11 @@ export function createNetworkEdit({ network, history, city, changed, curve }) {
     speed: (lines, v) => apply('Prędkość', lines, () => ({ speed: v })), rank: (lines, v) => apply('Klasa ruchu', lines, () => ({ rank: v })),
     tag: (lines, word, on) => apply('Etykieta', lines, q => ({ tags: on ? [...new Set([...q.tags || [], word])] : (q.tags || []).filter(t => t != word) })),
     restore: lines => apply('Powrót do reguł z mapy', lines, () => ({ allow: {}, closed: false, speed: null, rank: null, tags: [] })),
+    /* gaps of paths that are filled everywhere: { size, except }, or null; size 0 opens them again */
+    get join() { return [...objects.values()].find(isJoin) || null; },
+    setJoin(size) { const next = new Map(objects), was = [...objects.values()].find(isJoin); if (was) next.delete(was.id); if (size > 0) next.set('join', { ...was, id: 'join', kind: 'join', size }); history.begin(size > 0 ? 'Połączenie przerw' : 'Rozłączenie przerw'); put(next); changed(); },
+    /* one gap stays open */
+    unjoin(x, z) { edit('join', 'Rozłączenie przerwy', q => ({ except: [...q.except || [], [r2(x), r2(z)]] })); },
     remove(ids, name = 'Cofnięcie zmiany') { const next = new Map(objects); for (const id of ids) next.delete(id); history.begin(name); put(next); changed(); },
     /* labels used anywhere, for the list of hints */
     words: () => [...new Set([...objects.values()].flatMap(q => isUse(q) && q.tags || []))].sort((a, b) => a.localeCompare(b, 'pl')),

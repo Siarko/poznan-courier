@@ -32,6 +32,6 @@ export function createViewer({ canvas, traffic = true, garages = true, edits = n
     setTime(i) { sky.setTime(TIMES[i]); map.setTime(TIMES[i]); },
     /* first solid point from the camera along a direction, or null; from: how far away to start looking */
     trace(way, reach = 600, test = solidAt, from = 0) { const p = cam.position.clone().addScaledVector(way, from); for (let d = from; d < reach; d += .5) if (test(p.addScaledVector(way, .5))) return p; return null; },
-    run(tick, show = draw) { const frame = now => { requestAnimationFrame(frame); const dt = Math.min((now - last) / 1000 || 0, .1); last = now; if (document.hidden) return; step(dt); show(); if (frames++ % 12 == 0) tick?.(); }; if (!window.__test) requestAnimationFrame(frame); },
+    run(tick, show = draw) { const frame = now => { requestAnimationFrame(frame); const dt = Math.min((now - last) / 1000 || 0, .1); last = now; if (document.hidden) return; step(dt); show(dt); if (frames++ % 12 == 0) tick?.(); }; if (!window.__test) requestAnimationFrame(frame); },
   };
 }
