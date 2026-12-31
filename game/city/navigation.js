@@ -5,7 +5,7 @@ import { createRouter, streetsWeb, graphWeb, follow, USES } from './routing.js';
 const { hypot, abs } = Math, SAME = 1; // metres between a closed place and the line that it closes in the other network
 
 async function countGraph(edits) {
-  if (typeof Worker == 'undefined') { const { buildGraph } = await import('./graph.js'); return buildGraph(await readData('ways.json'), edits); }
+  if (typeof Worker == 'undefined') { const { buildGraph } = await import('./graph.js'); return buildGraph(await readData('ways.json'), edits, await readData('laws.json')); }
   return new Promise((done, fail) => { const w = new Worker(new URL('./graph-worker.js', import.meta.url), { type: 'module' }); w.onmessage = ({ data }) => { w.terminate(); data.error ? fail(new Error(data.error)) : done(data.g); }; w.onerror = e => { w.terminate(); fail(new Error(e.message || 'the worker of the graph failed')); }; w.postMessage({ source, edits, turn: 0 }); });
 }
 

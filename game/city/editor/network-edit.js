@@ -38,10 +38,13 @@ export function createNetworkEdit({ network, history, city, changed, curve }) {
   /* lines from which one comes to a node, and where one may go from there, as the directions of streets allow */
   const inlets = e => arms(e).filter(i => into(i, e) && arms(e).some(j => j != i && outOf(j, e))), outlets = (e, i) => arms(e).filter(j => j != i && outOf(j, e));
   function banOf(e, i, j) { const g = G(), a = alongFrom(i, e), b = alongFrom(j, e), near = (p, q) => hypot(p[0] - q[0], p[1] - q[1]) < 1; for (const q of objects.values()) if (isTurn(q) && hypot(q.x - g.X[e], q.z - g.Z[e]) < 1.5 && near(q.from, a) && near(q.to, b)) return q; return null; }
-  /* deny: whom, [] = nobody */
+  /* whom the map forbids a turn */
+  let lawAt = new WeakMap(); function lawOf(e, i, j) { const g = G(); let m = lawAt.get(g); if (!m) { m = new Map(); for (let k = 0; k < g.law.length; k += 5) m.set(g.law.slice(k, k + 4).join(), DENIED.filter(u => bitOf(u) & g.law[k + 4])); lawAt.set(g, m); } return m.get([i, g.to[i] == e ? 1 : -1, j, g.from[j] == e ? 1 : -1].join()) || []; }
+  const denied = (e, i, j) => banOf(e, i, j)?.deny || lawOf(e, i, j), alike = (a, b) => a.length == b.length && a.every(k => b.includes(k));
+  /* deny: whom, [] = nobody; what the map says anyway is not kept */
   function setBan(e, i, j, deny) {
-    const g = G(), was = banOf(e, i, j), next = new Map(objects); if (was) next.delete(was.id); if (deny.length) { const ways = [i, j].map(wayOf), x = r2(g.X[e]), z = r2(g.Z[e]), at = pointAt(ways, x, z), id = was?.id || 'u:' + newId(); next.set(id, { id, kind: 'turn', x, z, ...(at && { at }), from: short(alongFrom(i, e), -1), to: short(alongFrom(j, e)), ways, deny }); }
-    history.begin(deny.length ? 'Zakaz skrętu' : 'Zniesienie zakazu skrętu'); put(next); changed();
+    const g = G(), was = banOf(e, i, j), before = denied(e, i, j).length, next = new Map(objects); if (was) next.delete(was.id); if (!alike(deny, lawOf(e, i, j))) { const ways = [i, j].map(wayOf), x = r2(g.X[e]), z = r2(g.Z[e]), at = pointAt(ways, x, z), id = was?.id || 'u:' + newId(); next.set(id, { id, kind: 'turn', x, z, ...(at && { at }), from: short(alongFrom(i, e), -1), to: short(alongFrom(j, e)), ways, deny }); }
+    history.begin(deny.length > before ? 'Zakaz skrętu' : 'Zniesienie zakazu skrętu'); put(next); changed();
   }
   const pointAt = (ways, x, z) => { for (const id of ways) { const p = curve(id)?.points?.find(p => hypot(p.x - x, p.z - z) < .3); if (p) return p.id; } return null; };
 
@@ -65,7 +68,7 @@ export function createNetworkEdit({ network, history, city, changed, curve }) {
     pathName: (q, name) => edit(q.id, 'Nazwa ścieżki', { name }), pathWay: (q, dir) => edit(q.id, 'Kierunek ścieżki', { sections: q.sections.map(s => ({ ...s, strips: s.strips.map(k => ({ ...k, dir })) })) }),
     /* metres over the ground, 0 = on it */
     lift: (q, h) => edit(q.id, 'Wysokość ścieżki', { points: q.points.map(({ y, g, ...p }) => { if (!h) return p; const g_ = r2(network.ground(p.x, p.z)); return { ...p, y: r2(g_ + h), g: g_ }; }) }),
-    stateOf, index, inlets, outlets, banOf, setBan, follow, DENIED,
+    stateOf, index, inlets, outlets, denied, lawOf, setBan, follow, DENIED,
     allow: (lines, who, on) => apply(on ? 'Zezwolenie na ruch' : 'Zakaz ruchu', lines, q => ({ allow: { ...q.allow, [who]: on } })), close: (lines, on) => apply(on ? 'Zamknięcie drogi' : 'Otwarcie drogi', lines, () => ({ closed: on })),
     speed: (lines, v) => apply('Prędkość', lines, () => ({ speed: v })), rank: (lines, v) => apply('Klasa ruchu', lines, () => ({ rank: v })),
     tag: (lines, word, on) => apply('Etykieta', lines, q => ({ tags: on ? [...new Set([...q.tags || [], word])] : (q.tags || []).filter(t => t != word) })),

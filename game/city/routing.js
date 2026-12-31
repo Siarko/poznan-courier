@@ -1,18 +1,18 @@
 /* Finding the way over a network of lines: the nearest line, the best route, the distance from everywhere to one place, moving along a route. The networks come from streetsWeb and graphWeb.
    Metres of the map and seconds. No three.js: it runs in a worker and in node.
    web: { m, from, to, len, start, px, pz, py, along, X, Y, Z, near, joints } with the points start[i] … start[i + 1] of the line i, along = metres from the start of its line, py and Y NaN = on the ground; info(i), allow(i), dir(i), shut[i] = closed */
-import { CAR, WALK, BIKE, TRAM, RAIL, BUS } from './graph.js'; import { classOf } from './roads.js';
+import { CAR, WALK, BIKE, TRAM, RAIL, BUS } from './graph.js'; import { classOf } from './roads.js'; import { DRIVE as MEAN, pace, GUESTS } from './laws.js';
 const { min, max, abs, hypot, atan2, floor, ceil, PI } = Math, CELL = 60, N = 304, HALF = N / 2; // cells of 60 m cover the map and a margin
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => { a = (a + PI) % (2 * PI); return a < 0 ? a + PI : a - PI; };
 
 /* who moves. fastest: m/s; bit: which lines of the graph; bend: smallest cosine of a turn; rate(line, d): seconds for a metre along (1) or against (-1) the line, Infinity = no way */
-const DRIVE = [80, 45, 38, 25, 15].map(v => v / 3.6), byCar = (q, d) => against(q, d) ? Infinity : 1 / (q.speed / 3.6 || DRIVE[min(4, q.rank ?? classOf(q))]), against = (q, d) => q.dir && q.dir != d;
+const DRIVE = MEAN.map(v => v / 3.6), byCar = (q, d) => against(q, d) ? Infinity : (q.guests ? GUESTS : 1) * 3.6 / (q.speed || pace(min(4, q.rank ?? classOf(q)), q.limit)), against = (q, d) => q.dir && q.dir != d;
 export const USES = {
-  street: { fastest: DRIVE[0], rate: (q, d) => q.one && d < 0 || q.barred ? Infinity : 1 / (q.limit / 3.6 || DRIVE[min(3, q.c)]) }, // the streets of the traffic, without service roads
+  street: { fastest: DRIVE[0], rate: (q, d) => q.one && d < 0 || q.barred ? Infinity : (q.guests ? GUESTS : 1) * 3.6 / (q.limit || pace(min(3, q.c), q.sign)) }, // the streets of the traffic, without service roads
   car: { fastest: DRIVE[0], bit: CAR, rate: byCar },
   bus: { fastest: DRIVE[0], bit: BUS, rate: byCar },
   walk: { fastest: 1.35, bit: WALK, rate: q => (q.layer == 0 ? q.lanes.some(l => l.kind == 'walk') ? 1.1 : classOf(q) > 2 ? 1.25 : 2 : q.layer == 1 ? 1.1 : 1) / 1.35 },
-  bike: { fastest: 4.7, bit: BIKE, rate: (q, d) => { const own = q.lanes.some(l => l.kind == 'cycle'); return (own ? 1 : q.type == 'steps' ? 8 : q.driven ? against(q, d) ? Infinity : [9, 2, 1.5, 1.15, 1.2][min(4, classOf(q))] : 1.3) / 4.7; } },
+  bike: { fastest: 4.7, bit: BIKE, rate: (q, d) => { const lanes = q.lanes.filter(l => l.kind == 'cycle'), own = lanes.some(l => !l.dir || l.dir == d); if (lanes.length && !own && !q.driven) return Infinity; return (own ? 1 : q.type == 'steps' ? 8 : q.driven ? against(q, d) && !q.contra ? Infinity : [9, 2, 1.5, 1.15, 1.2][min(4, classOf(q))] : 1.3) / 4.7; } },
   tram: { fastest: 9, bit: TRAM, bend: .5, rate: () => 1 / 9 },
   rail: { fastest: 22, bit: RAIL, bend: .7, rate: () => 1 / 22 },
 };
@@ -23,7 +23,7 @@ function joined(web) { const { m, from, to } = web, n = web.X.length, near = new
 
 /* E: from readStreets in flow.js; a line of the web is the street with the same number */
 export function streetsWeb(E, bans = []) {
-  const m = E.length, number = new Map(), X = [], Y = [], Z = [], start = new Int32Array(m + 1); E.forEach((q, i) => { start[i + 1] = start[i] + q.n; }); const size = start[m], web = { m, start, from: new Int32Array(m), to: new Int32Array(m), len: Float64Array.from(E, q => q.L), px: new Float32Array(size), py: new Float32Array(size), pz: new Float32Array(size), along: new Float32Array(size), shut: Uint8Array.from(E, q => q.closed ? 1 : 0), top: E.reduce((n, q) => max(n, q.limit || 0), 0) / 3.6, bans: banned(bans), info: i => E[i], allow: () => -1, dir: i => E[i].one ? 1 : 0 };
+  const m = E.length, number = new Map(), X = [], Y = [], Z = [], start = new Int32Array(m + 1); E.forEach((q, i) => { start[i + 1] = start[i] + q.n; }); const size = start[m], web = { m, start, from: new Int32Array(m), to: new Int32Array(m), len: Float64Array.from(E, q => q.L), px: new Float32Array(size), py: new Float32Array(size), pz: new Float32Array(size), along: new Float32Array(size), shut: Uint8Array.from(E, q => q.closed ? 1 : 0), top: E.reduce((n, q) => max(n, q.limit || pace(0, q.sign)), 0) / 3.6, bans: banned(bans), info: i => E[i], allow: () => -1, dir: i => E[i].one ? 1 : 0 };
   const node = (k, q, i) => { let n = number.get(k); if (n === undefined) number.set(k, n = X.length); X[n] = q.p[i]; Y[n] = q.p[i + 1]; Z[n] = q.p[i + 2]; return n; };
   E.forEach((q, i) => { const s = start[i]; for (let k = 0; k < q.n; k++) { web.px[s + k] = q.p[k * 3]; web.py[s + k] = q.p[k * 3 + 1]; web.pz[s + k] = q.p[k * 3 + 2]; } web.along.set(q.l, s); web.from[i] = node(q.a, q, 0); web.to[i] = node(q.b, q, q.n * 3 - 3); });
   web.X = Float32Array.from(X); web.Y = Float32Array.from(Y); web.Z = Float32Array.from(Z); return joined(web);

@@ -1,7 +1,7 @@
 /* The network of everything that moves: nodes and the lines between them, made from the curves of streets, paths and tracks and from the edits of them. It is never stored, so it cannot differ from the streets.
    Data: data/ways.json (map/ways.mjs). Coordinates in metres of the map. No three.js here: it runs in a worker, on a page and in node.
    A curve is cut into lines where it meets another one and where its cross-section changes. */
-import { TYPES, DRIVEN, before, after, isCurve, pathOf, profile } from './roads.js'; import { expandCurve } from './world.js'; import { ruleGraph, allowed, bitsOf, moversOf } from './rules.js';
+import { TYPES, DRIVEN, before, after, isCurve, pathOf, profile } from './roads.js'; import { expandCurve } from './world.js'; import { ruleGraph, allowed, bitsOf, moversOf } from './rules.js'; import { lawsOf, underLaw, turnsUnderLaw, topOf } from './laws.js';
 const { min, hypot, floor, ceil, round, sign } = Math, EDGE = 9000, BORDER = 60, CELL = 500, N = EDGE * 2 / CELL; // metres; what ends nearer than BORDER to the edge of the map goes on outside of it
 export const LAYERS = ['car', 'service', 'walk', 'bike', 'tram', 'rail', 'own'], CELLS = N; // own: paths drawn by hand, which only the network has
 export const CAR = 1, WALK = 2, BIKE = 4, TRAM = 8, RAIL = 16, BUS = 32; // who may use a line, as bits
@@ -29,11 +29,11 @@ const cellOf = (x, z) => { const at = v => min(N - 1, Math.max(0, floor((v + EDG
 function sets(n) { const p = new Int32Array(n).map((_, i) => i), root = a => { while (p[a] != a) a = p[a] = p[p[a]]; return a; }; return { root, join(a, b) { a = root(a); b = root(b); if (a != b) p[b] = a; } }; }
 
 /* curves from the file and from the edits in one form: { id, type, name, n, x(i), z(i), y(i), key(i), node: numbers of the points that others may share, parts: [[point, form], …], under(i) } */
-function gather(file, edits, formOf, pathForm) {
+function gather(file, edits, formOf, pathForm, lawOf) {
   const out = [], changed = new Set(), origin = new Map(), pattern = new Map(); edits = edits.filter(isCurve); for (const e of edits) { changed.add(e.id); for (const p of before(e)?.points || []) origin.set(p.id, spotOf(p)); }
   for (const [number, t, name, f, line, y] of file.ways) {
-    const id = 'osm:w' + number; if (changed.has(id)) continue; const type = file.types[t], key = t * 4096 + f; let form = pattern.get(key);
-    if (form === undefined) { const { level, footway, ...section } = file.forms[f]; pattern.set(key, form = formOf(type, expandCurve({ type, nodes: [0, 1], xz: [0, 0, 1, 1], section }).sections[0], { level, footway })); } if (form < 0) continue;
+    const id = 'osm:w' + number; if (changed.has(id)) continue; const type = file.types[t], law = lawOf(number), key = (law + 1) * 2 ** 20 + t * 4096 + f; let form = pattern.get(key);
+    if (form === undefined) { const { level, footway, ...section } = file.forms[f]; pattern.set(key, form = formOf(type, expandCurve({ type, nodes: [0, 1], xz: [0, 0, 1, 1], section }).sections[0], { level, footway }, law)); } if (form < 0) continue;
     const n = line.length / 2, x = new Float64Array(n), z = new Float64Array(n), keys = new Array(n); let a = 0, b = 0; for (let i = 0; i < n; i++) { a += line[i * 2]; b += line[i * 2 + 1]; x[i] = a / 10; z[i] = b / 10; keys[i] = spot(a, b); }
     out.push({ id, type, name: file.names[name], x, z, y, keys, at: null, parts: [[0, form]] });
   }
@@ -41,7 +41,7 @@ function gather(file, edits, formOf, pathForm) {
   for (const e of edits) {
     const q = after(e); if (!q?.points || q.type == 'line' && !isPath(q)) continue; const { xy, at } = pathOf(q), P = q.points, y = P.some(p => p.y != null) ? new Array(xy.length).fill(null) : null;
     if (y) P.forEach((p, i) => { const b = P[i + 1]; y[at[i]] = p.y ?? null; if (b && (p.y != null || b.y != null)) { const u = p.y ?? p.g, v = b.y ?? b.g; if (u != null && v != null) for (let k = at[i] + 1; k < at[i + 1]; k++) y[k] = u + (v - u) * (k - at[i]) / (at[i + 1] - at[i]); } });
-    const parts = isPath(q) ? [[0, pathForm(q)]] : q.sections.map(s => [Math.max(0, P.findIndex(p => p.id == s.at)), formOf(s.type || q.type, s, { level: q.level, footway: q.footway })]); parts[0][0] = 0;
+    const parts = isPath(q) ? [[0, pathForm(q)]] : q.sections.map(s => [Math.max(0, P.findIndex(p => p.id == s.at)), formOf(s.type || q.type, s, { level: q.level, footway: q.footway }, e.id.startsWith('osm:w') ? lawOf(+e.id.slice(5)) : -1)]); parts[0][0] = 0;
     out.push({ id: e.id, type: q.type, name: q.name || '', x: Float64Array.from(xy, p => p[0]), z: Float64Array.from(xy, p => p[1]), y, keys: P.map(p => origin.get(p.id) ?? (p.id.startsWith('osm:') ? spotOf(p) : p.id)), at, parts, points: P });
   } tie(out); return out;
 }
@@ -59,15 +59,15 @@ function tie(out) {
 }
 const isPathEntry = q => q.type == 'line';
 
-/* file: contents of ways.json; edits: a list, of which only curves and rules (rules.js) count. The result is made of typed arrays, so that a worker can hand it over:
+/* file: contents of ways.json; edits: a list, of which only curves and rules (rules.js) count; laws: contents of laws.json or null. The result is made of typed arrays, so that a worker can hand it over:
    nodes: X, Z, and the lines of the node i are joints[near[i]] … joints[near[i + 1]]
    lines: from, to, way, form, len, on (0 ground, 1 bridge, 2 tunnel), piece (0 = in the main part of its network, otherwise a problem + 1); the points start[i] … start[i + 1] of px, pz, py (NaN = on the ground)
-   ways: ids, types, names; forms: from meaningOf; cells: [line, first point, last point, …] of the cell c from first[c] to first[c + 1]
+   ways: ids, types, names; forms: from meaningOf; law: turns forbidden on the map, bans: those together with the rules of people, [line, direction, line, direction, bits, …]; cells: [line, first point, last point, …] of the cell c from first[c] to first[c + 1]
    movers: own kinds of traffic (rules.js); problems: { kind, layer, x, z, line, size: metres, x2, z2, way, minor } */
-export function buildGraph(file, edits = []) {
-  const forms = [], known = new Map(), formOf = (type, section, more) => { const key = JSON.stringify([type, section.strips, section.on, section.marked, more]); let i = known.get(key); if (i === undefined) { const m = meaningOf(type, section); known.set(key, i = m ? forms.push({ ...m, ...more, on: section.on }) - 1 : -1); } return i; };
+export function buildGraph(file, edits = [], laws = null) {
+  const lawBy = lawsOf(laws), lawOf = n => lawBy.get(n) ?? -1, forms = [], known = new Map(), formOf = (type, section, more, law) => { const key = JSON.stringify([type, section.strips, section.on, section.marked, more, law]); let i = known.get(key); if (i === undefined) { let m = meaningOf(type, section); if (m && law >= 0) m = underLaw(m, laws.forms[law]); known.set(key, i = m ? forms.push({ ...m, ...more, on: section.on }) - 1 : -1); } return i; };
   const movers = moversOf(edits), pathForm = q => { const f = meaningOfPath(q, movers), key = JSON.stringify(f); let i = known.get(key); if (i === undefined) known.set(key, i = forms.push(f) - 1); return i; };
-  const list = gather(file, edits, formOf, pathForm), uses = new Map(), use = k => uses.set(k, (uses.get(k) || 0) + 1); for (const q of list) { for (const k of q.keys) use(k); use(q.keys[0]); use(q.keys.at(-1)); }
+  const list = gather(file, edits, formOf, pathForm, lawOf), uses = new Map(), use = k => uses.set(k, (uses.get(k) || 0) + 1); for (const q of list) { for (const k of q.keys) use(k); use(q.keys[0]); use(q.keys.at(-1)); }
   const nodes = new Map(), X = grow(Float32Array, 65536), Z = grow(Float32Array, 65536), from = grow(Int32Array, 65536), to = grow(Int32Array, 65536), way = grow(Int32Array, 65536), form = grow(Uint16Array, 65536), len = grow(Float32Array, 65536), on = grow(Uint8Array, 65536), start = grow(Int32Array, 65536), px = grow(Float32Array, 262144), pz = grow(Float32Array, 262144), py = grow(Float32Array, 262144);
   const node = (k, x, z) => { let i = nodes.get(k); if (i === undefined) { nodes.set(k, i = X.n); X.push(x); Z.push(z); } return i; };
   list.forEach((q, w) => {
@@ -79,7 +79,7 @@ export function buildGraph(file, edits = []) {
   }); start.push(px.n);
   const g = { X: X.done(), Z: Z.done(), from: from.done(), to: to.done(), way: way.done(), form: form.done(), len: len.done(), on: on.done(), start: start.done(), px: px.done(), pz: pz.done(), py: py.done(), ids: list.map(q => q.id), types: list.map(q => q.type), names: list.map(q => q.name), forms, movers };
   const { n, m } = { n: g.X.length, m: g.from.length }, near = new Int32Array(n + 1); for (let i = 0; i < m; i++) { near[g.from[i] + 1]++; near[g.to[i] + 1]++; } for (let i = 0; i < n; i++) near[i + 1] += near[i]; const fill = near.slice(), joints = new Int32Array(m * 2); for (let i = 0; i < m; i++) { joints[fill[g.from[i]]++] = i; joints[fill[g.to[i]]++] = i; } Object.assign(g, { near, joints });
-  ruleGraph(g, edits, (f, q) => { const key = JSON.stringify([forms.indexOf(f), q]); let i = known.get(key); if (i === undefined) known.set(key, i = forms.push({ ...f, usual: f.allow, allow: q.closed ? 0 : allowed(f.allow, q.allow, movers), rank: q.rank ?? null, speed: q.speed || null, closed: !!q.closed, tags: q.tags, ruled: true }) - 1); return i; }); for (const f of forms) if (f.own && f.speed > g.top) g.top = f.speed;
+  g.law = laws ? turnsUnderLaw(g, laws.turns, (x, z) => nodes.get(spot(x, z))) : []; ruleGraph(g, edits, (f, q) => { const key = JSON.stringify([forms.indexOf(f), q]); let i = known.get(key); if (i === undefined) known.set(key, i = forms.push({ ...f, usual: f.allow, allow: q.closed ? 0 : allowed(f.allow, q.allow, movers), ...(f.open && { open: q.closed ? 0 : allowed(f.open, q.allow, movers) }), rank: q.rank ?? null, speed: q.speed || null, closed: !!q.closed, tags: q.tags, ruled: true }) - 1); return i; }); for (const f of forms) if (f.own && f.speed > g.top) g.top = f.speed; g.top = Math.max(g.top, topOf(forms));
   g.problems = check(g); Object.assign(g, sorted(g)); return g;
 }
 
@@ -89,7 +89,7 @@ function sorted(g) {
 }
 
 function check(g) {
-  const { X, Z, from, to, form, forms, len, on, near, joints, start, px, pz } = g, n = X.length, m = from.length, out = [], piece = g.piece = new Int32Array(m), layer = i => forms[form[i]].layer, allow = i => forms[form[i]].allow, middle = i => { const k = start[i] + start[i + 1] >> 1; return { x: px[k], z: pz[k] }; };
+  const { X, Z, from, to, form, forms, len, on, near, joints, start, px, pz } = g, n = X.length, m = from.length, out = [], piece = g.piece = new Int32Array(m), layer = i => forms[form[i]].layer, allow = i => forms[form[i]].open ?? forms[form[i]].allow, middle = i => { const k = start[i] + start[i + 1] >> 1; return { x: px[k], z: pz[k] }; };
   /* parts of a network that cannot be reached from the biggest one */
   const main = new Uint8Array(m); for (const user of USERS) {
     const s = sets(n), size = new Map(), touch = new Set(); for (let i = 0; i < m; i++) if (allow(i) & user) s.join(from[i], to[i]); for (let i = 0; i < m; i++) if (allow(i) & user) { const r = s.root(from[i]); size.set(r, (size.get(r) || 0) + len[i]); for (const e of [from[i], to[i]]) if (outside(X[e], Z[e])) touch.add(r); }

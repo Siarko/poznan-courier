@@ -18,7 +18,7 @@ for (const [name, rule, users] of [['closed', { closed: true }, ['car', 'street'
   const passes = R => { for (let k = 0; k < R.L - 1; k += .5) { const a = along(R, k); if (hypot(a[0] - from[0], a[2] - from[1]) < .4) { const b = along(R, k + 8); return hypot(b[0] - to[0], b[2] - to[1]) < 1; } } return false; };
   const start = middle(R, s - 100), end = middle(R, s + 60), go = (N, use, o = {}) => N.route(N.nearest(start[0], start[1], { use }), N.nearest(end[0], end[1], { use }), { use, ...o });
   for (const k of ['street', 'car']) { ok(k + ': the turn is used without a ban', passes(go(plain, k))); const D = go(N, k); ok(k + ': and not with it', D && !passes(D), `${go(plain, k).L.toFixed(0)} ${D?.L.toFixed(0)}`); ok(k + ': games may ignore it', passes(go(N, k, { free: true }))); } ok('buses may turn', passes(go(N, 'bus')));
-  const { E, daily, bans } = N.data, flow = createFlow(E, daily, { reach: 1000, limit: 100, bans }); let turned = 0, others = 0; for (let i = 0; i < 3000; i++) { const o = flow.next(E[bans[0]], bans[1]); o[0].i == bans[2] ? turned++ : others++; } ok('the traffic obeys', bans.length == 5 && !turned && others == 3000, `${turned} ${others}`);
+  const { E, daily, bans } = N.data, own = bans.slice(-5), flow = createFlow(E, daily, { reach: 1000, limit: 100, bans }); let turned = 0, others = 0; for (let i = 0; i < 3000; i++) { const o = flow.next(E[own[0]], own[1]); o[0].i == own[2] ? turned++ : others++; } ok('the traffic obeys', bans.length == plain.data.bans.length + 5 && !turned && others == 3000, `${turned} ${others}`);
 }
 /* own paths and own kinds of traffic */
 {
@@ -32,5 +32,5 @@ for (const [name, rule, users] of [['closed', { closed: true }, ['car', 'street'
 }
 /* the file */
 { const file = { version: 2, objects: [use({ closed: true })], cuts: {} }, d = await decodeEdits(file); ok('rules are read from the file', d.edit.objects.length == 1); let bad = 0; for (const q of [{ speed: -1 }, { spots: [[1, 2]] }, { rank: 9 }]) await decodeEdits({ ...file, objects: [{ ...use({}), ...q }] }).catch(() => bad++); ok('damaged ones are not', bad == 3); }
-{ const a = plain.data, b = await loadStreets([]); ok('no rules, no difference', !a.bans.length && !b.bans.length && a.E.every(q => q.limit == null && q.closed == null)); }
+{ const a = plain.data, b = await loadStreets([]); ok('no rules, no difference', a.bans.join() == b.bans.join() && a.E.every(q => q.limit == null && q.closed == null)); }
 console.log(failed ? failed + ' failed' : 'all passed'); process.exit(failed ? 1 : 0);

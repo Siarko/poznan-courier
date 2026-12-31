@@ -1,11 +1,11 @@
 /* How much traffic each street carries at a given hour, and where a car goes next. */
+import { DRIVE, GUESTS } from './laws.js';
 
 /* share of the day's vehicles in each hour, central cordon, 8 May 2019, table 19:
    https://www.poznan.pl/mim/public/komunikacja/attachments.att?co=show&instance=1017&parent=107729&lang=pl&id=348799 */
 export const HOURS = [.8, .4, .3, .3, .5, 1.6, 4.4, 6.9, 6.7, 6.2, 5.9, 5.9, 5.9, 6, 6.4, 7.1, 6.9, 6.6, 5.7, 4.9, 4.1, 3.1, 2.1, 1.4].map(v => v / 100);
 /* mean speed against an empty city; 0-2, 8 and 16 from TomTom's Poznań 2025 times (18, 31.5 and 38.5 min per 10 km), the rest interpolated */
 const PACE = [1, 1, 1, 1, .95, .85, .72, .6, .57, .62, .65, .65, .63, .6, .55, .49, .47, .52, .6, .7, .8, .87, .92, .97];
-const FREE = [80, 45, 38, 25]; // km/h by road class, estimated
 const SHOWN = .5; // cars in the game per real one, so that the peak in the centre just fits the limit of cars
 const STEP = 100, FAR = 8000;
 
@@ -34,7 +34,7 @@ export function createFlow(E, daily, { reach, limit, cell = 200, bans = [] }) {
   const turns = new Array(E.length * 2), never = new Set(); for (let k = 0; k < bans.length; k += 5) if (bans[k + 4] & 1) never.add(id(E[bans[k]], bans[k + 1]) * day.length + id(E[bans[k + 2]], bans[k + 3]));
   function options(q, d) {
     const k = id(q, d); if (turns[k]) return turns[k]; const known = (out.get(end(q, d)) || []).filter(([o, e]) => o != q && live[id(o, e)]), legal = known.filter(([o, e]) => !never.has(k * day.length + id(o, e))), ways = legal.length ? legal : known, open = ways.filter(([o, e]) => !shut[id(o, e)]), l = open.length ? open : ways, [x, z] = heading(q, d, true); let sum = 0;
-    const cum = l.map(([o, e]) => { const [u, v] = heading(o, e, false), s = u * x + v * z; return sum += (day[id(o, e)] + 5) * (s < -.7 ? .01 : s > .7 ? 1.5 : 1); }); return turns[k] = { l, cum, sum };
+    const cum = l.map(([o, e]) => { const [u, v] = heading(o, e, false), s = u * x + v * z; return sum += (day[id(o, e)] + 5) / (o.guests ? GUESTS : 1) * (s < -.7 ? .01 : s > .7 ? 1.5 : 1); }); return turns[k] = { l, cum, sum };
   }
   const next = (q, d) => { const { l, cum, sum } = options(q, d); if (!l.length) return null; const r = Math.random() * sum; let i = 0; while (i < l.length - 1 && cum[i] < r) i++; return l[i]; };
 
@@ -43,7 +43,7 @@ export function createFlow(E, daily, { reach, limit, cell = 200, bans = [] }) {
 
   const cap = 1 << 14, pickP = new Int32Array(cap), pickC = new Float32Array(cap), SPOT = { q: null, d: 1, s: 0 }; let n = 0, sum = 0, hour = 12, cx = 1e9, cz = 1e9;
   /* vehicles expected on a piece of one direction: vehicles per hour / speed × length */
-  const expected = (k, dir) => { const e = pe[k], i = e * 2 + dir; return live[i] && !shut[i] ? day[i] * HOURS[hour] / ((E[e].limit || FREE[E[e].c]) * PACE[hour]) * pl[k] / 1000 : 0; };
+  const expected = (k, dir) => { const e = pe[k], i = e * 2 + dir; return live[i] && !shut[i] ? day[i] * HOURS[hour] / ((E[e].limit || DRIVE[E[e].c]) * PACE[hour]) * pl[k] / 1000 : 0; };
   function around(x, z) {
     if (abs(x - cx) < 60 && abs(z - cz) < 60) return; cx = x; cz = z; n = 0; sum = 0; const r = reach + cell * .7;
     for (let i = floor((x - reach) / cell); i <= floor((x + reach) / cell); i++) for (let j = floor((z - reach) / cell); j <= floor((z + reach) / cell); j++) { const dx = (i + .5) * cell - x, dz = (j + .5) * cell - z; if (dx * dx + dz * dz > r * r) continue; const l = cells.get(i + ',' + j); if (l) for (const k of l) for (let d = 0; d < 2; d++) { const v = expected(k, d); if (v > 0 && n < cap) { pickP[n] = k * 2 + d; pickC[n++] = sum += v; } } }
