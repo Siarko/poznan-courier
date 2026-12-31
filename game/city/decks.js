@@ -1,12 +1,27 @@
-/* Bridges and everything that lies above the ground: { id, kind: 'bridge', name, style, foot, rail, model: key of SITES, pylon: [x, z, y], deck: [[x, z, height, left edge, right edge, direction to the right x, z], …] }.
+/* Bridges and everything that lies above the ground: { id, kind: 'bridge', name, style: a number from the map or a key of bridge-styles.js, foot, rail, model: key of SITES, pylon: [x, z, y], deck: [[x, z, height, left edge, right edge, direction to the right x, z], …],
+   path: [{ x, z, y: height, w: width, skew: angle by which the cross-section is turned, radians }, …] of a bridge shaped by hand, whose deck is made from it }.
    The edges are metres to the right of the point, so the left one is negative. An edit of a bridge of the map carries `was` with the whole deck. No three.js here: the worker uses it too. */
-import { lanesOf } from './markings.js';
+import { lanesOf } from './markings.js'; import { lineOf, smooth as eased } from './tunnels.js'; import { spanStyle, spanCount } from './bridge-styles.js';
 const { min, max, abs, hypot, floor, ceil, round } = Math, T = 500, R = 9000, NT = 36, SAME = 1.3, STEP = .5, TOP = .05, NONE = 0, KERB = 1, RAIL = 2; // heights closer than SAME are one level; metres of a step along an edge; a row keeps the deck this much higher than it is drawn
 /* a street or a bridge as it was on the map and as it is now, null when it is not there */
 export const before = e => e.kind ? null : e.was, after = e => e.gone ? null : e.kind ? e : { ...e.was, ...e.set };
 export const isBridge = e => e.kind == 'bridge' || !!e.was?.deck;
 export const spanGap = c => c < 4 ? .6 : .3; // a free span is wider than its road on each side
-export function checkBridge(e) { for (const q of [before(e), after(e)]) if (q && (!Array.isArray(q.deck) || q.deck.length < 2 || q.deck.some(p => p.length != 7 || !p.every(Number.isFinite) || p[4] <= p[3]))) throw new Error('damaged bridge ' + e.id); }
+export function checkBridge(e) { for (const q of [before(e), after(e)]) if (q && (!Array.isArray(q.deck) || q.deck.length < 2 || q.deck.some(p => p.length != 7 || !p.every(Number.isFinite) || p[4] <= p[3]))) throw new Error('damaged bridge ' + e.id); for (const q of [before(e), after(e)]) if (q?.path && (!Array.isArray(q.path) || q.path.length < 2 || q.path.some(p => ![p.x, p.z, p.y, p.w, p.skew ?? 0].every(Number.isFinite) || !(p.w > 0)))) throw new Error('damaged bridge ' + e.id); }
+const sums = xy => { const s = [0]; for (let i = 1; i < xy.length; i++) s.push(s[i - 1] + hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1])); return s; }, PIECE = 6; // metres of a part of a deck
+/* the deck of a path, and the metres of its points from the start */
+function laid(path) {
+  const { xy, at } = lineOf(path), s = sums(xy), U = at.map(i => s[i]), Y = eased(U, path.map(p => p.y)), W = eased(U, path.map(p => p.w)), Q = eased(U, path.map(p => p.skew || 0)), deck = [], station = u => { let i = 1; while (i < s.length - 1 && s[i] < u) i++; const [a, b] = [xy[i - 1], xy[i]], t = (u - s[i - 1]) / (s[i] - s[i - 1] || 1), p = xy[max(0, i - 2)], q = xy[min(xy.length - 1, i + 1)], l = hypot(q[0] - p[0], q[1] - p[1]) || 1, dx = (q[0] - p[0]) / l, dz = (q[1] - p[1]) / l, k = Q(u), c = Math.cos(k), n = Math.sin(k), w = W(u) / 2 / c; deck.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, Y(u), -w, w, -dz * c - dx * n, dx * c - dz * n]); };
+  for (let i = 0; i + 1 < U.length; i++) { const n = max(1, ceil((U[i + 1] - U[i]) / PIECE - .01)); for (let k = 0; k < n; k++) station(U[i] + (U[i + 1] - U[i]) * k / n); } station(U.at(-1)); return { deck, U };
+}
+export const deckOf = path => laid(path).deck;
+/* the path of a bridge of the map, one point for each of its deck */
+export function pathOfBridge(b) { if (b.path) return b.path; const mid = b.deck.map(p => { const m = (p[3] + p[4]) / 2; return [p[0] + p[5] * m, p[1] + p[6] * m]; }), n = mid.length; return b.deck.map((p, i) => { const a = mid[max(0, i - 1)], c = mid[min(n - 1, i + 1)], l = hypot(c[0] - a[0], c[1] - a[1]) || 1, dx = (c[0] - a[0]) / l, dz = (c[1] - a[1]) / l, skew = Math.atan2(-(p[5] * dx + p[6] * dz), -p[5] * dz + p[6] * dx); return { x: mid[i][0], z: mid[i][1], y: p[2], w: (p[4] - p[3]) * Math.cos(skew), ...(abs(skew) > .005 && { skew }) }; }); }
+/* where a point on the first bridge is after its points moved: [x, z, height] */
+export function carriedBy(was, now, x, z) {
+  const a = laid(was.path || pathOfBridge(was)), b = laid(now.path), place = deck => { const s = sums(deck); let best = 1e9, r = null; for (let i = 1; i < deck.length; i++) { const p = deck[i - 1], q = deck[i], dx = q[0] - p[0], dz = q[1] - p[1], L = hypot(dx, dz) || 1, t = ((x - p[0]) * dx + (z - p[1]) * dz) / L / L, k = min(i == deck.length - 1 ? 1e9 : 1, max(i == 1 ? -1e9 : 0, t)), d = hypot(x - p[0] - dx * k, z - p[1] - dz * k); if (d < best) { best = d; r = [s[i - 1] + k * L, ((z - p[1]) * dx - (x - p[0]) * dz) / L]; } } return r; }, [u, v] = place(a.deck);
+  let i = 0; while (i < a.U.length - 2 && u > a.U[i + 1]) i++; const same = a.U.length == b.U.length, to = same ? b.U[i] + (u - a.U[i]) * (b.U[i + 1] - b.U[i]) / (a.U[i + 1] - a.U[i] || 1) : u / a.U.at(-1) * b.U.at(-1), s = sums(b.deck); let k = 1; while (k < s.length - 1 && s[k] < to) k++; const p = b.deck[k - 1], q = b.deck[k], L = s[k] - s[k - 1] || 1, t = (to - s[k - 1]) / L, dx = (q[0] - p[0]) / L, dz = (q[1] - p[1]) / L; return [p[0] + dx * (to - s[k - 1]) - dz * v, p[1] + dz * (to - s[k - 1]) + dx * v, p[2] + (q[2] - p[2]) * min(1, max(0, t))];
+}
 
 const line = o => { o.L = hypot(o.bx - o.ax, o.bz - o.az) || 1e-3; o.ux = (o.bx - o.ax) / o.L; o.uz = (o.bz - o.az) / o.L; return o; }, along = (o, x, z) => (x - o.ax) * o.ux + (z - o.az) * o.uz, across = (o, x, z) => (z - o.az) * o.ux - (x - o.ax) * o.uz;
 export const spanY = (o, s) => o.ay + (o.by - o.ay) * min(1, max(0, s / o.L));
@@ -105,14 +120,15 @@ export function spanRow(o, D, A) {
 }
 export function slabRow(o, D) {
   if (!o.bridge) return o.q; const b = o.bridge, ox = D.i * T - R, oz = D.j * T - R, dm = v => round(v * 10), cm = v => round(v * 100), last = o.i == b.deck.length - 2;
-  return [(b.style || 0) + (b.model ? 8 : 0), (o.i ? 0 : 1) + (last ? 2 : 0) + (b.rail ? 4 : 0) + (b.foot ? 8 : 0), dm(o.ax - ox), dm(o.az - oz), cm(o.ay + TOP), dm(o.bx - ox), dm(o.bz - oz), cm(o.by + TOP), dm(o.l[0]), dm(o.r[0]), dm(o.l[1]), dm(o.r[1]), ...o.n.map(v => round(v * 1000)), dm(o.s), dm(lengthOf(b)), ...(b.pylon ? [dm(b.pylon[0] - ox), dm(b.pylon[1] - oz), cm(b.pylon[2])] : [])];
+  const S = !b.model && spanStyle(b.style), l = S?.over?.kind == 'cables' ? slabsOf(b).find(q => q.s + q.L >= lengthOf(b) / 2) : null, t = l && (lengthOf(b) / 2 - l.s) / l.L, pylon = l ? [l.ax + (l.bx - l.ax) * t, l.az + (l.bz - l.az) * t, l.ay + (l.by - l.ay) * t] : S ? null : b.pylon;
+  const r = [(S ? 0 : +b.style || 0) + (b.model ? 8 : 0), (o.i ? 0 : 1) + (last ? 2 : 0) + (b.rail ? 4 : 0) + (b.foot ? 8 : 0), dm(o.ax - ox), dm(o.az - oz), cm(o.ay + TOP), dm(o.bx - ox), dm(o.bz - oz), cm(o.by + TOP), dm(o.l[0]), dm(o.r[0]), dm(o.l[1]), dm(o.r[1]), ...o.n.map(v => round(v * 1000)), dm(o.s), dm(lengthOf(b)), ...(pylon ? [dm(pylon[0] - ox), dm(pylon[1] - oz), cm(pylon[2])] : [])]; if (S) r.look = b.style; return r;
 }
 /* piers under a bridge, as map/prep.py puts them: every 26 m, off the streets below. busy(x, z): does a street or a track run there */
 export function pierRows(b, D, A, busy) {
-  const l = slabsOf(b), L = lengthOf(b), n = max(1, round(L / (b.foot ? 18 : 26))), out = [], ox = D.i * T - R, oz = D.j * T - R, dm = v => round(v * 10); if (b.model && !/^(dworcowy|teatralny)/.test(b.model)) return out;
-  for (let j = 1; j < n; j++) for (const off of [0, 3, -3, 6, -6, 9, -9]) {
-    const d = L * j / n + off; if (d < 4 || d > L - 4) continue; const o = l.find(o => d <= o.s + o.L) || l.at(-1), t = (d - o.s) / o.L, f = (a, c) => a + (c - a) * t, x = f(o.ax, o.bx), z = f(o.az, o.bz), y = f(o.ay, o.by) + TOP - (b.foot ? .5 : 1.1), l0 = f(...o.l), r0 = f(...o.r), nx = f(o.n[0], o.n[2]), nz = f(o.n[1], o.n[3]), W = r0 - l0, m = W < 7 ? 1 : max(2, round(W / 6)), feet = [];
-    for (let c = 0; c < m; c++) { const e = m == 1 ? (l0 + r0) / 2 : l0 + W * (.16 + .68 * c / (m - 1)), px = x + nx * e, pz = z + nz * e, g = A.ground(px, pz); if (y - g > 1.6 && !busy(px, pz)) feet.push([px, pz, g]); } if (feet.length < max(1, m * .6)) continue;
-    if (A.inside(x, z)) out.push([b.foot ? 1 : b.rail ? 2 : 0, dm(x + nx * (l0 + r0) / 2 - ox), dm(z + nz * (l0 + r0) / 2 - oz), round(y * 100), round(nx * 1000), round(nz * 1000), round(W * 5), ...feet.flatMap(q => [dm(q[0] - ox), dm(q[1] - oz), round(q[2] * 100)])]); break;
+  const S = !b.model && spanStyle(b.style), l = slabsOf(b), L = lengthOf(b), n = S ? spanCount(S, L) : max(1, round(L / (b.foot ? 18 : 26))), out = [], ox = D.i * T - R, oz = D.j * T - R, dm = v => round(v * 10); if (b.model && !/^(dworcowy|teatralny)/.test(b.model)) return out;
+  for (let j = 1; j < n; j++) for (const off of S?.under == 'arch' ? [0] : [0, 3, -3, 6, -6, 9, -9]) {
+    const d = L * j / n + off; if (d < 4 || d > L - 4) continue; const o = l.find(o => d <= o.s + o.L) || l.at(-1), t = (d - o.s) / o.L, f = (a, c) => a + (c - a) * t, x = f(o.ax, o.bx), z = f(o.az, o.bz), y = f(o.ay, o.by) + TOP - (S ? S.deep : b.foot ? .5 : 1.1), l0 = f(...o.l), r0 = f(...o.r), nx = f(o.n[0], o.n[2]), nz = f(o.n[1], o.n[3]), W = r0 - l0, m = W < 7 || S && S.piers.kind != 'columns' ? 1 : max(2, round(W / 6)), feet = [];
+    for (let c = 0; c < m; c++) { const e = m == 1 ? (l0 + r0) / 2 : l0 + W * (.16 + .68 * c / (m - 1)), px = x + nx * e, pz = z + nz * e, g = A.ground(px, pz); if (y - g > (S ? .4 : 1.6) && !busy(px, pz)) feet.push([px, pz, g]); } if (feet.length < max(1, m * .6)) continue;
+    if (A.inside(x, z)) out.push(Object.assign([b.foot ? 1 : b.rail ? 2 : 0, dm(x + nx * (l0 + r0) / 2 - ox), dm(z + nz * (l0 + r0) / 2 - oz), round(y * 100), round(nx * 1000), round(nz * 1000), round(W * 5), ...feet.flatMap(q => [dm(q[0] - ox), dm(q[1] - oz), round(q[2] * 100)])], S && { look: b.style })); break;
   } return out;
 }
