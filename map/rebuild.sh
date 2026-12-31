@@ -14,7 +14,7 @@ SEEDS=$data/base $py prep.py; $py bridge_data.py
 node flow.mjs "$new" --streets
 (cd ../tests && node clean.mjs ../map/$new)
 node junctions.mjs "$new"; node signals.mjs "$new"
-node base.mjs "$new" "$new/base"; node decks.mjs "$new"; node passing.mjs "$new"; node places.mjs "$new"
+node base.mjs "$new" "$new/base"; node decks.mjs "$new"; node passing.mjs "$new"; node places.mjs "$new"; node ways.mjs "$new"
 node compare.mjs "$data/base" "$new/base" "$data"
 rm -rf "$data/base" "$data"/r[0-9]*.json; cp -r "$new"/. "$data"
 node publish.mjs "$data/edits.json" "$data"
