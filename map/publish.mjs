@@ -6,5 +6,5 @@ const file = await encodeEdits(models, masks), { atlas } = file, own = new Set(O
 for (const [k, m] of Object.entries(atlas.models)) { const { packed, ...source } = m.source || {}; if (!packed) continue; fs.writeFileSync(`${to}/atlas/${k}.json`, JSON.stringify({ packed, pictures: Object.fromEntries((await picturesOf(packed)).map(q => [q, atlas.pictures[q]])) })); m.source = { ...source, file: `atlas/${k}.json` }; }
 atlas.pictures = Object.fromEntries(Object.entries(atlas.pictures).filter(q => own.has(q[0]))); const text = JSON.stringify(file); fs.writeFileSync(to + '/edits.json', text);
 for (const f of fs.readdirSync(to + '/atlas')) if (!atlas.models[f.replace('.json', '')]) fs.rmSync(`${to}/atlas/${f}`);
-const nameless = [...Object.values(atlas.models), ...Object.values(atlas.textures)].filter(q => !q.author || !q.licence).map(q => q.name);
+const nameless = [...Object.values(atlas.models), ...Object.values(atlas.textures)].filter(q => !q.from && (!q.author || !q.licence)).map(q => q.name);
 console.log(`models ${Object.keys(atlas.models).length}, textures ${Object.keys(atlas.textures).length}, objects ${file.objects.length}, ${(text.length / 1024).toFixed(1)} KB`); if (nameless.length) console.log('without an author or a licence: ' + nameless.join(', '));

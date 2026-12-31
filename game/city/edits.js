@@ -3,7 +3,7 @@
    (trees, cars, benches, lamps), the rest is the depth of a pit in the ground in half metres.
    A gate removes buildings, bridges and fences only between two heights: low byte = from, high byte = to, in half metres above the
    base of the building (or above the ground where there is none); from 0 = from the very bottom, to 255 = up to the top. */
-import { SITES, Vol } from './landmarks.js';
+import { SITES, Vol, lin } from './landmarks.js';
 import { overGarage } from './garages.js';
 import { FORMAT, tilesOf, WALLS as WALL_KINDS } from './world.js'; import { builtOf } from './built-textures.js'; import { poseOf, UPRIGHT } from './pose.js'; import { setPlans, checkTunnel, modern } from './tunnels.js'; import { linings, portals, soundLining, soundEnding } from './tunnel-styles.js'; import { isCurve, checkCurve, streetsIn } from './roads.js'; import { kinds, soundKind } from './street-kinds.js'; import { isJunction, checkJunction } from './crossroads.js'; import { spans, soundSpan } from './bridge-styles.js'; import { isBridge, checkBridge, after, turnOf } from './decks.js'; import { relief, covers, palette, groundPictures, SPOTS, nameOf, keyOf, chunkToBytes, chunkFromBytes } from './relief.js';
 export const CELL = .5, WALLS = 1, THINGS = 2, DEEPEST = 31.5, SIDE = 1000;
@@ -20,7 +20,7 @@ export const fenceId = (x, z) => (Math.round(x * 10) + HALF) * SPAN + Math.round
 /* edits of single objects of the map by id, and which tiles they change; kept: parts of the file that are only written back */
 export const objects = new Map(), objectsAt = new Map(); let kept = {};
 export const models = new Map(), masks = new Masks(flat), gates = new Masks(flatGates), doors = new Masks(flatDoors) /* gates made by tunnels */, siteOf = id => 'u-' + id, tileKey = (i, j) => i + '_' + j;
-/* The atlas. shapes: { name, author, licence, S, lo, N, pal, cells, source: { scale, size, packed or file } }; pictures: data URLs by content;
+/* The atlas. shapes: { name, author, licence, S, lo, N, pal, cells, source: { scale, size, packed or file }, kinds: of the colours, see PAL in landmarks.js, from: landmark it was made of }; pictures: data URLs by content;
    textures: { name, author, licence, picture, px: [width, height], mean: average colour, width in metres, rough, glow, tint, slot: layer on the graphics card };
    materials: { kind of wall: texture used for it in the whole city } */
 export const shapes = new Map(), textures = new Map(), pictures = new Map(), materials = {}, MOST_TEXTURES = 64;
@@ -37,7 +37,7 @@ export const spanOf = (gate, base) => { const up = v => Math.max(1, Math.round(b
 export function setMask(key, mask, all = masks) { mask ? all.set(key, mask) : all.delete(key); }
 /* m: { model: key in shapes or `landmark:key`, x, z, y, rot, and pitch, roll, scale of pose.js } */
 export function setModel(id, m) {
-  const k = siteOf(id); if (!m) { models.delete(id); delete SITES[k]; return; } models.set(id, m); const a = m.rot * Math.PI / 180, own = shapes.get(m.model), of = own ? null : SITES[landmarkOf(m.model)], r = own ? Math.max(2, Math.min(own.N[0], own.N[2]) * own.S / 2) : of?.r, size = m.scale ?? 1;
+  const k = siteOf(id); if (!m) { models.delete(id); delete SITES[k]; return; } models.set(id, m); const a = m.rot * Math.PI / 180, own = shapes.get(m.model), of = SITES[own ? own.from : landmarkOf(m.model)], r = own && !of ? Math.max(2, Math.min(own.N[0], own.N[2]) * own.S / 2) : of?.r, size = m.scale ?? 1;
   if (!own && !of) return delete SITES[k]; SITES[k] = Object.assign(SITES[k] || {}, { n: own ? own.name : of.n, x: m.x, z: m.z, y: m.y ?? undefined, a: [Math.cos(a), Math.sin(a)], ...UPRIGHT, ...poseOf(m), r: r * size, own: r, skip: [], tow: of?.tow || [], gl: of?.gl, added: id, shape: m.model + '@' + (own?.rev || 0) });
 }
 /* landmarks moved from the place given in SITES: key → that place */
@@ -55,7 +55,7 @@ export function setShape(key, s) { const old = shapes.get(key); s ? shapes.set(k
 /* shape: as in SITES[…].shape; returns the function that makes its voxels */
 export function makerOf(shape) {
   const key = shape.slice(0, shape.lastIndexOf('@')), of = landmarkOf(key); if (of) return SITES[of].f; const m = shapes.get(key); if (!m) throw new Error('no model ' + key);
-  return () => { const v = new Vol(m.S, 0, 0, 0, 0, 0, 0); v.lo = [...m.lo]; v.N = [...m.N]; v.cells = m.cells.slice(); for (const c of m.pal) v.c(c); for (const i of m.glass || []) v.ty[4 + i] = 4; return v.finish(3); };
+  return () => { const v = new Vol(m.S, 0, 0, 0, 0, 0, 0); v.lo = [...m.lo]; v.N = [...m.N]; v.cells = m.cells.slice(); m.pal.forEach((c, i) => { v.pal.push(lin(c)); v.ty.push(m.kinds?.[i] ?? (m.glass?.includes(i) ? 4 : 0)); }); return v.finish(3); };
 }
 export function setTexture(key, t) {
   if (!t) { textures.delete(key); return; } let slot = textures.get(key)?.slot ?? t.slot; if (slot == null) { const used = new Set([...textures.values()].map(q => q.slot)); slot = 0; while (used.has(slot)) slot++; } textures.set(key, { ...t, slot });
