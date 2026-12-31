@@ -1,6 +1,6 @@
 // Tidies junctions and bridge approaches in the finished tiles, in place. Run it once, on fresh tiles.
 // usage: node junctions.mjs DIR [--check]   (--check only counts the faults)
-import fs from 'fs'; import zlib from 'zlib';
+import fs from 'fs'; import zlib from 'zlib'; import { taperLines } from '../game/city/markings.js';
 const T = 500, R = 9000, GN = 100, dir = process.argv[2], CHECK = process.argv.includes('--check');
 const { abs, hypot, floor, ceil, round, min, max } = Math;
 const ROAD_GAP = .6, SAME_LEVEL = 1.3, STEP = .5; // ROAD_GAP: a free span is wider than its road by this much on each side (prep.py)
@@ -146,6 +146,7 @@ function markings() {
       }
     }
   }
+  for (const t of tiles.values()) t.y.push(...taperLines(t, hAt));
   for (const l of chains(spans.filter(o => o.c < 4))) {
     let phase = 0; const votes = l.map(o => wayAt.get(nodeKey(o.ax, o.az) + ':' + o.c) ?? wayAt.get(nodeKey(o.bx, o.bz) + ':' + o.c)).filter(v => v != null);
     // spans are cut every 11 m, so only some of their ends are nodes of the way

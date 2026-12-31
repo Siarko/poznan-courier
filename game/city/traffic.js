@@ -50,7 +50,9 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
   }
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), EU = new THREE.Euler(0, 0, 0, 'YXZ'), P0 = V(), S1 = V(1, 1, 1), F = {}, G = {};
   const pose = (o, fx, fy, fz, bx, by, bz) => { o.x = (fx + bx) / 2; o.y = (fy + by) / 2; o.z = (fz + bz) / 2; const L = hypot(fx - bx, fz - bz) || 1e-3; o.a = atan2(fx - bx, fz - bz); o.p = -atan2(fy - by, L); return M.compose(P0.set(o.x, o.y + .03, o.z), Q.setFromEuler(EU.set(o.p, o.a, 0)), S1); };
-  const axle = (c, s, R) => { let e = c.e, d = c.d, u = c.u, i = 0; if (s < 0 && c.pv) { [e, d] = c.pv; s += e.L; u = seek(); } else while (s > e.L && i < c.path.length) { s -= e.L; [e, d] = c.path[i]; u = i++ ? seek() : c.u2; } at(e, s, d, laneOffset(e, d, c.ln), u); R.x = PT.x; R.y = PT.y; R.z = PT.z; return R; };
+  /* Streets that go straight on may have their axes aside from each other, for example a slip road that starts in the middle of the carriageway, so a car reaches its lane there after a few metres */
+  const DRIFT = 14, drift = (c, e, d, s, [q, b]) => { const o = laneOffset(e, d, c.ln); if (s >= DRIFT) return o; const [x, z] = flow.heading(q, b, true), [u, v] = flow.heading(e, d, false); return x * u + z * v < .8 ? o : o + (laneOffset(q, b, c.ln) - o) * (1 - s / DRIFT); };
+  const axle = (c, s, R) => { let e = c.e, d = c.d, u = c.u, i = 0; if (s < 0 && c.pv) { [e, d] = c.pv; s += e.L; u = seek(); } else while (s > e.L && i < c.path.length) { s -= e.L; [e, d] = c.path[i]; u = i++ ? seek() : c.u2; } at(e, s, d, i || c.pv && e == c.e ? drift(c, e, d, s, i > 1 ? c.path[i - 2] : i ? [c.e, c.d] : c.pv) : laneOffset(e, d, c.ln), u); R.x = PT.x; R.y = PT.y; R.z = PT.z; return R; };
   /* The path has corners and steps sideways between streets, so the front axle only chases a point ahead of it, and the rear axle is towed. */
   function steer(c, h, dt) {
     const look = 3.5 + c.v * .2, A = c.ax; axle(c, c.s - h, G); if (!A) { axle(c, c.s + h, F); c.ax = [F.x, F.y, F.z, G.x, G.y, G.z]; return; }
@@ -104,6 +106,11 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
       if (lanes(e, d) > 1) { tuned = k < 0 && !c.claims.length && (c.s > 14 || !c.pv); const want = laneFor(e, d, m.turn, c.ln) ?? (m.turn < 0 ? 0 : m.turn > 0 ? 1 : c.ln); if (tuned && want != c.ln && e.L - c.s > a.stop + 14) { const was = c.ln; c.ln = want; for (const o of lists.get(flow.id(e, d)) || []) if (o != c && abs(o.s - c.s) < 7 + MOD[o.m].extra + MOD[c.m].extra + max(0, o.s > c.s ? c.v - o.v : o.v - c.v) * 1.7 && sameLane(e, d, o, c)) { c.ln = was; break; } m = net.movement(a, way, c.ln); } }
       c.g = { a, J: a.J, m, end, line: end - a.stop, tuned }; return;
     }
+  }
+  /* where lanes are added, a car may take any lane that its own one turns into */
+  function spread(c) {
+    const [e, d] = c.pv, a = lanes(e, d), b = lanes(c.e, c.d); if (b <= a || c.claims.length || net.inner[e.i] || net.inner[c.e.i]) return; const i = laneOf(e, d, c.ln), from = floor(i * b / a), ln = (from + floor(random() * (floor((i + 1) * b / a - .01) - from + 1))) / (b - 1), was = c.ln;
+    c.ln = ln; for (const o of lists.get(flow.id(c.e, c.d)) || []) if (o != c && sameLane(c.e, c.d, o, c) && o.s < 9 + MOD[o.m].extra + MOD[c.m].extra + max(0, c.v - o.v) * 1.7) { c.ln = was; return; } if (ln != was) c.g = null;
   }
   /* progress of the front and the rear of a vehicle along its movement */
   const front = o => o.own.r ? o.own.s - o.end : o.own.od + half(o.own) - o.end, rear = o => o.own.r ? o.own.s - o.own.len - o.end : o.own.od - half(o.own) - o.end;
@@ -163,7 +170,7 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
     for (let i = -1, s = c.s + H; i < 1; i++) { const X = tracks[i < 0 ? flow.id(c.e, c.d) : c.path[0] ? flow.id(...c.path[0]) : -1]; if (X) { const d = railGap(X, s, gap - 4.6 - MOD[c.m].extra, c.v, H * 2); if (d < Infinity) go = min(go, d < .3 ? 0 : Math.sqrt(5 * d)); } s -= c.e.L; if (s < -30) break; }
     if ((c.w -= dt) > 0) gap = 0; go = min(go, max(0, (gap - 6.5 - MOD[c.m].extra) * .9)); c.v += clamp(go - c.v, -11 * dt, 3.2 * dt); c.s += c.v * dt; c.od += c.v * dt; if (c.v < .2) c.idle = (c.idle || 0) + dt; else c.idle = 0; if (c.idle > 80 && hypot(px - c.x, pz - c.z) > 90) c.gone = 1;
     if (c.claims.length) release(c);
-    if (c.s > L) { if (!c.path.length) { c.gone = 1; return; } c.pv = [c.e, c.d]; c.s -= L; [c.e, c.d] = c.path.shift(); c.u = c.u2; c.u2 = {}; c.vm = usual(c.e) * MOD[c.m].pace * rr(.85, 1.15); plan(c); if (!c.g) seekGate(c); }
+    if (c.s > L) { if (!c.path.length) { c.gone = 1; return; } c.pv = [c.e, c.d]; c.s -= L; [c.e, c.d] = c.path.shift(); c.u = c.u2; c.u2 = {}; c.vm = usual(c.e) * MOD[c.m].pace * rr(.85, 1.15); plan(c); spread(c); if (!c.g) seekGate(c); }
     const m = MOD[c.m], h = m.L * .32; steer(c, h, dt); const A = c.ax; pose(c, A[0], A[1], A[2], A[3], A[4], A[5]); drawCar(m, c, px, py, pz); if (abs(c.x - px) < 34 && abs(c.z - pz) < 34) box(c, m, c, 0);
   }
   /* the speed at which a bus or a tram may go on, given the junctions on its route; `clear` = free way ahead of its front */
