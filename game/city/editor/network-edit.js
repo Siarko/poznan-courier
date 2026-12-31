@@ -1,0 +1,64 @@
+import { objects } from '../edits.js'; import { isUse, isTurn, USERS, DENIED, allowed, empty } from '../rules.js'; import { newId } from './names.js';
+const { hypot, round } = Math, r2 = v => round(v * 100) / 100, r3 = v => round(v * 1000) / 1000, BESIDE = 4; // metres from a node to the place that tells which line of a turn is meant
+
+/* Changes of the network: rules of lines and of whole curves, and forbidden turns (rules.js). Everything is one step of the common history.
+   Rules of a curve that has all its lines chosen are one object; a change of a single line first takes such an object apart. */
+export function createNetworkEdit({ network, history, city, changed, curve }) {
+  const G = () => network.graph, wayOf = i => G().ids[G().way[i]], put = m => city.setObjects([...m.values()]);
+  const spotOf = i => { const g = G(), k = g.start[i] + (g.start[i + 1] - g.start[i] >> 1), [x, z] = middle(i), a = Math.max(k, g.start[i] + 1), dx = g.px[a] - g.px[a - 1], dz = g.pz[a] - g.pz[a - 1], l = hypot(dx, dz) || 1; return [x, z, r3(dx / l), r3(dz / l)]; };
+  /* halfway between the two middle points, so that it is never a node */
+  const middle = i => { const g = G(), k = Math.max(g.start[i] + 1, g.start[i] + (g.start[i + 1] - g.start[i] >> 1)); return [r2((g.px[k] + g.px[k - 1]) / 2), r2((g.pz[k] + g.pz[k - 1]) / 2)]; };
+  let linesAt = new WeakMap(); const linesOf = id => { const g = G(); let m = linesAt.get(g); if (!m) { m = new Map(); for (let i = 0; i < g.way.length; i++) { const l = m.get(g.way[i]); l ? l.push(i) : m.set(g.way[i], [i]); } linesAt.set(g, m); } return m.get(g.ids.indexOf(id)) || []; };
+  /* rules by curve */
+  const index = (l = objects) => { const m = new Map(); for (const q of l.values()) if (isUse(q)) m.has(q.way) ? m.get(q.way).push(q) : m.set(q.way, [q]); return m; }, fits = (q, i) => { const [x, z] = middle(i); return hypot(q.x - x, q.z - z) < .5; };
+  const ruleOf = (i, m = index()) => { const l = m.get(wayOf(i)) || []; return l.find(q => !q.whole && fits(q, i)) || l.find(q => q.whole) || null; };
+  /* how a line is now, without waiting for the network to be counted again */
+  function stateOf(i, m) { const f = network.form(i), q = ruleOf(i, m), usual = f.usual ?? f.allow; return { usual, allow: allowed(usual, q?.allow), closed: !!q?.closed, speed: q?.speed ?? null, rank: q?.rank ?? null, tags: q?.tags || [], ruled: !!q }; }
+
+  const clean = (q, usual) => { const o = { ...q, allow: { ...q.allow } }; for (const k in o.allow) if (!!(usual & USERS[k]) == o.allow[k]) delete o.allow[k]; if (!Object.keys(o.allow).length) delete o.allow; for (const k of ['closed', 'speed']) if (!o[k]) delete o[k]; if (o.rank == null) delete o.rank; if (!o.tags?.length) delete o.tags; return o; };
+  const lineRule = (i, more) => { const s = spotOf(i); return { ...more, id: 'u:' + newId(), kind: 'use', way: wayOf(i), whole: undefined, x: s[0], z: s[1], spots: [s] }; }, tidy = q => JSON.parse(JSON.stringify(q));
+  /* change(rule, line) gives the fields to change */
+  function apply(name, lines, change) {
+    const next = new Map(objects), by = new Map(), m = index(), usual = i => { const f = network.form(i); return f.usual ?? f.allow; }; for (const i of lines) { const id = wayOf(i); by.has(id) ? by.get(id).push(i) : by.set(id, [i]); }
+    const set = (q, i) => { const o = clean({ ...q, ...change(q, i) }, usual(i)); if (empty(o)) next.delete(q.id); else next.set(q.id, tidy(o)); };
+    for (const [id, l] of by) {
+      const all = linesOf(id), rules = m.get(id) || [], whole = rules.find(q => q.whole), own = rules.filter(q => !q.whole), one = new Set(all.map(usual)).size == 1;
+      if (l.length == all.length && all.length > 1 && one && !own.length) { const s = spotOf(l[l.length >> 1]); set({ ...(whole || { id: 'u:' + newId(), kind: 'use', way: id, whole: true, x: s[0], z: s[1] }), spots: all.map(spotOf) }, l[0]); continue; }
+      const now = new Map(all.map(i => [i, own.find(q => fits(q, i))])); if (whole) { next.delete(whole.id); for (const i of all) if (!now.get(i)) { const q = lineRule(i, whole); now.set(i, q); next.set(q.id, tidy(q)); } }
+      for (const i of l) set(now.get(i) || lineRule(i, {}), i);
+    }
+    history.begin(name); put(next); changed();
+  }
+
+  /* ---- turns ---- */
+  const alongFrom = (i, e) => { const g = G(), a = g.start[i], b = g.start[i + 1] - 1, s = g.from[i] == e, k = s ? a : b, d = s ? 1 : -1; let left = Math.min(BESIDE, g.len[i] / 2); for (let n = k; n != (s ? b : a); n += d) { const dx = g.px[n + d] - g.px[n], dz = g.pz[n + d] - g.pz[n], L = hypot(dx, dz); if (L >= left && L) return [g.px[n] + dx / L * left, g.pz[n] + dz / L * left, dx / L, dz / L]; left -= L; } return [g.px[k], g.pz[k], 0, 1]; }, short = ([x, z, dx, dz], s = 1) => [r2(x), r2(z), r3(dx * s), r3(dz * s)];
+  const into = (i, e) => { const f = network.form(i).dir; return !f || (G().from[i] == e ? f < 0 : f > 0); }, outOf = (i, e) => { const f = network.form(i).dir; return !f || (G().from[i] == e ? f > 0 : f < 0); }, arms = e => { const g = G(); return [...new Set(g.joints.slice(g.near[e], g.near[e + 1]))].filter(i => network.form(i).driven); };
+  /* lines from which one comes to a node, and where one may go from there, as the directions of streets allow */
+  const inlets = e => arms(e).filter(i => into(i, e) && arms(e).some(j => j != i && outOf(j, e))), outlets = (e, i) => arms(e).filter(j => j != i && outOf(j, e));
+  function banOf(e, i, j) { const g = G(), a = alongFrom(i, e), b = alongFrom(j, e), near = (p, q) => hypot(p[0] - q[0], p[1] - q[1]) < 1; for (const q of objects.values()) if (isTurn(q) && hypot(q.x - g.X[e], q.z - g.Z[e]) < 1.5 && near(q.from, a) && near(q.to, b)) return q; return null; }
+  /* deny: whom, [] = nobody */
+  function setBan(e, i, j, deny) {
+    const g = G(), was = banOf(e, i, j), next = new Map(objects); if (was) next.delete(was.id); if (deny.length) { const ways = [i, j].map(wayOf), x = r2(g.X[e]), z = r2(g.Z[e]), at = pointAt(ways, x, z), id = was?.id || 'u:' + newId(); next.set(id, { id, kind: 'turn', x, z, ...(at && { at }), from: short(alongFrom(i, e), -1), to: short(alongFrom(j, e)), ways, deny }); }
+    history.begin(deny.length ? 'Zakaz skrętu' : 'Zniesienie zakazu skrętu'); put(next); changed();
+  }
+  const pointAt = (ways, x, z) => { for (const id of ways) { const p = curve(id)?.points?.find(p => hypot(p.x - x, p.z - z) < .3); if (p) return p.id; } return null; };
+
+  /* streets have moved: rules remember the new places of their lines; not a step of the history, because nothing was decided */
+  function follow() {
+    const g = G(), next = new Map(objects); let n = 0; const far = (a, b) => a.length != b.length || a.some((p, i) => hypot(p[0] - b[i][0], p[1] - b[i][1]) > .05);
+    for (const [id, l] of g.ruled) { const q = objects.get(id); if (!q || !l.length) continue; if (isUse(q)) { const spots = l.map(spotOf); if (!far(spots, q.spots)) continue; const s = spots[spots.length >> 1]; next.set(id, { ...q, x: s[0], z: s[1], spots }); n++; } else { const [[i, d], [j, k]] = l, e = d > 0 ? g.to[i] : g.from[i], from = short(alongFrom(i, e), -1), to = short(alongFrom(j, k > 0 ? g.from[j] : g.to[j])), x = r2(g.X[e]), z = r2(g.Z[e]); if (!far([from, to, [x, z]], [q.from, q.to, [q.x, q.z]])) continue; next.set(id, { ...q, x, z, from, to }); n++; } } if (n) put(next); return n;
+  }
+
+  return {
+    stateOf, index, inlets, outlets, banOf, setBan, follow, DENIED,
+    allow: (lines, who, on) => apply(on ? 'Zezwolenie na ruch' : 'Zakaz ruchu', lines, q => ({ allow: { ...q.allow, [who]: on } })), close: (lines, on) => apply(on ? 'Zamknięcie drogi' : 'Otwarcie drogi', lines, () => ({ closed: on })),
+    speed: (lines, v) => apply('Prędkość', lines, () => ({ speed: v })), rank: (lines, v) => apply('Klasa ruchu', lines, () => ({ rank: v })),
+    tag: (lines, word, on) => apply('Etykieta', lines, q => ({ tags: on ? [...new Set([...q.tags || [], word])] : (q.tags || []).filter(t => t != word) })),
+    restore: lines => apply('Powrót do reguł z mapy', lines, () => ({ allow: {}, closed: false, speed: null, rank: null, tags: [] })),
+    remove(ids) { const next = new Map(objects); for (const id of ids) next.delete(id); history.begin('Cofnięcie zmiany'); put(next); changed(); },
+    /* labels used anywhere, for the list of hints */
+    words: () => [...new Set([...objects.values()].flatMap(q => isUse(q) && q.tags || []))].sort((a, b) => a.localeCompare(b, 'pl')),
+    /* the whole street: lines of the same name joined with this one, or of the same curve when it has no name */
+    street(i) { const g = G(), name = g.names[g.way[i]], kind = !!network.form(i).driven, same = j => name ? g.names[g.way[j]] == name && !!network.form(j).driven == kind : g.way[j] == g.way[i], out = new Set([i]), todo = [i]; while (todo.length) { const k = todo.pop(); for (const e of [g.from[k], g.to[k]]) for (let n = g.near[e]; n < g.near[e + 1]; n++) { const j = g.joints[n]; if (!out.has(j) && same(j)) { out.add(j); todo.push(j); } } } return [...out]; },
+  };
+}

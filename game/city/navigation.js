@@ -13,10 +13,10 @@ async function countGraph(edits) {
 export function createNetwork({ streets, edits = null, ground = null, rise = null }) {
   const routers = {}, waiting = {}, listeners = new Set(), closed = new Set(), kind = use => { if (!USES[use]) throw new Error('nobody moves as ' + use); return use == 'street' ? 'street' : 'graph'; }, get = use => routers[kind(use)] || null;
   const add = (k, web) => { routers[k] = createRouter(web, { ground, rise }); if (closed.size) shut(k); return true; };
-  const ready = (use = 'street') => { const k = kind(use); return waiting[k] ||= (k == 'street' ? Promise.resolve(streets).then(s => add(k, streetsWeb(s.E))) : Promise.resolve(edits).then(l => countGraph(l || [])).then(g => add(k, graphWeb(g)))).catch(e => { delete waiting[k]; throw e; }); };
+  const ready = (use = 'street') => { const k = kind(use); return waiting[k] ||= (k == 'street' ? Promise.resolve(streets).then(s => add(k, streetsWeb(s.E, s.bans))) : Promise.resolve(edits).then(l => countGraph(l || [])).then(g => add(k, graphWeb(g)))).catch(e => { delete waiting[k]; throw e; }); };
 
   /* A closed line is remembered as a place on it, because it is one line in one network and may be several in the other */
-  function shut(k) { const { web, nearest } = routers[k]; web.shut.fill(0); const found = []; for (const c of closed) for (const use of k == 'street' ? ['street'] : c.use == 'street' ? ['car'] : [c.use]) { const q = nearest(c.x, c.z, { use, y: Number.isNaN(c.y) ? null : c.y, reach: 60 }); if (q && q.d < SAME && abs(way(web, q)[0] * c.dx + way(web, q)[1] * c.dz) > .9) found.push(q.line); } for (const i of found) web.shut[i] = 1; }
+  function shut(k) { const { web, nearest } = routers[k]; for (let i = 0; i < web.m; i++) web.shut[i] = web.info && k == 'street' && web.info(i).closed ? 1 : 0; const found = []; for (const c of closed) for (const use of k == 'street' ? ['street'] : c.use == 'street' ? ['car'] : [c.use]) { /* the second try is for places whose ground is not loaded, where heights cannot be compared */ for (const y of Number.isNaN(c.y) ? [null] : [c.y, null]) { const q = nearest(c.x, c.z, { use, y, reach: 60 }); if (q && q.d < SAME && abs(way(web, q)[0] * c.dx + way(web, q)[1] * c.dz) > .9) { found.push(q.line); break; } } } for (const i of found) web.shut[i] = 1; }
   const way = (web, q) => { const k = web.start[q.line] + q.i, x = web.px[k] - web.px[k - 1], z = web.pz[k] - web.pz[k - 1], l = hypot(x, z) || 1; return [x / l, z / l]; }, changed = () => { for (const k in routers) shut(k); for (const f of listeners) f(); };
   return {
     USES, ready, has: use => !!get(use),
@@ -25,8 +25,8 @@ export function createNetwork({ streets, edits = null, ground = null, rise = nul
     route: (a, b, o = {}) => get(o.use || 'street')?.route(a, b, o) ?? null,
     spread: (at, o = {}) => get(o.use || 'street')?.spread(at, o) ?? null,
     follow: (path, o = {}) => follow(path, { ground: ground || undefined, rise: rise || undefined, ...o }),
-    /* infos of lines that somebody may use; filter: { use, type, name, x, z, r: closer to x, z than r } */
-    lines({ use = 'street', type = null, name = null, x = 0, z = 0, r = Infinity } = {}) { const web = get(use)?.web, bit = USES[use].bit, out = []; for (let i = 0; i < (web?.m || 0); i++) { if (bit && !(web.allow(i) & bit)) continue; if (r < Infinity) { let near = false; for (let k = web.start[i]; !near && k < web.start[i + 1]; k++) near = hypot(web.px[k] - x, web.pz[k] - z) < r; if (!near) continue; } const q = web.info(i); if ((type == null || q.type == type) && (name == null || q.name == name)) out.push(q); } return out; },
+    /* infos of lines that somebody may use; filter: { use, type, name, tag: a label given in the editor, x, z, r: closer to x, z than r } */
+    lines({ use = 'street', type = null, name = null, tag = null, x = 0, z = 0, r = Infinity } = {}) { const web = get(use)?.web, bit = USES[use].bit, out = []; for (let i = 0; i < (web?.m || 0); i++) { if (bit && !(web.allow(i) & bit)) continue; if (r < Infinity) { let near = false; for (let k = web.start[i]; !near && k < web.start[i + 1]; k++) near = hypot(web.px[k] - x, web.pz[k] - z) < r; if (!near) continue; } const q = web.info(i); if ((type == null || q.type == type) && (name == null || q.name == name) && (tag == null || q.tags?.includes(tag))) out.push(q); } return out; },
     /* closes the line on which a place from nearest lies, for everyone, the traffic too; the result opens it again */
     close(at, { use = 'street' } = {}) { const { web } = get(use), [dx, dz] = way(web, at), c = { use, x: at.x, y: at.y, z: at.z, dx, dz }; closed.add(c); changed(); return () => { if (closed.delete(c)) changed(); }; },
     /* numbers of the closed streets, as the traffic knows them */

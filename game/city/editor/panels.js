@@ -1,4 +1,5 @@
 import { createStyleEditor } from './style-editor.js'; import { pathOf } from './style-pictures.js'; import { isStyle, isKind, isSpan, isWay } from './library.js'; import { createCrossSection, drawing } from './cross-section.js'; import { kindOf } from '../street-kinds.js';
+import { isUse, isTurn } from '../rules.js';
 import { gone, folders, masks, gates, models, objects, fencePlace, landmarkOf, materials, textures, packMask, reviewed } from '../edits.js';
 import { SITES } from '../landmarks.js';
 import { WALLS, ROOFS, COVERS } from '../world.js'; import { SHAPES } from './builder.js'; import { FINISHES } from './carve.js'; import { roofFor } from './footprint.js';
@@ -14,6 +15,7 @@ const toHex = c => '#' + c.map(v => Math.round((v / 255) ** (1 / 2.2) * 255).toS
 const toHsv = hex => { const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), v = Math.max(r, g, b), d = v - Math.min(r, g, b), h = !d ? 0 : v == r ? (g - b) / d : v == g ? 2 + (b - r) / d : 4 + (r - g) / d; return [(h * 60 + 360) % 360, v ? d / v : 0, v]; };
 const fromHsv = (h, s, v) => '#' + [5, 3, 1].map(n => { const k = (n + h / 60) % 6; return Math.round((v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255).toString(16).padStart(2, '0'); }).join('');
 /* The panel on the right and the shelf at the bottom. app: what main.js lets them do. */
+const MOVERS = { car: 'auta', bus: 'autobusy', bike: 'rowery', walk: 'piesi', tram: 'tramwaje', rail: 'pociągi' };
 export function createPanels(app) {
   const { objects: things, library, note } = app; let tab = 'props', chosen = null, give = null, doomed = null; const textureName = key => library.entryOf({ type: 'textures', key })?.name || 'brak w bibliotece';
   const ask = (accept, f) => { give = f; $('file').accept = accept; $('file').value = ''; $('file').click(); }; $('file').onchange = async () => { const f = $('file').files[0]; if (f) give(f, f.name.replace(/\.[^.]+$/, '')); };
@@ -210,8 +212,13 @@ export function createPanels(app) {
   /* ---- changes ---- */
   /* { id, name, what, undo } of everything that differs from the published map as it comes from the import */
   function changes() {
-    const l = [], cuts = [...new Set([...masks.keys(), ...gates.keys()])].flatMap(k => { const m = [masks.get(k), gates.get(k)].find(m => m?.some(v => v)); return m ? [[k, m]] : []; }); for (const q of objects.values()) {
+    const alike = new Map() /* rules of the same street that say the same are one row */, l = [], cuts = [...new Set([...masks.keys(), ...gates.keys()])].flatMap(k => { const m = [masks.get(k), gates.get(k)].find(m => m?.some(v => v)); return m ? [[k, m]] : []; }); for (const q of objects.values()) {
       if (q.kind == 'group') { l.push({ id: q.id, name: q.name, what: 'grupa: ' + counted(q.items.length, 'obiekt', 'obiekty', 'obiektów'), undo: () => things.ungroup([q]) }); continue; }
+      if (isTurn(q)) { l.push({ id: q.id, at: [q.x, q.z], name: 'Zakaz skrętu', what: [app.streetAt(q.x, q.z), q.deny.map(k => MOVERS[k] || k).join(', ')].filter(Boolean).join(': '), undo: () => app.rules.remove([q.id]) }); continue; }
+      if (isUse(q)) {
+        const name = 'Ruch: ' + (app.streetAt(q.x, q.z) || 'droga'), what = [q.closed && 'zamknięte', ...Object.entries(q.allow || {}).map(([k, on]) => (on ? 'wolno: ' : 'zakaz: ') + (MOVERS[k] || k)), q.speed && q.speed + ' km/h', q.rank != null && 'inna klasa', q.tags && 'etykiety: ' + q.tags.join(', ')].filter(Boolean).join(', '), key = name + '|' + what, same = alike.get(key);
+        if (same) { same.ids.push(q.id); same.what = `${what} (${counted(same.ids.length, 'fragment', 'fragmenty', 'fragmentów')})`; continue; } const o = { id: q.id, ids: [q.id], at: [q.x, q.z], name, what, undo: () => app.rules.remove(o.ids) }; alike.set(key, o); l.push(o); continue;
+      }
       if (q.kind == 'tunnel') { l.push({ id: q.id, at: [q.x, q.z], name: 'Tunel', what: 'okolica: ' + (app.streetAt(q.x, q.z) || 'bez nazwy'), undo: () => app.bore.removeAll(q.id) }); continue; }
       if (isJunction(q)) { l.push({ id: q.id, at: [q.x, q.z], name: 'Skrzyżowanie', what: q.off ? 'bez kształtu' : q.round ? 'rondo' : 'nowy kształt', undo: () => things.revert([q.id], 'Cofnięcie zmiany') }); continue; }
       if (isBridge(q)) { const b = after(q) || q.was, m = b.deck[b.deck.length >> 1]; l.push({ id: q.id, at: [m[0], m[1]], name: app.streets.titleOf(b), what: q.gone ? 'usunięto' : q.kind ? 'dodano' : 'deck' in (q.set || {}) ? 'zmieniono położenie albo szerokość' : 'zmieniono', undo: () => things.revert([q.id], 'Cofnięcie zmiany') }); continue; }
@@ -230,7 +237,7 @@ export function createPanels(app) {
     const names = new Map(l.map(c => [c.id, c])), list = reviewed().filter(r => r.why == 'replaced' ? !objects.has(r.id) : names.has(r.id)); $('review').hidden = !list.length; $('reviewTitle').textContent = 'Do sprawdzenia po nowych danych: ' + list.length;
     $('reviewList').replaceChildren(...list.slice(0, 200).map(r => {
       const c = names.get(r.id), back = () => { things.revert([r.id, ...(r.with || [])], 'Powrót do mapy'); app.streets.mend(); }, fields = [...new Set((r.fields || []).map(f => FIELDS[f] || 'inne cechy'))].join(', ');
-      const [what, keep, other, act] = { both: ['mapa też to zmieniła: ' + fields, 'Zostaw moje', 'Weź z mapy', back], lost: [r.with ? 'na mapie jest tu teraz coś innego, zostało Twoje' : 'nie ma już tego na mapie', 'Zostaw', 'Usuń', back], guess: ['ma na mapie nowy numer, sprawdź, czy to ta sama rzecz', 'To ta sama', 'Weź z mapy', back], replaced: ['usunięto stąd coś, a mapa ma tu teraz to', 'Zostaw', 'Usuń', () => app.removeFromMap(r.id, r.home)], joined: ['nowa ulica z mapy dołączona do przesuniętego punktu', 'Dobrze', 'Weź z mapy', back], into: ['wchodzi w to coś nowego z mapy', 'Zostaw oba', 'Usuń nowe', () => app.removeFromMap(r.other, r.home)], junction: ['zmieniły się ulice przy tym skrzyżowaniu', 'Dobrze', 'Weź z mapy', back] }[r.why] || ['zmiana na mapie', 'Dobrze', 'Weź z mapy', back];
+      const [what, keep, other, act] = { both: ['mapa też to zmieniła: ' + fields, 'Zostaw moje', 'Weź z mapy', back], lost: [r.with ? 'na mapie jest tu teraz coś innego, zostało Twoje' : 'nie ma już tego na mapie', 'Zostaw', 'Usuń', back], guess: ['ma na mapie nowy numer, sprawdź, czy to ta sama rzecz', 'To ta sama', 'Weź z mapy', back], replaced: ['usunięto stąd coś, a mapa ma tu teraz to', 'Zostaw', 'Usuń', () => app.removeFromMap(r.id, r.home)], joined: ['nowa ulica z mapy dołączona do przesuniętego punktu', 'Dobrze', 'Weź z mapy', back], into: ['wchodzi w to coś nowego z mapy', 'Zostaw oba', 'Usuń nowe', () => app.removeFromMap(r.other, r.home)], rule: ['nie ma już ulicy, której dotyczy ta reguła ruchu', 'Zostaw', 'Usuń', () => app.rules.remove([r.id])], junction: ['zmieniły się ulice przy tym skrzyżowaniu', 'Dobrze', 'Weź z mapy', back] }[r.why] || ['zmiana na mapie', 'Dobrze', 'Weź z mapy', back];
       const yes = node('button', { className: 'act', textContent: keep }), no = node('button', { className: 'act', textContent: other }); yes.onclick = () => app.checked([r]); no.onclick = async () => { await act(); app.checked([r]); }; return node('li', {}, pressable(c?.name || 'Budynek z mapy', what, () => app.goToChange(r.id, c?.at, r.why == 'replaced' ? r.home : null)), yes, no);
     })); $('reviewAll').onclick = () => app.checked(list);
   }
