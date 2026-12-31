@@ -3,9 +3,9 @@
    { from, to, changed: { tile: ids }, joints: { id of a point: [[street that has it now and did not, tile]] }, fresh: { tile: ids of buildings with a new outline and of new streets },
      lost: { id: the object as it was }, former: { id: the old outline }, heirs: { id: [[id, tile, part of the old one it covers, part of it that lies within the old one]] } }
    review: [{ id, why, fields, other, with }]; why: 'both' (the map changed the same fields), 'lost' (gone from the map, kept as an own object), 'guess' (found under another number),
-   'replaced' (removed by hand, now something else stands there), 'joined' (a new street follows a point moved by hand), 'into' (a new thing of the map, `other`, enters this one), 'junction'.
+   'replaced' (removed by hand, now something else stands there), 'joined' (a new street follows a point moved by hand), 'into' (a new thing of the map, `other`, enters this one), 'junction', 'rule' (the street of a rule is not there any more).
    with: edits that belong together with this one. Runs on the page and in node. */
-import { middleOf, settle, homeOf, tilesOf } from './world.js'; import { isCurve } from './roads.js'; import { isBridge, after } from './decks.js'; import { isJunction } from './crossroads.js'; import { SITES } from './landmarks.js';
+import { middleOf, settle, homeOf, tilesOf } from './world.js'; import { isCurve } from './roads.js'; import { isBridge, after } from './decks.js'; import { isJunction } from './crossroads.js'; import { isUse, isTurn } from './rules.js'; import { SITES } from './landmarks.js';
 export const FIRST = '2026-12-26'; // the data under files that do not say it
 const { abs, hypot, min, max, PI } = Math, MOVED = 1, RISEN = .3, SURE = .9, LIKELY = .7, own = id => 'u:' + id.replace(/^osm:/, '').replace(/[^a-z\d]+/gi, '-');
 const near = (a, b, d) => a.length == b.length && a.every((v, i) => abs(v - b[i]) <= d);
@@ -78,6 +78,15 @@ export async function carry(file, history, { load, bridges }) {
   }
   for (const q of [...out.values()]) if (q.kind == 'tunnel' && q.from) put({ ...q, from: [...new Set(q.from.map(id => renamed.has(id) ? renamed.get(id) : id).filter(Boolean))] });
   else if (q.kind == 'group') { const items = [...new Set(q.items.map(id => renamed.has(id) ? renamed.get(id) : H.lost[id] && !out.has(id) ? H.heirs[id]?.find(h => h[2] >= LIKELY && h[3] >= LIKELY)?.[0] : id).filter(Boolean))], tiles = new Set(q.tiles); for (const id of items) { const e = out.get(id), k = home.get(id) || e?.home; if (k) tiles.add(k); if (e) for (const t of tilesOf(e)) tiles.add(t); } items.length > 1 ? put({ ...q, items, tiles: [...tiles] }) : out.delete(q.id); }
+  /* rules go to the street that lies at their place now */
+  const wayAt = async (id, [x, z]) => {
+    const list = [...new Set([id, made.get(id), renamed.get(id), ...(H.heirs[id] || []).map(h => h[0])].filter(Boolean))]; if (list.length == 1 && !H.lost[id] && !changed.has(id)) return id; let best = null, d = 3;
+    for (const c of list) { if (!c || c == id && H.lost[id]) continue; const e = out.get(c), k = home.get(c) ?? H.heirs[id]?.find(h => h[0] == c)?.[1], q = e ? after(e) : k && await find(c, k); if (!q?.points) continue; const v = min(...alongLine(xy(q), 1).map(p => hypot(p[0] - x, p[1] - z))); if (v < d) { d = v; best = c; } } return best;
+  };
+  for (const q of [...out.values()]) {
+    if (isTurn(q)) { const ways = [await wayAt(q.ways[0], q.from), await wayAt(q.ways[1], q.to)]; if (ways.includes(null)) ask(q.id, 'rule'); else if (ways.join() != q.ways.join()) put({ ...q, ways }); }
+    else if (isUse(q)) { const by = new Map(); for (const s of q.spots) { const w = await wayAt(q.way, s); by.has(w) ? by.get(w).push(s) : by.set(w, [s]); } if (by.has(null)) ask(q.id, 'rule'); const l = [...by].filter(([w]) => w); if (!l.length || l.length == 1 && l[0][0] == q.way) continue; l.forEach(([way, spots], n) => { const [x, z] = spots[spots.length >> 1]; put({ ...q, id: n ? q.id + '-' + n : q.id, way, x, z, spots }); }); }
+  }
   await collide(out, H, file.atlas?.models || {}, find, ask);
   const last = new Map(); for (const r of review) if (out.has(r.id) || r.why == 'replaced') last.set(r.id + r.why + (r.other || ''), r);
   const result = { ...file, map: H.to, objects: [...out.values()] }; if (last.size) result.review = [...last.values()]; else delete result.review; return result;
