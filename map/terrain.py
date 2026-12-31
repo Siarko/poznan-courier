@@ -17,7 +17,7 @@ num=lambda s:(lambda m:float(m.group()) if m else None)(re.search(r'\d+(\.\d+)?'
 W={'motorway':11,'trunk':10,'primary':9,'secondary':8.5,'tertiary':7.5,'unclassified':6.5,'residential':6.2,'living_street':5.5,'service':4,'motorway_link':6,'trunk_link':6,'primary_link':6,'secondary_link':6,'tertiary_link':6,'pedestrian':6,'track':3,'footway':2.4,'path':2.2,'cycleway':2.6,'steps':2.4,'construction':6}
 CLS={'motorway':0,'trunk':0,'primary':1,'secondary':1,'motorway_link':0,'trunk_link':0,'primary_link':1,'secondary_link':1,'tertiary':2,'tertiary_link':2,'unclassified':3,'residential':3,'living_street':3,'service':4,'construction':4,'pedestrian':5,'track':6,'footway':7,'path':7,'cycleway':7,'steps':7}
 class Way: __slots__=('id','kind','c','w','br','tu','ly','one','emb','n','on','xy','z','v','tags','cov','ramp')
-ways={};bar=[];bar_ids=[];wwy=[];emb=[];nodes=collections.defaultdict(list);rel=[]
+ways={};bar=[];bar_ids=[];wwy=[];emb=[];nodes=collections.defaultdict(list);rel=[];stops={} # stops: places where buses, trams and trains stop, by the number of the node
 class H(osmium.SimpleHandler):
     def node(s,n):
         t=n.tags;k=None
@@ -26,6 +26,9 @@ class H(osmium.SimpleHandler):
         if k:
             x,z=P(n.location.lon,n.location.lat)
             if abs(x)<R and abs(z)<R: nodes[k].append((n.id,x,z,num(t.get('height')) or 0))
+        if t.get('public_transport') in('stop_position','platform','station') or t.get('highway')=='bus_stop' or t.get('railway') in('tram_stop','stop','halt'):
+            x,z=P(n.location.lon,n.location.lat)
+            if abs(x)<R and abs(z)<R: stops[n.id]=(x,z,t.get('name',''))
     def way(s,w):
         t=w.tags;h=t.get('highway');rl=t.get('railway');ba=t.get('barrier');ww=t.get('waterway');em=t.get('man_made')=='embankment';pl=t.get('power')=='line';wall=ba in('wall','fence','retaining_wall','hedge','guard_rail','city_wall','jersey_barrier')
         rail=rl in('rail','tram','light_rail','narrow_gauge')
@@ -57,7 +60,7 @@ class H(osmium.SimpleHandler):
         q.n=ids;q.xy=a;q.tags=(t.get('name',''),t.get('service',''),rl or '',t.get('footway',''),t.get('usage',''));ways[w.id]=q
     def relation(s,r):
         t=r.tags
-        if t.get('type')=='route' and t.get('route') in('tram','bus','train','light_rail'): rel.append((t['route'],t.get('ref',''),t.get('name',''),t.get('network',''),[m.ref for m in r.members if m.type=='w' and m.role in('','forward','backward')]))
+        if t.get('type')=='route' and t.get('route') in('tram','bus','train','light_rail'): rel.append((t['route'],t.get('ref',''),t.get('name',''),t.get('network',''),[m.ref for m in r.members if m.type=='w' and m.role in('','forward','backward')],r.id,{k:t[k] for k in('from','to','colour','state') if k in t},[m.ref for m in r.members if m.type=='n' and m.role.startswith('stop')] or [m.ref for m in r.members if m.type=='n' and m.role.startswith('platform')]))
 H().apply_file('poznan.osm.pbf',locations=True,idx='flex_mem')
 # pieces up to 10 m long between tunnels, and tunnels without a layer that continue others, belong to the same tunnel
 mouth=lambda:{n for w in ways.values() if w.tu for n in(w.n[0],w.n[-1])}

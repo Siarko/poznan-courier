@@ -44,7 +44,7 @@ function createHeap() {
   const K = [], V = []; return { get size() { return K.length; }, clear() { K.length = V.length = 0; }, push(k, v) { let i = K.length; while (i) { const p = i - 1 >> 1; if (K[p] <= k) break; K[i] = K[p]; V[i] = V[p]; i = p; } K[i] = k; V[i] = v; }, top: () => K[0], pop() { const r = V[0], k = K.pop(), v = V.pop(), n = K.length; if (n) { let i = 0; for (; ;) { let c = i * 2 + 1; if (c >= n) break; if (c + 1 < n && K[c + 1] < K[c]) c++; if (k <= K[c]) break; K[i] = K[c]; V[i] = V[c]; i = c; } K[i] = k; V[i] = v; } return r; } };
 }
 
-/* ---- a route: { p: [[x, y, z, info of its line, number of lines meeting there, 0 = not a node], …], l: metres to each point, L, turns: [[metres, angle, positive = right], …] } ---- */
+/* ---- a route: { p: [[x, y, z, info of its line, number of lines meeting there, 0 = not a node, 1 = along that line or -1 = against], …], l: metres to each point, L, turns: [[metres, angle, positive = right], …] } ---- */
 const AT = [0, 0, 0, 0, 1, 0, null];
 /* [x, y, z, direction x, z, slope, info of the line] s metres from the start; the same array every time */
 export function along(R, s) { s = clamp(s, 0, R.L); let a = 1, b = R.p.length - 1; while (a < b) { const m = (a + b) >> 1; if (R.l[m] < s) a = m + 1; else b = m; } const u = R.p[a - 1], v = R.p[a], L = R.l[a] - R.l[a - 1] || 1e-6, t = (s - R.l[a - 1]) / L; AT[0] = u[0] + (v[0] - u[0]) * t; AT[1] = u[1] + (v[1] - u[1]) * t; AT[2] = u[2] + (v[2] - u[2]) * t; AT[3] = (v[0] - u[0]) / L; AT[4] = (v[2] - u[2]) / L; AT[5] = (v[1] - u[1]) / L; AT[6] = v[3]; return AT; }
@@ -82,7 +82,7 @@ export function createRouter(web, { ground = null, rise = null } = {}) {
 
   /* the part of a line from s0 to s1, in either direction */
   function piece(i, s0, s1, out, begins = true) {
-    const d = s1 >= s0 ? 1 : -1, a = start[i], b = start[i + 1] - 1, L = len[i], q = info(i), node = s => s == 0 ? degree(from[i]) : s == L ? degree(to[i]) : 0, add = (x, y, z, n) => { const l = out[out.length - 1]; if (l && hypot(l[0] - x, l[2] - z) < .3) { if (n) l[4] = n; return; } out.push([x, y, z, q, n]); };
+    const d = s1 >= s0 ? 1 : -1, a = start[i], b = start[i + 1] - 1, L = len[i], q = info(i), node = s => s == 0 ? degree(from[i]) : s == L ? degree(to[i]) : 0, add = (x, y, z, n) => { const l = out[out.length - 1]; if (l && hypot(l[0] - x, l[2] - z) < .3) { if (n) l[4] = n; return; } out.push([x, y, z, q, n, d]); };
     const at = s => { let k = a + 1; while (k < b && ps[k] < s) k++; const t = clamp((s - ps[k - 1]) / (ps[k] - ps[k - 1] || 1e-6), 0, 1); return [px[k - 1] + (px[k] - px[k - 1]) * t, py[k - 1] + (py[k] - py[k - 1]) * t, pz[k - 1] + (pz[k] - pz[k - 1]) * t]; };
     add(...at(s0), begins ? node(s0) : 0); if (d > 0) { for (let k = a + 1; k < b; k++) if (ps[k] > s0 && ps[k] < s1) add(px[k], py[k], pz[k], 0); } else for (let k = b - 1; k > a; k--) if (ps[k] < s0 && ps[k] > s1) add(px[k], py[k], pz[k], 0); add(...at(s1), node(s1));
   }

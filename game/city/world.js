@@ -95,7 +95,7 @@ export function tileOf(q) { if (Number.isFinite(q.x) && Number.isFinite(q.z)) re
 export const known = k => k == 'building' || k == 'fence' || KEY_OF.has(k);
 const isPlace = id => id.includes('@');
 /* tiles that an edit changes, from the edit alone */
-export function tilesOf(e) { if (e.id.startsWith('landmark:')) return []; if (isCurve(e)) return tilesOfCurve(e); if (isBridge(e)) return tilesOfBridge(e); if (isJunction(e)) return tilesOfJunction(e); const s = new Set(); if (e.home) s.add(e.home); else if (isPlace(e.id)) s.add(homeOf(...e.id.split('@')[1].split(',').map(Number))); const q = e.kind ? e : e.set; if (q && (q.outline || q.line || Number.isFinite(q.x) && Number.isFinite(q.z)) && (!e.kind || known(e.kind))) s.add(tileOf(q)); return [...s]; }
+export function tilesOf(e) { if (/^(landmark|stop|route):/.test(e.id)) return []; if (isCurve(e)) return tilesOfCurve(e); if (isBridge(e)) return tilesOfBridge(e); if (isJunction(e)) return tilesOfJunction(e); const s = new Set(); if (e.home) s.add(e.home); else if (isPlace(e.id)) s.add(homeOf(...e.id.split('@')[1].split(',').map(Number))); const q = e.kind ? e : e.set; if (q && (q.outline || q.line || Number.isFinite(q.x) && Number.isFinite(q.z)) && (!e.kind || known(e.kind))) s.add(tileOf(q)); return [...s]; }
 
 /* D: rows of a tile; bases: files of the base by tile, for this one and the homes of objects moved here;
    H: ground height, needed only by objects that were moved or added. Rows of other kinds pass through unchanged. */
