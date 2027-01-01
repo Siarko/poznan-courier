@@ -32,6 +32,8 @@ export function createObjects({ city, history, changed, titleOf = o => o.name, r
   function landmark(k) { const s = SITES[k], h = siteHome(k); return record({ id: 'landmark:' + k, kind: 'landmark', name: s.n, x: s.x, z: s.z, y: s.y, rot: angleOf(s), ...poseOf(s), first: { x: h.x, z: h.z, y: h.y ?? null, rot: angleOf(h) }, q: s, edit: objects.get('landmark:' + k), k }, homeOf(s.x, s.z)); }
   function model(id) { const m = models.get(id); return record({ id: 'u:' + id, kind: 'model', name: shapes.get(m.model)?.name || SITES[landmarkOf(m.model)]?.n || 'Model', ...m, first: null, q: m, edit: m, k: siteOf(id) }, homeOf(m.x, m.z)); }
   const signal = (x, z, y) => record({ id: `signal@${cm(x)},${cm(z)}`, kind: 'traffic_light', name: KIND_NAMES.traffic_light, fixed: true, x, z, y, rot: 0, first: { x, z, y, rot: 0 } }, homeOf(x, z));
+  /* traffic lights of a detailed tile */
+  const signals = t => { const a = t.pr?.s?.a || [], l = []; for (let i = 0; i < a.length; i += 4) l.push(signal(a[i] + t.i * T - R, a[i + 1] + t.j * T - R, a[i + 3])); return l; };
   function get(id) {
     if (id.startsWith('landmark:')) { const k = landmarkOf(id); return SITES[k] && !gone.sites.has(k) ? landmark(k) : null; } if (id.startsWith('u:') && models.has(id.slice(2))) return model(id.slice(2)); if (id.startsWith('signal@')) { const [x, z] = id.slice(7).split(',').map(Number); return cutAt(x, z) & SMALL ? null : signal(x, z, null); }
     const e = objects.get(id); if (e) { if (e.gone) return null; for (const k of tilesOf(e)) { const o = list(k) && lists.get(k).byId.get(id); if (o) return o; } return null; } for (const [k, l] of lists) if (l.byId.has(id)) return list(k) && lists.get(k).byId.get(id) || null; return null;
@@ -137,7 +139,7 @@ export function createObjects({ city, history, changed, titleOf = o => o.name, r
     known: key => files.has(key), loaded: () => files.keys(), curves: key => files.get(key)?.curves || [],
     /* the object of the map that an edit changes, if its file is loaded */
     original(e) { const f = files.get(e.home); if (!f || e.kind) return null; for (const k in f.rows) { const q = f.rows[k].find(q => q.id == e.id); if (q) return q; } return null; },
-    list, load, loadTile, ready, get, tileFor, ofBuilding, ofThing, ofTall, drawn, heightOf, heightNow, canTilt, canScale, sized, storeys, place, toModel, set, reshape, group, ungroup, renameGroup, groups, groupAt, loadGroup, remove, relook, varied, template, add, revert, landmarks, placed, landmark, model,
+    list, load, loadTile, ready, get, tileFor, ofBuilding, ofThing, ofTall, drawn, heightOf, heightNow, canTilt, canScale, sized, storeys, place, toModel, set, reshape, group, ungroup, renameGroup, groups, groupAt, loadGroup, remove, relook, varied, template, add, revert, landmarks, placed, landmark, model, signals,
     /* a building whose place is taken by a landmark is in the data but not on the map */
     shown: o => o.kind != 'building' || !!o.edit || !replaced([, , , , , , , , , o.q.outline[0].map(v => v * 10)], 0, 0, SITE_KEYS),
     of(l) { return l.s.added ? model(l.s.added) : isBridge(l.k) ? null : landmark(l.k); },
