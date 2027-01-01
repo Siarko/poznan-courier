@@ -67,6 +67,7 @@ export function createTransitTool({ network, history, city, edits, changed, refr
     straight: () => { handles = null; write('Przebieg z mapy', [[chosen.route, { points: null }]]); },
     setTool(t) { tool = t; points = []; trial = null; at = null; if (t == 'line') { chosen = null; handles = null; } if (t == 'stop') handles = null; if (t && network.chosen) network.choose(null); }, setKind(k) { kind = k; points = []; trial = null; at = null; refresh(); },
     /* the pointer goes down on something that can be dragged */
+    covers: p => !!handles || !tool && !!T && !!under(p),
     grab(p) { if (tool || !T) return false; const o = under(p); if (!o || o.id != null && o.id != chosen?.stop) return false; held = { o, p, moved: false }; if (o.handle != null) handle = o.handle; return true; },
     drag(p, m) { if (!held) return; if (!held.moved && hypot(p.x - held.p.x, p.y - held.p.y) < 4) return; held.moved = true; held.to = m; const x = cm(m.x), z = cm(m.z); if (held.o.id != null) { const s = T.stops.get(held.o.id); s.x = x; s.z = z; } else handles[held.o.handle] = [x, z]; paint(); },
     release() { const h = held; held = null; if (!h?.moved) { at = null; return refresh(); } const x = cm(h.to.x), z = cm(h.to.z); if (h.o.id != null) { count(); write('Przesunięcie przystanku', [[h.o.id, { x, z }]]); } else shape('Zmiana przebiegu', handles.map((p, i) => i == h.o.handle ? [x, z] : p)); },

@@ -1,4 +1,4 @@
-import { objects } from '../edits.js'; import { isUse, isTurn, isMover, isJoin, DENIED, MOST_MOVERS, allowed, bitOf, bitsOf, moversOf, empty } from '../rules.js'; import { isLinks } from '../manual-links.js'; import { isPath } from '../graph.js'; import { newId } from './names.js';
+import { objects } from '../edits.js'; import { isUse, isTurn, isMover, isJoin, DENIED, MOST_MOVERS, allowed, bitOf, bitsOf, moversOf, empty } from '../rules.js'; import { isLinks, isSeam, sameEnd } from '../manual-links.js'; import { isPath } from '../graph.js'; import { newId } from './names.js';
 const { hypot, round } = Math, r2 = v => round(v * 100) / 100, r3 = v => round(v * 1000) / 1000, BESIDE = 4; // metres from a node to the place that tells which line of a turn is meant
 
 /* Changes of the network: rules of lines and of whole curves, and forbidden turns (rules.js). Everything is one step of the common history.
@@ -47,13 +47,15 @@ export function createNetworkEdit({ network, history, city, changed, curve }) {
     history.begin(deny.length > before ? 'Zakaz skrętu' : 'Zniesienie zakazu skrętu'); put(next); changed();
   }
   /* ---- links between lanes (manual-links.js) ---- */
+  /* q: an end of a lane, as from `ends` in lane-links.js */
   const endOf = (q, into) => { const g = G(), way = wayOf(q.line), x = r2(g.X[q.e]), z = r2(g.Z[q.e]), at = pointAt([way], x, z); return { way, x, z, ...(at && { at }), spot: short(alongFrom(q.line, q.e), into ? -1 : 1), n: q.n }; };
   const linksRule = (who, line, d) => { const q = G().links.find(q => q.who == who && q.a[0] == line && q.a[1] == d); return q && objects.get(q.id) || null; };
-  /* ways: [{ from: the end of any of its lanes, as from `ends` in lane-links.js, to: [{ end, lanes }, …] every way out }, …], open: [[node, line, line], …] turns that must not stay forbidden for cars; lanes = null: back to the usual links */
-  function setLinks(name, ways, open = []) {
+  /* ways: [{ from: the end of any of its lanes, as from `ends` in lane-links.js, to: [{ end, lanes }, …] every way out }, …], open: [[node, line, line], …] turns that must not stay forbidden for cars; lanes = null: back to the usual links; more: other objects by id, null = removed */
+  function setLinks(name, ways, open = [], more = new Map()) {
     const next = new Map(objects), r1 = v => Math.round(v * 10) / 10; for (const { from, to } of ways) { const g = G(), was = g.placed.filter(([id, a]) => a && a[0] == from.line && a[1] == from.d && objects.get(id)?.who == from.who).map(l => l[0]), id = was[0] || 'u:' + newId(); for (const k of was) next.delete(k); if (!to) continue; const hub = from.who == 'car' && network.joins.meeting(from.e).length > 1; next.set(id, tidy({ id, kind: 'links', who: from.who, hub: hub || undefined, from: endOf(from, true), to: to.map(({ end, lanes }) => ({ ...endOf(end, false), lanes: lanes.map(([a, b, c, d, bends]) => [a, b, r1(c), r1(d), ...(bends?.length ? [bends.map(p => p.map(r3))] : [])]) })) })); }
+    for (const [id, q] of more) q ? next.set(id, tidy(q)) : next.delete(id);
     for (const [e, i, j] of open) { const was = banOf(e, i, j), deny = denied(e, i, j).filter(k => k == 'bike'); if (!denied(e, i, j).some(k => k != 'bike')) continue; if (was) next.delete(was.id); if (!alike(deny, lawOf(e, i, j))) { const q = turnRule(was?.id, e, i, j, deny); next.set(q.id, q); } }
-    history.begin(name); put(next); changed();
+    if (name) history.begin(name); put(next); changed();
   }
   const turnRule = (id, e, i, j, deny) => { const g = G(), ways = [i, j].map(wayOf), x = r2(g.X[e]), z = r2(g.Z[e]), at = pointAt(ways, x, z); return { id: id || 'u:' + newId(), kind: 'turn', x, z, ...(at && { at }), from: short(alongFrom(i, e), -1), to: short(alongFrom(j, e)), ways, deny }; };
   const pointAt = (ways, x, z) => { for (const id of ways) { const p = curve(id)?.points?.find(p => hypot(p.x - x, p.z - z) < .3); if (p) return p.id; } return null; };
@@ -63,6 +65,9 @@ export function createNetworkEdit({ network, history, city, changed, curve }) {
     const g = G(), next = new Map(objects); let n = 0; const far = (a, b) => a.length != b.length || a.some((p, i) => hypot(p[0] - b[i][0], p[1] - b[i][1]) > .05);
     for (const [id, l] of g.ruled) { const q = objects.get(id); if (!q || !l.length) continue; if (isUse(q)) { const spots = l.map(spotOf); if (!far(spots, q.spots)) continue; const s = spots[spots.length >> 1]; next.set(id, { ...q, x: s[0], z: s[1], spots }); n++; } else { const [[i, d], [j, k]] = l, e = d > 0 ? g.to[i] : g.from[i], from = short(alongFrom(i, e), -1), to = short(alongFrom(j, k > 0 ? g.from[j] : g.to[j])), x = r2(g.X[e]), z = r2(g.Z[e]); if (!far([from, to, [x, z]], [q.from, q.to, [q.x, q.z]])) continue; next.set(id, { ...q, x, z, from, to }); n++; } }
     for (const [id, a, to] of g.placed) { const q = objects.get(id); if (!q || !a) continue; const node = ([i, d], into) => (d > 0) == into ? g.to[i] : g.from[i], renew = (e, b, into) => { const k = node(b, into), s = short(alongFrom(b[0], k), into ? -1 : 1), x = r2(g.X[k]), z = r2(g.Z[k]); return far([s, [x, z]], [e.spot, [e.x, e.z]]) ? { ...e, x, z, spot: s } : e; }, from = renew(q.from, a, true), ends = q.to.map((e, k) => to[k] ? renew(e, to[k], false) : e); if (from == q.from && ends.every((e, k) => e == q.to[k])) continue; next.set(id, { ...q, from, to: ends }); n++; }
+    /* seams know their ends by the rule of the same way in or out */
+    const renewed = new Map(); for (const [id, a, to] of g.placed) { const q = objects.get(id), o = next.get(id); if (q && o && q != o) [q.from, ...q.to].forEach((e, k) => renewed.set(e, [o.from, ...o.to][k])); } const fresh = e => { if (!e) return e; for (const [a, b] of renewed) if (sameEnd(a, e)) return { ...b, n: e.n, lanes: undefined }; return e; };
+    if (renewed.size) for (const q of objects.values()) if (isSeam(q)) { const f = l => l.map(e => e.end ? { ...e, end: fresh(e.end), ...(e.back && { back: { ...e.back, end: fresh(e.back.end) } }) } : e); next.set(q.id, tidy({ ...q, in: f(q.in), out: f(q.out) })); }
     if (n) put(next); return n;
   }
 
@@ -80,7 +85,7 @@ export function createNetworkEdit({ network, history, city, changed, curve }) {
     pathName: (q, name) => edit(q.id, 'Nazwa ścieżki', { name }), pathWay: (q, dir) => edit(q.id, 'Kierunek ścieżki', { sections: q.sections.map(s => ({ ...s, strips: s.strips.map(k => ({ ...k, dir })) })) }),
     /* metres over the ground, 0 = on it */
     lift: (q, h) => edit(q.id, 'Wysokość ścieżki', { points: q.points.map(({ y, g, ...p }) => { if (!h) return p; const g_ = r2(network.ground(p.x, p.z)); return { ...p, y: r2(g_ + h), g: g_ }; }) }),
-    stateOf, index, inlets, outlets, denied, lawOf, setBan, linksRule, setLinks, follow, DENIED,
+    stateOf, index, inlets, outlets, denied, lawOf, setBan, linksRule, setLinks, endOf, follow, DENIED,
     allow: (lines, who, on) => apply(on ? 'Zezwolenie na ruch' : 'Zakaz ruchu', lines, q => ({ allow: { ...q.allow, [who]: on } })), close: (lines, on) => apply(on ? 'Zamknięcie drogi' : 'Otwarcie drogi', lines, () => ({ closed: on })),
     speed: (lines, v) => apply('Prędkość', lines, () => ({ speed: v })), rank: (lines, v) => apply('Klasa ruchu', lines, () => ({ rank: v })),
     tag: (lines, word, on) => apply('Etykieta', lines, q => ({ tags: on ? [...new Set([...q.tags || [], word])] : (q.tags || []).filter(t => t != word) })),
