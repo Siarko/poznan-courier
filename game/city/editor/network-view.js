@@ -58,10 +58,17 @@ export function createNetworkView({ above, cam, city, refresh, note, ready, link
     if (p[0][4] >= lo && p.at(-1)[4] <= hi) return p; const out = [], mix = (u, v, at) => { const t = (at - u[4]) / (v[4] - u[4] || 1); return u.map((c, k) => c + (v[k] - c) * t); };
     for (let j = 1; j < p.length; j++) { const u = p[j - 1], v = p[j]; if (v[4] <= lo || u[4] >= hi) continue; if (!out.length) out.push(u[4] < lo ? mix(u, v, lo) : u); out.push(v[4] > hi ? mix(u, v, hi) : v); } return out;
   }
+  /* the height of a line `cut` metres from its end, as trail has it: where only one point of a piece is above the ground, the other one is on it */
+  function level(s, x, z) {
+    const i = s.line, a = g.start[i], b = g.start[i + 1] - 1, d = s.end ? -1 : 1; let k = s.end ? b : a, run = 0, L = 0; for (; ; k += d) { L = hypot(g.px[k + d] - g.px[k], g.pz[k + d] - g.pz[k]); if (run + L >= s.cut || k + d == (s.end ? a : b)) break; run += L; }
+    const u = y_(g.py[k]), v = y_(g.py[k + d]), soil = ground(x, z); if (u == null && v == null) return soil; const p = u ?? ground(g.px[k], g.pz[k]), q = v ?? ground(g.px[k + d], g.pz[k + d]), y = p + (q - p) * min(1, L ? (s.cut - run) / L : 0); return g.on[i] == 2 ? y : max(soil, y);
+  }
+  /* places of a curve between lanes: [[x, y, z], …] in metres, its ends where the lanes end */
+  function placesOf(l) { const deep = g.on[l.from.line] == 2 && g.on[l.to.line] == 2, n = l.p.length - 1, u = level(l.from, l.p[0][0], l.p[0][2]), v = level(l.to, l.p[n][0], l.p[n][2]), high = [u - ground(l.p[0][0], l.p[0][2]), v - ground(l.p[n][0], l.p[n][2])].some(h => h > .3); return l.p.map(([x, , z], j) => { const y = u + (v - u) * j / n; return [x, deep ? y : high ? max(y, ground(x, z)) : j && j < n ? ground(x, z) : y, z]; }); }
   /* a curve from one lane to another at a node */
   function bridge(q, l, colour = null, wide = 0) {
-    const i = l.from.line, f = formOf(i), k = K(), lane = f.lanes[l.from.lane], own = [lane.layer, lookOf(i), 0, colour ?? 0], deep = g.on[i] == 2 && g.on[l.to.line] == 2, a = l.p[0], b = l.p.at(-1), u = Number.isNaN(a[1]) ? ground(a[0], a[2]) : a[1], v = Number.isNaN(b[1]) ? ground(b[0], b[2]) : b[1], n = l.p.length - 1;
-    const at = j => { const [x, , z] = l.p[j], y = u + (v - u) * j / n; return [x * k, ((deep ? y : max(y, ground(x, z))) + .35) * k, z * k]; }; for (let j = 1; j <= n; j++) { q.a.push(...at(j - 1)); q.b.push(...at(j)); q.s.push(0, 0); q.look.push(...own); q.form.push((lane.layer == 1 || lane.layer == 2 || Math.abs(l.turn) > .6 ? 1.3 : 2.4) + wide, (deep ? 2 : 0) + (f.closed ? 4 : 0)); q.owner.push(i); }
+    const i = l.from.line, f = formOf(i), k = K(), lane = f.lanes[l.from.lane], own = [lane.layer, lookOf(i), 0, colour ?? 0], deep = g.on[i] == 2 && g.on[l.to.line] == 2, P = placesOf(l), n = P.length - 1;
+    const at = j => [P[j][0] * k, (P[j][1] + .35) * k, P[j][2] * k]; for (let j = 1; j <= n; j++) { q.a.push(...at(j - 1)); q.b.push(...at(j)); q.s.push(0, 0); q.look.push(...own); q.form.push((lane.layer == 1 || lane.layer == 2 || Math.abs(l.turn) > .6 ? 1.3 : 2.4) + wide, (deep ? 2 : 0) + (f.closed ? 4 : 0)); q.owner.push(i); }
   }
   const lookOf = i => { const f = formOf(i), t = TINTS[tint]; return t[2] ? t[2](g, i, kindOf(i)) : f.layer; };
   /* detail: 0 = lanes, 1 = one line for each street, 2 = streets and tracks only */
@@ -145,7 +152,7 @@ export function createNetworkView({ above, cam, city, refresh, note, ready, link
   const same = (a, b) => a === b || !!a && !!b && a.line === b.line && a.node === b.node && a.problem === b.problem && a.lane === b.lane && a.arc === b.arc, sync = () => { LAYERS.forEach((k, i) => { U.shown.value[i] = layers[k] ? 1 : 0; }); for (const c of cells.values()) for (const m of c.parts) if (m.userData.paved) m.visible = layers.walk; marks.at = null; };
 
   return {
-    kit: { bag, meshes, dotsOf, drop, chosenLines, chosenArrows, place, screen }, finder, layers, kinds, shownProblem, get graph() { return g; }, get joins() { return joins; }, set plain(v) { plain = v; if (chosen) choose(chosen); }, bridge, get busy() { return busy || !!on && !g; }, get chosen() { return chosen; }, get tint() { return tint; }, form: formOf, middle, ground,
+    kit: { bag, meshes, dotsOf, drop, chosenLines, chosenArrows, place, screen }, finder, layers, kinds, shownProblem, get graph() { return g; }, get joins() { return joins; }, set plain(v) { plain = v; if (chosen) choose(chosen); }, bridge, placesOf, trail, get busy() { return busy || !!on && !g; }, get chosen() { return chosen; }, get tint() { return tint; }, form: formOf, middle, ground,
     show(v) { on = v; group.visible = v; if (v) compute(); else { drop(hoverGlow); hoverGlow = []; hover = null; drop(sketched); sketched = []; } },
     /* streets have changed; counting begins when they stay the same for a moment */
     stale() { stale = true; clearTimeout(timer); if (on && g && !busy && onlyLinks(sent || [], [...edits.values()].filter(q => isCurve(q) || isRule(q) || isSquare(q)))) compute(); else if (on) timer = setTimeout(compute, 500); },
