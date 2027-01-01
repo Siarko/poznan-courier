@@ -66,11 +66,13 @@ const state = ([i, d]) => i * 2 + (d < 0);
 export function leadsOf(links) { if (!links?.length) return null; const m = new Map(); for (const q of links) { const k = state(q.a), l = m.get(k) || []; l.push({ bits: WHO[q.who].bits, hub: q.hub, known: new Set(q.to.filter(e => !e.odd).map(e => state(e.b))), ways: q.to.filter(e => e.odd ? q.hub : e.lanes.length).map(e => state(e.b)) }); m.set(k, l); } return m; }
 
 /* ---- in the streets of the traffic ---- */
+/* places in the middle of streets where the traffic needs a node: [x, z, dx, dz]. A way into a junction of many nodes keeps the ends of its streets */
+export function streetMarks(edits) { const out = new Map(); for (const q of joined(edits).rules) if (q.who == 'car' && !q.hub) for (const e of [q.from, ...q.to.filter(e => e.lanes.length)]) out.set(round(e.x * 10) + ',' + round(e.z * 10) + ',' + e.way, [e.x, e.z, e.spot[2], e.spot[3]]); return [...out.values()]; }
 /* E: streets; place: from placeIn in rules.js. As g.links, for cars only. Links between places of one street, and those far from the end of a street, are left out: there is no node there */
 export function streetLinks(E, edits, place) {
   const out = []; for (const q of joined(edits).rules) {
     if (q.who != 'car') continue; const at = (e, into) => { const o = place(e.spot); if (!o) return null; const [s, d] = o, k = (d > 0 == into ? s.n - 1 : 0) * 3; return s.one && d < 0 || hypot(s.p[k] - e.spot[0], s.p[k + 2] - e.spot[1]) > FAR ? null : [s.i, d]; }, count = ([i, d]) => (d > 0 ? E[i].fwd : E[i].back) || (E[i].one || !E[i].fwd && !E[i].back ? 1 : 0), changed = (b, n) => E[b[0]].was == null && E[b[0]].day && count(b) != n;
-    const a = at(q.from, true); if (!a || changed(a, q.from.n)) continue; const to = q.to.flatMap(e => { const b = at(e, false); return b && b[0] != a[0] ? [{ b, lanes: e.lanes, n: e.n, odd: changed(b, e.n) }] : []; }); if (to.some(e => e.lanes.length && !e.odd)) out.push({ id: q.id, who: 'car', hub: !!q.hub, n: q.from.n, a, to });
+    const a = at(q.from, true); if (!a || changed(a, q.from.n)) continue; const to = q.to.flatMap(e => { const b = at(e, false); return b && b[0] != a[0] ? [{ b, lanes: e.lanes, n: e.n, odd: changed(b, e.n) }] : []; }); if (to.some(e => !e.odd)) out.push({ id: q.id, who: 'car', hub: !!q.hub, n: q.from.n, a, to });
   } return out;
 }
 /* The links as short one-way streets for the traffic: Map(number of a street * 2 + (1 against it) → { known: Set(such numbers), ways: [street, …] }).
@@ -85,6 +87,28 @@ export function linkStreets(E, links) {
         const count = max(2, round(L / 1.5) + 1), p = new Float32Array(count * 3), run = new Float32Array(count); for (let j = 0; j < count; j++) { run[j] = L * j / (count - 1); p.set(at(run[j]), j * 3); } const h = [-A.dx, -A.dz, B.dx, B.dz], turn = atan2(h[0] * h[3] - h[1] * h[2], h[0] * h[2] + h[1] * h[3]);
         ways.push({ via: true, i: i++, a: d > 0 ? e.b : e.a, b: g > 0 ? f.a : f.b, c: f.c, sign: f.sign, limit: f.limit, one: 8, sa: 0, sb: 0, w: 3, fwd: 1, back: 0, p, l: run, n: count, L, turn, from, ln, cut: [A.cut, B.cut], to: [f, g], at });
       }
-    } if (ways.length) out.set(q.a[0] * 2 + (d < 0), { known: new Set(q.to.filter(e => !e.odd).map(e => state(e.b))), hub: q.hub, ways });
+    } if (ways.length || q.to.every(e => !e.lanes.length)) out.set(q.a[0] * 2 + (d < 0), { known: new Set(q.to.filter(e => !e.odd).map(e => state(e.b))), hub: q.hub, ways });
   } return out;
+}
+
+/* ---- in the lines of trams, trains and buses ---- */
+const ROUTE = { tram: 't', rail: 'p', car: 'b' }, ASIDE = { t: 1.5, p: 1.5, b: 8 }; // kinds of routes as in transit.js; metres from a place on the track to a line that runs there
+/* rules for routes: as links, with `k`, the kind of the routes that they concern */
+export const trackLinks = edits => joined(edits).rules.map(q => ({ ...q, k: ROUTE[q.who] })).filter(q => q.k);
+/* metres along a route at which it runs over a place, the same way */
+function passes(r, [x, z, dx, dz], from = 0, to = r.L) {
+  const out = []; let last = null; for (let i = 1; i < r.n; i++) { if (r.l[i] < from || r.l[i - 1] > to) continue; const a = i * 3 - 3, u = r.p[a + 3] - r.p[a], v = r.p[a + 5] - r.p[a + 2], l = hypot(u, v); if (l < 1e-6 || (u * dx + v * dz) / l < .8) continue; const t = min(1, max(0, ((x - r.p[a]) * u + (z - r.p[a + 2]) * v) / (l * l))), d = hypot(r.p[a] + u * t - x, r.p[a + 2] + v * t - z), s = r.l[i - 1] + l * t; if (d > ASIDE[r.k] || s < from || s > to) continue; if (last && s - last.s < 20) { if (d < last.d) Object.assign(last, { s, d }); } else out.push(last = { s, d }); }
+  return out.map(o => o.s);
+}
+/* every place where a route goes from the way in of a rule to one of its ways out: [metres at the first, at the second, rule, way out] */
+function uses(r, rules) { const out = []; for (const q of rules) if (q.k == r.k) for (const s of passes(r, q.from.spot)) { let best = null; for (const t of q.to) { const [e] = passes(r, t.spot, s, min(r.L, s + hypot(t.spot[0] - q.from.spot[0], t.spot[1] - q.from.spot[1]) * 1.5 + 12)); if (e != null && (!best || e < best[1])) best = [s, e, q, t]; } if (best) out.push(best); } return out.sort((a, b) => a[0] - b[0]); }
+/* parts of a route over links that are not there any more: [[from, to], …] */
+export const brokenBy = (r, rules) => uses(r, rules).filter(([, , , t]) => !t.lanes.length).map(([a, b]) => [a, b]);
+/* the points of a route led along the curves of the links, or null when it uses none */
+export function followLinks(r, rules) {
+  const at = s => { let i = 1; while (i < r.n - 1 && r.l[i] < s) i++; const a = i * 3 - 3, l = r.l[i] - r.l[i - 1] || 1e-6, t = (s - r.l[i - 1]) / l; return { x: r.p[a] + (r.p[a + 3] - r.p[a]) * t, y: r.p[a + 1] + (r.p[a + 4] - r.p[a + 1]) * t, z: r.p[a + 2] + (r.p[a + 5] - r.p[a + 2]) * t, dx: (r.p[a + 3] - r.p[a]) / l, dz: (r.p[a + 5] - r.p[a + 2]) / l }; }, out = []; let done = 0, i = 0, any = false;
+  for (const [a, b, q, t] of uses(r, rules)) {
+    const o = t.lanes[0]; if (!o) continue; const from = a + hypot(q.from.x - q.from.spot[0], q.from.z - q.from.spot[1]) - o[2], to = b - hypot(t.x - t.spot[0], t.z - t.spot[1]) + o[3]; if (from < done || to > r.L || to - from < 1) continue;
+    const A = at(from), B = at(to), c = linkCurve({ ...A, dx: -A.dx, dz: -A.dz }, B, o[4], o[5]); while (i < r.n && r.l[i] < from - .1) { if (r.l[i] > done + .1 || !i) out.push([r.p[i * 3], r.p[i * 3 + 1], r.p[i * 3 + 2]]); i++; } out.push(...c); while (i < r.n && r.l[i] < to) i++; done = to; any = true;
+  } for (; any && i < r.n; i++) if (r.l[i] > done + .1) out.push([r.p[i * 3], r.p[i * 3 + 1], r.p[i * 3 + 2]]); return any ? out : null;
 }

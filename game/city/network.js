@@ -26,7 +26,8 @@ export function carriageways(s) {
 
 /* { E, lines, daily, signals } as they are read from the files, edits of curves and junctions, H(x, z): height of the ground. The result has the same fields and `finish` for the junctions made from it.
    reroute(i, r, gaps): the line of the route i of a list that may be longer than `lines`, or null when r, its course after the changes of streets, stays; gaps: the parts of the old line that were lost, or null */
-export function rewire({ E, lines, daily, signals }, edits, H, reroute = null, count = lines.length) {
+/* marks: [x, z, dx, dz] places in the middle of streets where links made by hand begin or end, so that the street has to be divided there */
+export function rewire({ E, lines, daily, signals }, edits, H, reroute = null, count = lines.length, marks = []) {
   const olds = [], news = [], was = new Map(), points = new Map(); for (const e of edits) if (isCurve(e)) { const a = before(e), b = after(e); if (tunnelled(b)) continue; if (a?.points) { olds.push({ q: a, now: b?.type == 'line' ? null : b, xy: pathOf(a).xy, c: classOf(a) }); for (const p of a.points) was.set(p.id, p); } if (b && b.type != 'line') { news.push(b); for (const p of b.points) points.set(p.id, p); } }
   for (const o of olds) o.box = boxOf(o.xy); const joints = edits.filter(e => isJunction(e) && !e.off && !e.gone);
 
@@ -62,6 +63,10 @@ export function rewire({ E, lines, daily, signals }, edits, H, reroute = null, c
       for (const w of ways) { const pts = stretch(q, s[at[i]], s[at[j]], w.o), back = w.d == -1, A = end(i, w.d || 0), B = end(j, w.d || 0); if (back) pts.reverse(); const e = { ...lineOf(pts), a: back ? B : A, b: back ? A : B, c, one: w.one, sa: 0, sb: 0, w: w.w, fwd: w.fwd, back: w.back }; if (e.L < .5) continue; const [x, , z, dx, dz] = on(e, 1, e.L / 2, 0); e.day = [volume(x, z, dx, dz) || USUAL[c], w.one ? 0 : volume(x, z, -dx, -dz) || USUAL[c]]; const old = q.id.startsWith('osm:') && heir(x, z, dx, dz); if (old) inherit(e, ...old); added.push(e); fresh.add(e.a); fresh.add(e.b); }
     }
   }
+  for (const [x, z, dx, dz] of marks) for (const list of [kept, added]) {
+    const q = list.find(q => { const l = q.flat ||= pointsOf(q).map(p => [p[0], p[2]]), b = q.box ||= boxOf(l); if (!roomIn(b, x, z, 2) || lineDistance(l, x, z) > 1.5) return false; const h = hitOf(q, x, z); return abs(h.dx * dx + h.dz * dz) > .9 && h.s > 3 && h.s < q.L - 3; }); if (!q) continue;
+    const { i, m } = hitOf(q, x, z), P = pointsOf(q), n = ++top, side = (pts, o) => ({ ...q, ...lineOf(pts), box: null, flat: null, part: true, ...o }); list.splice(list.indexOf(q), 1, side([...P.slice(0, i), m], { b: n, sb: 0 }), side([m, ...P.slice(i)], { a: n, sa: 0 })); break;
+  }
   for (const q of kept) if (q.part) { fresh.add(q.a); fresh.add(q.b); }
   const sites = joints.map(j => ({ j, nodes: [...new Set(j.nodes.map((id, i) => { const p = points.get(id) || was.get(id), at = j.spots?.[i] || (j.nodes.length < 2 ? [j.x, j.z] : null); return known.get(id) ?? (p ? node(id, p.x, p.z) : at ? node(id, ...at) : null); }).filter(n => n != null))] })); for (const o of sites) for (const n of o.nodes) fresh.add(n);
   for (const o of sites) if (o.j.round) o.nodes = roundabout(o, kept, added, fresh, () => ++top);
@@ -82,6 +87,8 @@ export function rewire({ E, lines, daily, signals }, edits, H, reroute = null, c
   return { E: all, daily: volumes, lines: routes, joined: sites.filter(o => o.nodes.length > 1 && !o.j.round).map(o => o.nodes), cut: new Map(moved.map((o, i) => [i, o?.cut]).filter(o => o[1])), signals: signals && { streets: all.length, stop, tracks, flip: [] }, finish: (net, flow) => finish({ net, flow, routes, moved, signals, stop, tracks, fresh, sites, shifted, all }) };
 }
 
+/* the place on a street nearest to x, z: number of the point after it, the place, metres from the start, direction */
+function hitOf(q, x, z) { let best = null, d = 1e9; for (let i = 1; i < q.n; i++) { const a = i * 3 - 3, u = q.p[a + 3] - q.p[a], v = q.p[a + 5] - q.p[a + 2], l = hypot(u, v) || 1e-6, t = min(1, max(0, ((x - q.p[a]) * u + (z - q.p[a + 2]) * v) / (l * l))), m = [q.p[a] + u * t, q.p[a + 1] + (q.p[a + 4] - q.p[a + 1]) * t, q.p[a + 2] + v * t], e = hypot(m[0] - x, m[2] - z); if (e < d) { d = e; best = { i, m, s: q.l[i - 1] + l * t, dx: u / l, dz: v / l }; } } return best; }
 /* streets end at the ring instead of the middle of the junction, and the ring becomes one-way streets, anticlockwise; the result is its nodes */
 function roundabout({ j, nodes }, kept, added, fresh, number) {
   const R = j.round.r - j.round.ring / 2, own = new Set(nodes), spots = [], lists = [kept, added], out = p => hypot(p[0] - j.x, p[2] - j.z) > R; let c = 9;
