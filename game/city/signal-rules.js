@@ -8,8 +8,8 @@ export class Grid {
   add(x, z, o) { const k = floor(x / 20) * 4096 + floor(z / 20), l = this.m.get(k); l ? l.push(o) : this.m.set(k, [o]); }
   *near(x, z, r) { for (let i = floor((x - r) / 20); i <= floor((x + r) / 20); i++) for (let j = floor((z - r) / 20); j <= floor((z + r) / 20); j++) yield* this.m.get(i * 4096 + j) || []; }
 }
-/* point `back` metres before the end of an approach and `side` metres to the right of its axis: x, y, z, direction */
-export function on(q, d, s, side) { s = min(q.L, max(0, d > 0 ? s : q.L - s)); let i = 1; while (i < q.n - 1 && q.l[i] < s) i++; const a = i * 3, l = q.l[i] - q.l[i - 1] || 1e-6, t = (s - q.l[i - 1]) / l, p = q.p, dx = (p[a] - p[a - 3]) / l * d, dz = (p[a + 2] - p[a - 1]) / l * d; return [p[a - 3] + (p[a] - p[a - 3]) * t - dz * side, p[a - 2] + (p[a + 1] - p[a - 2]) * t, p[a - 1] + (p[a + 2] - p[a - 1]) * t + dx * side, dx, dz]; }
+/* point `back` metres before the end of an approach and `side` metres to the right of the middle of its carriageway: x, y, z, direction */
+export function on(q, d, s, side) { side += (q.mid || 0) * d; s = min(q.L, max(0, d > 0 ? s : q.L - s)); let i = 1; while (i < q.n - 1 && q.l[i] < s) i++; const a = i * 3, l = q.l[i] - q.l[i - 1] || 1e-6, t = (s - q.l[i - 1]) / l, p = q.p, dx = (p[a] - p[a - 3]) / l * d, dz = (p[a + 2] - p[a - 1]) / l * d; return [p[a - 3] + (p[a] - p[a - 3]) * t - dz * side, p[a - 2] + (p[a + 1] - p[a - 2]) * t, p[a - 1] + (p[a + 2] - p[a - 1]) * t + dx * side, dx, dz]; }
 /* how far before the end of the approach something stands, looking only at things beside or on its carriageway */
 export function farthest(grid, a, reach, side) { let best = 0; const { q, d } = a, n = grid.near(on(q, d, q.L, 0)[0], on(q, d, q.L, 0)[2], reach); for (const [x, z] of n) for (let b = 0; b < min(reach, q.L); b += .5) { const p = on(q, d, q.L - b, 0), v = (x - p[0]) * -p[4] + (z - p[2]) * p[3], u = (x - p[0]) * p[3] + (z - p[2]) * p[4]; if (abs(u) < .4 && abs(v) < q.w / 2 + side) best = max(best, b); } return best; }
 /* carriageways as points every two metres: [x, z, half of the width] */
