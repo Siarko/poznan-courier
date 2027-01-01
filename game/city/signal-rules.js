@@ -17,7 +17,9 @@ export function strew(grid, l, half) { for (let i = 1; i < l.length; i++) { cons
 
 /* lines: all routes. Junctions are worked on after examine(J) */
 export function createRules({ net, flow, lines }) {
-  const moves = new Map(), at = new Grid(), limit = a => max(1, a.room - 5);
+  const moves = new Map(), at = new Grid(), limit = a => max(1, a.room - 5), ONE = 1.5;
+  /* metres along a route from a place to where the next junction can begin; only worth it when a few junctions are worked on */
+  const hop = (x, z) => { if (moves.size > 100) return ONE; let d = 1e9; for (const J of moves.keys()) { d = min(d, hypot(x - J.x, z - J.z) - J.r); if (d < ONE) return ONE; } return floor(d / ONE) * ONE; };
   function examine(J) { if (!J.approaches.length) return null; const all = J.approaches.map(a => net.routes(a).flatMap(p => { const n = max(lanes(a.q, a.d), ...p.map(o => lanes(...o))); return Array.from({ length: n }, (_, i) => net.movement(a, p, n > 1 ? i / (n - 1) : 1)); })); moves.set(J, all); J.r = max(...J.nodes.map(n => hypot(n.x - J.x, n.z - J.z))) + 26; at.add(J.x, J.z, J); return all; }
   /* the front of a waiting car: before all paths that cross its own, and before a zebra or a signal */
   function stopLine(J, i, zebras, posts) {
@@ -27,8 +29,8 @@ export function createRules({ net, flow, lines }) {
   }
   /* a car waiting at a stop line must not stand in the way of a tram or of a turning bus; moved(a) hears of every change */
   function clearRoute(r, moved) {
-    if (r.k == 'p') return; for (let s = 0; s < r.L; s += 1.5) {
-      const [x, y, z, dx, dz] = on(r, 1, s, 0); for (const J of at.near(x, z, 90)) if (hypot(x - J.x, z - J.z) < J.r) for (const a of J.approaches) if (abs(a.x * dx + a.z * dz) < .92) for (const m of moves.get(J)[J.approaches.indexOf(a)]) {
+    if (r.k == 'p') return; for (let s = 0, step; s < r.L; s += step) {
+      const [x, y, z, dx, dz] = on(r, 1, s, 0); step = hop(x, z); if (step > ONE) continue; for (const J of at.near(x, z, 90)) if (hypot(x - J.x, z - J.z) < J.r) for (const a of J.approaches) if (abs(a.x * dx + a.z * dz) < .92) for (const m of moves.get(J)[J.approaches.indexOf(a)]) {
         const B = m.box; if (x < B[0] - 2.4 || x > B[2] + 2.4 || z < B[1] - 2.4 || z > B[3] + 2.4) continue; for (let i = max(0, ceil(min(-24, -a.stop - 1) - m.from)); m.from + i < -a.stop + 2.5; i++) if ((m.p[i * 3] - x) ** 2 + (m.p[i * 3 + 2] - z) ** 2 < 5.8 && abs(m.p[i * 3 + 1] - y) < 3.5) { a.stop = min(max(a.stop, 2.5 - m.from - i), limit(a)); moved(a); break; }
       }
     }
@@ -43,8 +45,8 @@ export function createRules({ net, flow, lines }) {
   /* crossings of a route: [junction, group, first metre of the crossing (the front stops there), last metre], in decimetres */
   function passages(r) {
     if (r.k == 'p') return []; const runs = new Map(), done = [];
-    for (let s = 0; s < r.L; s += 1.5) {
-      const [x, y, z, dx, dz] = on(r, 1, s, 0); for (const J of at.near(x, z, 90)) {
+    for (let s = 0, step; s < r.L; s += step) {
+      const [x, y, z, dx, dz] = on(r, 1, s, 0); step = hop(x, z); if (step > ONE) continue; for (const J of at.near(x, z, 90)) {
         if (hypot(x - J.x, z - J.z) > J.r) continue; let hit = false;
         for (const l of moves.get(J)) for (const m of l) { const B = m.box; if (hit || x < B[0] - 2.4 || x > B[2] + 2.4 || z < B[1] - 2.4 || z > B[3] + 2.4) continue; const i0 = max(0, ceil(-m.a.stop - m.from)), i1 = min(m.n, ceil(m.out + 6 - m.from)); for (let i = i0; i < i1; i++) if ((m.p[i * 3] - x) ** 2 + (m.p[i * 3 + 2] - z) ** 2 < 5.8 && abs(m.p[i * 3 + 1] - y) < 3.5) { hit = true; break; } }
         if (!hit) continue; const o = runs.get(J); if (o && s - o.s1 < 20) o.s1 = s; else { const n = { J, s0: s, s1: s, dx, dz }; runs.set(J, n); done.push(n); }

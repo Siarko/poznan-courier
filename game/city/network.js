@@ -117,7 +117,7 @@ function finish({ net, flow, routes, moved, signals, tracks, fresh, sites, shift
   const routeTracks = {}; routes.forEach((r, i) => { if (r.k != 'b') return; const l = signals.routeTracks[i], out = []; if (moved[i] || beside(r)) { const all = rules.routeTracksOf(r, cross[i]); if (all.length) routeTracks[i] = all; return; } for (let k = 0; k < (l?.length || 0); k += 4) { const m = shifted(l[k + 2], l[k + 3] / 10); if (m != null) out.push(l[k], l[k + 1], l[k + 2], round(m * 10)); } if (out.length) routeTracks[i] = out; });
   return { posts, routes: cross, tracks, routeTracks, changed: again };
 }
-const passes = (r, near) => { for (let s = 0; s < r.L; s += 25) { const p = on(r, 1, s, 0); if (near(p[0], p[2], 25)) return true; } return false; };
+const passes = (r, near) => { for (let s = 0, i = 1; s < r.L; s += 25) { while (i < r.n - 1 && r.l[i] < s) i++; const a = i * 3, t = (s - r.l[i - 1]) / (r.l[i] - r.l[i - 1] || 1e-6), p = r.p; if (near(p[a - 3] + (p[a] - p[a - 3]) * t, p[a - 1] + (p[a + 2] - p[a - 1]) * t, 25)) return true; } return false; };
 
 /* A bus or a tram route along changed streets: { line, keep: [[from, to, shift], …] parts as before, in metres of the old route, fresh: [[from, to], …] new parts, in metres of the new one }, or null when nothing changed.
    Where its street is gone, it takes another way; with none left only the longest part of the route remains. */
