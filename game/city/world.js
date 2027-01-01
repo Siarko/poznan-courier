@@ -66,7 +66,7 @@ export function readBase(file) {
 export function expandCurve(q) {
   const { nodes, xz, y, section: s, ...rest } = q, points = nodes.map((n, i) => ({ id: 'osm:n' + n, x: xz[i * 2], z: xz[i * 2 + 1], ...(y && { y: y[i] }) })), lanes = (s.forward || 0) + (s.back || 0), type = /rail|tram|narrow/.test(q.type) ? 'track' : /foot|path|steps|pedestrian/.test(q.type) ? 'walk' : q.type == 'cycleway' ? 'cycle' : 'lane';
   const strips = lanes ? [...Array(s.back).fill(-1), ...Array(s.forward).fill(1)].map(dir => ({ kind: 'lane', width: +(s.width / lanes).toFixed(3), dir })) : [{ kind: type, width: TYPES[q.type]?.[1] ?? s.width, dir: s.oneway ? 1 : 0 }]; // the base has them wider than the map draws them
-  return { ...rest, points, sections: [{ at: points[0].id, on: s.on, marked: !!s.marked, strips }] };
+  return { ...rest, points, sections: [{ at: points[0].id, on: s.on, marked: !!s.marked, strips, ...(s.shift && { shift: s.shift }), ...(s.edges && { edges: s.edges }) }] };
 }
 
 /* An edit is { id, gone: true }, { id, set: { … }, was: { … } } or a whole new object with its kind.

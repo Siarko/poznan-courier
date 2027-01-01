@@ -22,10 +22,10 @@
 ["osm:w224678789","water",[[2658.9,6764.9,2660.3,6774.8,2661,6777.2,2661.8,6778,2663.6,6778.6,2698.1,6783.6,2699.3,6783.5,2700.1,6782.7,2702.8,6766.6,2702.3,6765.4,2701.3,6764.9,2696.2,6763.9,2660.7,6760.4,2659.5,6761.1,2658.9,6762.6]],28.1]
 ]},
 {"kind":"curve","columns":["id","type","name","nodes","xz","section","y"],"rows":[
-["osm:w161310080","motorway","Autostrada Wolności",[10254110733,13960282816],[2698.34,6690.45,2450.72,6657.52],{"on":"ground","width":12.5,"forward":3,"back":0,"marked":true,"oneway":true}],
-["osm:w1121092535","motorway","Autostrada Wolności",[10254110731,10254110733],[2746.39,6696.83,2698.34,6690.45],{"on":"ground","width":12.5,"forward":3,"back":0,"marked":true,"oneway":true}],
-["osm:w1121092536","motorway","Autostrada Wolności",[10254110732,8513187280,8439621942,8394021722],[2743.99,6708.21,2856.2,6722.86,3102.89,6755.77,3358.32,6789.39],{"on":"ground","width":12.5,"forward":3,"back":0,"marked":true,"oneway":true}],
-["osm:w1121092537","motorway","Autostrada Wolności",[8439621945,10254110731],[2991.53,6729.23,2746.39,6696.83],{"on":"ground","width":12.5,"forward":3,"back":0,"marked":true,"oneway":true}],
+["osm:w161310080","motorway","Autostrada Wolności",[10254110733,13960282816],[2698.34,6690.45,2450.72,6657.52],{"on":"ground","width":12.5,"forward":3,"back":0,"marked":true,"oneway":true,"shift":2.08}],
+["osm:w1121092535","motorway","Autostrada Wolności",[10254110731,10254110733],[2746.39,6696.83,2698.34,6690.45],{"on":"ground","width":12.5,"forward":3,"back":0,"marked":true,"oneway":true,"shift":2.08}],
+["osm:w1121092536","motorway","Autostrada Wolności",[10254110732,8513187280,8439621942,8394021722],[2743.99,6708.21,2856.2,6722.86,3102.89,6755.77,3358.32,6789.39],{"on":"ground","width":12.5,"forward":3,"back":0,"marked":true,"oneway":true,"shift":2.08}],
+["osm:w1121092537","motorway","Autostrada Wolności",[8439621945,10254110731],[2991.53,6729.23,2746.39,6696.83],{"on":"ground","width":12.5,"forward":3,"back":0,"marked":true,"oneway":true,"shift":2.08}],
 ["osm:w1121092546","steps",null,[10254110861,10254110848],[2500.25,6652.51,2501.43,6642.36],{"on":"ground","width":2.4}],
 ["osm:w1418251049","path",null,[10543526628,13033303232,13033303233],[2923.55,6671.56,2732.99,6470.58,2568.52,6170.88],{"on":"ground","width":2.2}],
 ["osm:w1418251050","path",null,[10543526628,13033303234],[2923.55,6671.56,2943.82,6689.46],{"on":"ground","width":2.2}]

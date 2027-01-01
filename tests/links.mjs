@@ -22,7 +22,7 @@ const cases = {}; for (const [name, many] of [['junction of many nodes', true], 
   const R = createRouter(graphWeb(g)), S = createRouter(graphWeb(h)), at = (R, q, far) => { const k = g.start[q.line] + g.start[q.line + 1] >> 1; return R.nearest((g.px[k] + g.px[k - 1]) / 2, (g.pz[k] + g.pz[k - 1]) / 2, { use: 'car' }); }, go = (R, b, free) => R.route(at(R, a), at(R, b), { use: 'car', free }), direct = b => hypot(g.X[a.e] - g.X[b.e], g.Z[a.e] - g.Z[b.e]) + (g.len[a.line] + g.len[b.line]) / 2 + 60, begins = q => q?.L ?? 1e9;
   if (at(R, a).line == a.line) { const x = go(R, shut), y = go(S, shut); ok('  routes do not go there', begins(x) < direct(shut) && begins(y) > begins(x) + 20, `${begins(x).toFixed(0)} ${begins(y).toFixed(0)}`); ok('  unless a game ignores rules', abs(begins(go(S, shut, true)) - begins(x)) < 1); ok('  others stay', abs(begins(go(R, on)) - begins(go(S, on))) < 25, `${begins(go(R, on)).toFixed(0)} ${begins(go(S, on)).toFixed(0)}`); }
 }
-{ const h = make([{ ...cases['single node'].r, from: { ...cases['single node'].r.from, n: 7 } }]), H = createLaneLinks(h), { e } = cases['single node']; ok('a way in with another number of lanes goes back to the usual links', text(H.around(e)) == text(J.around(e)) && h.placed.length == 1); }
+{ const h = make([{ ...cases['single node'].r, from: { ...cases['single node'].r.from, n: 7 } }]), H = createLaneLinks(h), { e } = cases['single node']; ok('a way in with another number of lanes goes back to the usual links', text(H.around(e)) == text(J.around(e)) && h.placed.length == g.placed.length + 1); }
 { const { a, e } = cases['junction of many nodes'], h = make([rule(e, a, (b, l) => l)]), H = createLaneLinks(h); ok('the usual links written down give the same picture', text(H.around(e)) == text(J.around(e))); H.again(); ok('and once more', text(H.around(e)) == text(J.around(e))); }
 /* tracks, which are used in both directions */
 { const o = near(-1450, 60, 4000, e => { const l = J.around(e).filter(q => q.both && form(q.from.line).lanes[q.from.lane].layer == 4); return l.length > 1 && { e, l }; }); if (o) { const [q] = o.l, a = J.ends(o.e).find(s => s.into && s.who == 'tram' && same(s, q.from) && s.lane == q.from.lane), r = rule(o.e, { ...a, seat: 0 }, () => []), H = createLaneLinks(make([r])); const l = H.around(o.e).filter(k => same(k.from, a) && k.who != 1 || k.both && same(k.to, a)).filter(k => form(k.from.line).lanes[k.from.lane].layer == 4); ok('a track closed in one direction is still used in the other', !l.length && H.around(o.e).some(k => same(k.to, a) && !k.both)); } }
@@ -50,7 +50,7 @@ const cases = {}; for (const [name, many] of [['junction of many nodes', true], 
 /* a node that was moved in the editor takes its links along */
 {
   const street = (id, points) => ({ id, kind: 'curve', type: 'tertiary', name: id, points, sections: [{ at: points[0].id, on: 'ground', strips: [{ kind: 'lane', width: 3, dir: 1 }, { kind: 'lane', width: 3, dir: 1 }], marked: true }] }), world = z => [street('u:a', [{ id: 'a0', x: 8000, z: 8000 }, { id: 'm', x: 8060, z }]), street('u:b', [{ id: 'm', x: 8060, z }, { id: 'b1', x: 8120, z: 8000 }])], rule = { id: 'u:l2', kind: 'links', who: 'car', from: { way: 'u:a', x: 8060, z: 8000, at: 'm', spot: [8056, 8000, 1, 0], n: 2 }, to: [{ way: 'u:b', x: 8060, z: 8000, at: 'm', spot: [8064, 8000, 1, 0], n: 2, lanes: [[0, 1, 9, 9]] }] };
-  for (const z of [8000, 8025]) { const h = make([...world(z), rule]), H = createLaneLinks(h), i = h.way.findIndex(w => h.ids[w] == 'u:a'), l = H.around(h.to[i]); ok(`own streets, node at ${z}`, h.links.length == 1 && l.length == 1 && l[0].own == 'u:l2', l.length); }
+  for (const z of [8000, 8025]) { const h = make([...world(z), rule]), H = createLaneLinks(h), i = h.way.findIndex(w => h.ids[w] == 'u:a'), l = H.around(h.to[i]); ok(`own streets, node at ${z}`, h.links.length == g.links.length + 1 && l.length == 1 && l[0].own == 'u:l2', l.length); }
 }
 
 /* ---- narrower and wider places ---- */
@@ -59,13 +59,13 @@ for (const [name, more, lanes] of [['fewer lanes', false, (a, b) => Array.from({
 
 if (process.env.KEEP) (await import('node:fs')).writeFileSync(process.env.KEEP, JSON.stringify(cases['junction of many nodes'].r));
 /* ---- the traffic ---- */
-const plain = await loadStreets([]); ok('no rules, no links in the traffic', !plain.links);
+const plain = await loadStreets([]); ok('no rules, only slip roads in the traffic', plain.links.length > 1000 && !plain.links.some(q => q.id));
 for (const [name, { r, a, on, e, shut, lanes }] of Object.entries(cases)) {
   const { T, st } = await loadTraffic(Promise.resolve([r])), { E, flow, net } = T.net(), [q] = (await loadStreets([r])).links || []; ok(`${name}: the traffic knows the links`, !!q); if (!q) continue; const from = E[q.a[0]], key = q.a[0] * 2 + (q.a[1] < 0), mine = new Set(flow.ways(from, q.a[1])), shutTo = shut && q.to.find((_, k) => q.to[k].lanes.length == 0)?.b;
   T.setTime(TIMES[0][1]); T.reset(); st.p.set(g.X[e] + 30, 500, g.Z[e]); const last = new Map(), wrong = new Set(), used = new Map(), dt = 1 / 30; let jumps = 0, worst = 0, over = 0, astray = 0, hits = 0, n = 0, usual = 0, bad = '';
   for (let f = 0; f < minutes * 1800 + 600; f++) {
     T.update(dt); for (const c of T.cars) {
-      const o = last.get(c), now = { e: c.e, d: c.d, ln: c.ln, x: c.x, z: c.z }; last.set(c, now); if (!o) continue; const step = hypot(c.x - o.x, c.z - o.z), closeBy = hypot(c.x - g.X[e], c.z - g.Z[e]) < 70; if (closeBy && f > 60 && c.e.via | (c.pv?.[0].via || 0) | (c.path[0]?.[0].via || 0)) { const extra = step - c.v * dt; if (extra > worst) { worst = extra; bad = `${c.s.toFixed(1)}/${c.e.L.toFixed(1)} ${c.e.via ? 'link' : ''}`; } if (extra > .35) jumps++; }
+      const o = last.get(c), now = { e: c.e, d: c.d, ln: c.ln, x: c.x, z: c.z }; last.set(c, now); if (!o) continue; const step = hypot(c.x - o.x, c.z - o.z), closeBy = hypot(c.x - g.X[e], c.z - g.Z[e]) < 70; if (closeBy && f > 60 && c.e.via | (c.pv?.[0].via || 0) | (c.path[0]?.[0].via || 0)) { const extra = step - c.v * dt; if (extra > worst) { worst = extra; bad = `${c.s.toFixed(1)}/${c.e.L.toFixed(1)} ${c.e.via ? 'link' : ''}`; } /* the outer lane of a bend is longer than the street */ if (extra > .55) jumps++; }
       if (o.e == from && o.d == q.a[1] && c.e != from) { if (c.e.via) { over++; const w = c.e; used.set(w, (used.get(w) || 0) + 1); if (laneOf(from, q.a[1], o.ln) != laneOf(from, q.a[1], w.from)) astray++; } else usual++; if (shutTo && c.path.slice(0, 2).some(p => p[0].i == shutTo[0]) && !mine.has(c.e)) wrong.add(c); }
       if (c.e.via && c.pv?.[0] == from && c.s > 1) { const p = c.e.at(min(c.e.L, c.s)); if (hypot(p[0] - c.x, p[2] - c.z) > 2.5) wrong.add(c); }
     }

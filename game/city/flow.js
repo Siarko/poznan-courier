@@ -9,9 +9,9 @@ const PACE = [1, 1, 1, 1, .95, .85, .72, .6, .57, .62, .65, .65, .63, .6, .55, .
 const SHOWN = .5; // cars in the game per real one, so that the peak in the centre just fits the limit of cars
 const STEP = 100, FAR = 8000;
 
-/* streets of traffic.json: p points, l distance along the street at each point, L length, a and b end nodes, c class, one = one-way, sa and sb = lights at the ends, w width, fwd and back = lanes each way (both 0 = unknown) */
+/* streets of traffic.json: p points, l distance along the street at each point, L length, a and b end nodes, c class, one = one-way, sa and sb = lights at the ends, w width, fwd and back = lanes each way (both 0 = unknown), mid = metres by which the carriageway lies to the right of the line, `m` of the file: [number of a street, centimetres, …] */
 const decode = (r, o) => { const n = (r.length - o) / 3, p = new Float32Array(n * 3), l = new Float32Array(n); let x = 0, z = 0, y = 0; for (let i = 0; i < n; i++) { x += r[o + i * 3]; z += r[o + i * 3 + 1]; y += r[o + i * 3 + 2]; p.set([x / 10, y / 100, z / 10], i * 3); if (i) l[i] = l[i - 1] + Math.sqrt((p[i * 3] - p[i * 3 - 3]) ** 2 + (p[i * 3 + 2] - p[i * 3 - 1]) ** 2); } return { p, l, L: l[n - 1], n }; };
-export const readStreets = D => D.e.map((r, i) => Object.assign(decode(r, 4), { a: r[0], b: r[1], c: r[2] & 7, one: r[2] & 8, sb: r[2] & 16, sa: r[2] & 32, w: r[3] / 10, fwd: r[2] >> 6 & 7, back: r[2] >> 9 & 7, i }));
+export const readStreets = D => { const mid = new Map(); for (let i = 0; i < (D.m?.length || 0); i += 2) mid.set(D.m[i], D.m[i + 1] / 100); return D.e.map((r, i) => Object.assign(decode(r, 4), { a: r[0], b: r[1], c: r[2] & 7, one: r[2] & 8, sb: r[2] & 16, sa: r[2] & 32, w: r[3] / 10, fwd: r[2] >> 6 & 7, back: r[2] >> 9 & 7, i, mid: mid.get(i) || 0 })); };
 export const readRoutes = D => D.t.map(r => Object.assign(decode(r, 2), { k: r[0], ref: r[1] }));
 
 /* a few bus routes are listed in the map from the last stop to the first */

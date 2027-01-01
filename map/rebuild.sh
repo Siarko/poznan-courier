@@ -13,10 +13,12 @@ rm -rf "$new"; mkdir "$new"
 SEEDS=$data/base $py prep.py; $py bridge_data.py
 node flow.mjs "$new" --streets
 (cd ../tests && node clean.mjs ../map/$new)
-node junctions.mjs "$new"; node signals.mjs "$new"
-node base.mjs "$new" "$new/base"; node decks.mjs "$new"; node passing.mjs "$new"; node places.mjs "$new"; node ways.mjs "$new"
+node junctions.mjs "$new"
+node base.mjs "$new" "$new/base"; node decks.mjs "$new"
+$py sides.py poznan.osm.pbf sides.json; node shape.mjs "$new" sides.json shape.json; node bake.mjs "$new" shape.json
+node signals.mjs "$new"; node passing.mjs "$new"; node places.mjs "$new"; node ways.mjs "$new"
 $py laws.py poznan.osm.pbf laws.json; node laws.mjs laws.json "$new"; $py squares.py poznan.osm.pbf "$new"
 node compare.mjs "$data/base" "$new/base" "$data"
-rm -rf "$data/base" "$data"/r[0-9]*.json; cp -r "$new"/. "$data"
+rm -rf "$data/base" "$data/plain" "$data"/r[0-9]*.json; cp -r "$new"/. "$data"
 node publish.mjs "$data/edits.json" "$data"
-echo 'now, in tests/: node world.mjs, node overview.mjs'
+echo 'now, in tests/: node world.mjs, node shape.mjs -v, node overview.mjs'

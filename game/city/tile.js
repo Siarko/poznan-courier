@@ -337,12 +337,23 @@ export function region(base, i, j) {
   cache.set(k, p); while (cache.size > most) cache.delete(cache.keys().next().value); return p;
 }
 export const keepRegions = n => { most = n; };
-export async function tileData(base, i, j) { const D = reopened((await region(base, i, j))?.get(i + ',' + j)); return D ? furnish(D) : null; }
+export async function tileData(base, i, j) { return dressed((await region(base, i, j))?.get(i + ',' + j)); }
+const dressed = D => { D = reopened(D); return D ? furnish({ ...D, c: D.c.slice(), d: D.d?.slice() }) : null; }; // the rows as they came are needed again
+/* rows from before map/bake.mjs shaped the streets, and what it did to them: [rows, edits] */
+const plains = new Map(); async function unshaped(base, D) {
+  if (!D?.pl) return [D, []]; const k = D.i + '_' + D.j; let p = plains.get(k); if (!p) { plains.set(k, p = readData(`plain/${k}.json`, base)); p.catch(() => plains.delete(k)); if (plains.size > 30) plains.delete(plains.keys().next().value); } const { rows, edits } = await p, out = { ...D }; for (const key in rows) rows[key] == null ? delete out[key] : out[key] = rows[key]; return [out, edits];
+}
+/* edits of people over those of bake.mjs: they start from the street as it was before it, whatever they were made from */
+function over(shaped, edits) {
+  const by = new Map(shaped.map(e => [e.id, e.was])), own = new Set(edits.map(e => e.id)), KEYS = ['sections', 'ends', 'joins']; return [...shaped.filter(e => !own.has(e.id)), ...edits.map(e => { const was = by.get(e.id); if (!was || !isCurve(e)) return e; if (!e.set) return { ...e, was }; const set = { ...e.set }; for (const k of KEYS) if (!(k in set) && JSON.stringify(e.was[k] ?? null) != JSON.stringify(was[k] ?? null)) set[k] = e.was[k] ?? null; return { ...e, set, was }; })];
+}
 /* rows of a tile with the edits of its objects; only edited tiles need the base */
 const bases = new Map(), baseOf = (base, key) => { let p = bases.get(key); if (!p) { bases.set(key, p = readData(`base/${key}.json`, base).then(readBase)); p.catch(() => bases.delete(key)); if (bases.size > 12) bases.delete(bases.keys().next().value); } return p; };
 async function edited(base, D, { top }) {
-  const key = D.i + '_' + D.j, every = objectsAt.get(key); if (!every) return D; const l = every.filter(e => !isCurve(e) && !isBridge(e) && !isJunction(e)), near = l.length == every.length ? [] : (await Promise.all([-1, 0, 1].flatMap(a => [-1, 0, 1].map(async b => a || b ? (await region(base, D.i + a, D.j + b))?.get(`${D.i + a},${D.j + b}`) : null)))).filter(Boolean), h = sampler(top), ox = D.i * T - R, oz = D.j * T - R, H = (x, z) => h(x - ox, z - oz); if (!l.length) return layStreets(D, every, H, near); const files = new Map(); for (const k of new Set([key, ...l.map(e => e.home).filter(Boolean)])) files.set(k, await baseOf(base, k));
-  return layStreets(compileTile(key, D, files, l, H), every, H, near);
+  const key = D.i + '_' + D.j, every = objectsAt.get(key); if (!every) return D; const l = every.filter(e => !isCurve(e) && !isBridge(e) && !isJunction(e)), h = sampler(top), ox = D.i * T - R, oz = D.j * T - R, H = (x, z) => h(x - ox, z - oz); let near = [], street = every;
+  if (l.length < every.length) { const at = async (i, j) => unshaped(base, (await region(base, i, j))?.get(i + ',' + j)), around = await Promise.all([-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => at(D.i + a, D.j + b)))), [own, shaped] = around.splice(4, 1)[0]; near = around.map(q => q[0]).filter(Boolean); D = dressed(own); street = over(shaped, every); }
+  if (!l.length) return layStreets(D, street, H, near); const files = new Map(); for (const k of new Set([key, ...l.map(e => e.home).filter(Boolean)])) files.set(k, await baseOf(base, k));
+  return layStreets(compileTile(key, D, files, l, H), street, H, near);
 }
 export const EMPTY = { b: [], r: [], l: [], w: [], t: [], k: [], n: [], h: 0, x: [], o: [], s: [], u: [], c: [], f: [], p: [], e: [] };
 const withoutMouths = (D, G) => G ? clearMouths(D, sampler(G.top)) : D;
