@@ -38,7 +38,7 @@ function tapers(D, ox, oz, ground, stops) {
   } return out;
 }
 /* H: height of the ground, inside the tile; more: lines that go through many rows, { style, of, row } */
-export function linesOf(D, H, more = []) { const { ox, oz, ground, stops } = crossings(D, H, 3); return [...D.r.flatMap(r => r[0] > 3 || r[3] & 2 ? [] : linesOfRow(r, ox, oz, ground, r.of ? (...a) => stops(...a, r.of) : stops)), ...more.flatMap(q => linesOfRow(q.row, ox, oz, ground, (...a) => stops(...a, q.of), [[q.style, 0]])), ...tapers(D, ox, oz, ground, stops)]; }
+export function linesOf(D, H, more = []) { const { ox, oz, ground, stops } = crossings(D, H, 3); return [...D.r.flatMap(r => r[0] > 3 || r[3] & 2 ? [] : linesOfRow(r, ox, oz, ground, r.of ? (...a) => stops(...a, r.of) : stops)), ...more.flatMap(q => linesOfRow(q.row, ox, oz, ground, q.joint ? () => false : (...a) => stops(...a, q.of), [[q.style, 0]])), ...tapers(D, ox, oz, ground, stops)]; }
 export function taperLines(D, H) { const { ox, oz, ground, stops } = crossings(D, H, 3); return tapers(D, ox, oz, ground, stops); }
 /* rows of `eg`: kerbs, walls and railings of changed streets, open where another carriageway goes through. posts: { kind, h, xy, of, level(x, z) } */
 export function standing(D, H, posts, kinds) {
