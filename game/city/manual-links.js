@@ -8,7 +8,7 @@
    A way in whose number of lanes has changed, and a way out like that or one that is new, go back to the usual links (lane-links.js). */
 import { DRIVEN, isCurve, after } from './roads.js'; import { laneOffset } from './junctions.js';
 const { min, max, abs, hypot, round, atan2 } = Math, NEAR = 1.5, FAR = 25, MOST = 6; // metres: from a remembered node to the one of now; from the place on a street to its end; the most bends
-export const WHO = { car: { fits: q => DRIVEN.has(q.kind), bits: 33 }, tram: { fits: q => q.layer == 4, bits: 8 }, rail: { fits: q => q.layer == 5, bits: 16 } }; // bits of `allow` in graph.js
+export const WHO = { car: { fits: q => DRIVEN.has(q.kind), bits: 33 }, tram: { fits: q => q.layer == 4, bits: 8 }, rail: { fits: q => q.layer == 5, bits: 16 }, walk: { fits: q => q.layer == 2, bits: 2 }, bike: { fits: q => q.layer == 3, bits: 4 } }; // bits of `allow` in graph.js
 export const isLinks = q => q.kind == 'links', isSeam = q => q.kind == 'seam', isCut = q => q.kind == 'cut';
 export function checkLinks(q) {
   const n = l => l.every(Number.isFinite), bent = l => l == null || Array.isArray(l) && l.length <= MOST && l.every(p => Array.isArray(p) && p.length == 2 && n(p)); if (isCut(q)) { if (typeof q.way != 'string' || !n([q.x, q.z])) throw new Error('damaged cut ' + q.id); return; }
@@ -57,13 +57,13 @@ export function graphLinks(g, edits) {
   g.links = []; g.placed = []; g.loose = []; const { rules: l, loose } = joined(edits); if (!l.length && !loose.length) return; const points = movedPoints(edits), ways = new Set([...l.flatMap(q => [q.from, ...q.to].map(e => e.way)), ...loose.map(q => q.piece.end?.way)]), of = new Map(), taken = new Set(); for (let i = 0; i < g.way.length; i++) { const id = g.ids[g.way[i]]; if (ways.has(id)) of.has(id) ? of.get(id).push(i) : of.set(id, [i]); }
   const place = (e, into) => { const node = points.get(e.at) || e, [x, z, dx, dz] = e.spot; let best = null, d = 1e9; for (const i of of.get(e.way) || []) for (const end of [0, 1]) { const n = end ? g.to[i] : g.from[i]; if (hypot(g.X[n] - node.x, g.Z[n] - node.z) > NEAR) continue; const s = end ? g.start[i + 1] - 1 : g.start[i], k = end ? s - 1 : s + 1, u = g.px[k] - g.px[s], v = g.pz[k] - g.pz[s], w = hypot(u, v) || 1, same = (u * dx + v * dz) / w * (into ? -1 : 1), far = hypot(g.px[s] + u / w * 4 - x, g.pz[s] + v / w * 4 - z) - same; if (far < d) { d = far; best = [i, (end == 1) == into ? 1 : -1]; } } return best; };
   const seats = (b, who) => seatsOf(g.forms[g.form[b[0]]], b[1], who).length;
-  for (const q of l) { const a = place(q.from, true), to = q.to.map(e => place(e, false)), key = a && a.join() + q.who; g.placed.push([q.id, a, to]); if (!a || taken.has(key) || seats(a, q.who) != q.from.n) continue; taken.add(key); g.links.push({ id: q.id, who: q.who, hub: !!q.hub, a, to: q.to.flatMap((e, k) => to[k] ? [{ b: to[k], lanes: e.lanes, odd: seats(to[k], q.who) != e.n }] : []) }); }
+  for (const q of l) { const a = place(q.from, true), to = q.to.map(e => place(e, false)), key = a && a.join() + q.who; g.placed.push([q.id, a, to]); if (!a || taken.has(key) || seats(a, q.who) != q.from.n) continue; taken.add(key); const f = g.forms[g.form[a[0]]]; g.links.push({ id: q.id, who: q.who, hub: !!q.hub, a, ...(q.who == 'walk' && !f.lanes.some(WHO.car.fits) && { bits: 6 }), /* a path of its own is for bicycles too */ to: q.to.flatMap((e, k) => to[k] ? [{ b: to[k], lanes: e.lanes, odd: seats(to[k], q.who) != e.n }] : []) }); }
   for (const { who, seam, piece: e, into } of loose) { const a = e.end && place(e.end, into), s = edits.find(q => q.id == seam); if (a && seats(a, who) == e.end.n) g.loose.push({ who, seam, x: s.x, z: s.z, dir: s.dir, into, a, seat: e.seat, cut: e.cut, bends: e.bends }); }
 }
 
 /* ---- for routes: Map(state → [{ bits, hub, known: Set(states), ways: [states] }, …]), state as in routing.js ---- */
 const state = ([i, d]) => i * 2 + (d < 0);
-export function leadsOf(links) { if (!links?.length) return null; const m = new Map(); for (const q of links) { const k = state(q.a), l = m.get(k) || []; l.push({ bits: WHO[q.who].bits, hub: q.hub, known: new Set(q.to.filter(e => !e.odd).map(e => state(e.b))), ways: q.to.filter(e => e.odd ? q.hub : e.lanes.length).map(e => state(e.b)) }); m.set(k, l); } return m; }
+export function leadsOf(links) { if (!links?.length) return null; const m = new Map(); for (const q of links) { const k = state(q.a), l = m.get(k) || []; l.push({ bits: q.bits || WHO[q.who].bits, hub: q.hub, known: new Set(q.to.filter(e => !e.odd).map(e => state(e.b))), ways: q.to.filter(e => e.odd ? q.hub : e.lanes.length).map(e => state(e.b)) }); m.set(k, l); } return m; }
 
 /* ---- in the streets of the traffic ---- */
 /* places in the middle of streets where the traffic needs a node: [x, z, dx, dz]. A way into a junction of many nodes keeps the ends of its streets */

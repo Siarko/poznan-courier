@@ -1,5 +1,5 @@
 import { NAMES } from './streets.js';
-const $ = id => document.getElementById(id), node = (tag, props) => Object.assign(document.createElement(tag), props), TRACKS = { tram: 'tor tramwajowy', rail: 'tor kolejowy' };
+const $ = id => document.getElementById(id), node = (tag, props) => Object.assign(document.createElement(tag), props), TRACKS = { tram: 'tor tramwajowy', rail: 'tor kolejowy', walk: 'chodnik', bike: 'droga rowerowa' };
 
 /* An end of a lane or a place on one, in words. q: { line, lane } or { seam } */
 export function tellEnd(network, q) {

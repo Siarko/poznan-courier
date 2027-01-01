@@ -168,8 +168,8 @@ export function createNetworkView({ above, cam, city, refresh, note, ready, link
 
   return {
     kit: { bag, meshes, dotsOf, drop, chosenLines, chosenArrows, place, screen }, finder, layers, kinds, shownProblem, get graph() { return g; }, get joins() { return joins; }, bridge, placesOf, trail, nearOn, set calm(v) { dotMaterial.uniforms.calm.value = v ? 1 : 0; }, /* nodes and problems hidden */ nearOnPiece: (q, at) => nearBy(placesOf(q), at), levelOf: s => s.level ?? (s.line != null && s.cut != null ? level(s, s.x, s.z) : ground(s.x, s.z)), get turn() { return linkTurn; }, get hover() { return hover; },
-    /* pieces and lines under a place, the nearest first */
-    heap: at => { const m = eye(), n = nodeAt(m, at); return [...hits(m, at, true).map(q => q.piece ? { piece: q.piece } : { line: q.line, lane: laneAt(m, at, q.line) }), ...(n ? [{ node: n.node }] : [])]; }, get busy() { return busy || !!on && !g; }, get chosen() { return chosen; }, get tint() { return tint; }, form: formOf, middle, ground,
+    /* pieces and lines under a place, the nearest first, and a node right after the first of them */
+    heap: at => { const m = eye(), n = nodeAt(m, at), l = hits(m, at, true).map(q => q.piece ? { piece: q.piece } : { line: q.line, lane: laneAt(m, at, q.line) }); if (n) l.splice(1, 0, { node: n.node }); return l; }, get busy() { return busy || !!on && !g; }, get chosen() { return chosen; }, get tint() { return tint; }, form: formOf, middle, ground,
     show(v) { on = v; group.visible = v; if (v) compute(); else { drop(hoverGlow); hoverGlow = []; hover = null; drop(sketched); sketched = []; } },
     /* streets have changed; counting begins when they stay the same for a moment */
     stale() { stale = true; clearTimeout(timer); if (on && g && !busy && onlyLinks(sent || [], [...edits.values()].filter(q => isCurve(q) || isRule(q) || isSquare(q)))) compute(); else if (on) timer = setTimeout(compute, 500); },
