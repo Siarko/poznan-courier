@@ -48,3 +48,4 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]),select{width:100%
 #netTag_,#netMover{width:100%;margin-top:6px}#netMovers input{width:52px;text-align:right}#netMoversBox{border-top:1px solid #ffffff17;margin-top:8px;padding-top:7px}
 #netOwn .line,#netRankRow{grid-template-columns:1fr 9.4rem}
 #netTip{position:fixed;left:0;top:0;padding:3px 8px;background:#0f1217e8;border:1px solid #ffffff2b;border-radius:5px;font-size:12px;white-space:nowrap;pointer-events:none;z-index:5}#netTip:empty{display:none}
+#slipBox .line,#roadWide .line{grid-template-columns:1fr 9.4rem}
