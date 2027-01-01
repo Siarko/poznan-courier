@@ -10,7 +10,7 @@ const FAST = /^(motorway|trunk)/, USERS = [CAR, WALK, BIKE, TRAM, RAIL, BUS], MA
 
 /* the strips on which something moves: { layer, kind, width, dir, o: metres to the right of the line } */
 export function lanesOf(type, section) {
-  const p = profile(section), l = section.strips; let x = -p.width / 2 - p.left.reduce((n, q) => n + q.width, 0); const out = [];
+  const p = profile(section), l = section.strips; let x = (section.shift || 0) - p.width / 2 - p.left.reduce((n, q) => n + q.width, 0); const out = [];
   for (const q of l) { const o = x + q.width / 2; x += q.width; const layer = DRIVEN.has(q.kind) ? type == 'service' || type == 'track' ? 1 : 0 : { walk: 2, cycle: 3, track: type == 'rail' ? 5 : 4 }[q.kind]; if (layer != null) out.push({ layer, kind: q.kind, width: q.width, dir: sign(q.dir || 0), o }); } return out;
 }
 /* what a cross-section means for the traffic: { lanes, layer, allow, dir: 1 along, -1 against, 0 both ways, driven: number of lanes } */

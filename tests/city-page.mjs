@@ -1,6 +1,7 @@
-/* Opens a page of the map (the demo by default); edits: contents to serve instead of data/edits.json. In the page: fly(place) waits until the city around it is loaded, shot() returns a JPEG. */
+/* Opens a page of the map (the demo by default); edits: contents to serve instead of data/edits.json; the editor starts without changes unless they are given. In the page: fly(place) waits until the city around it is loaded, shot() returns a JPEG. */
 import fs from 'fs'; import { launch } from './browser.mjs';
-export async function open(query = '', page = '', edits = null) {
+const NOTHING = '{"version":2,"objects":[]}';
+export async function open(query = '', page = '', edits = page == 'editor.html' ? NOTHING : null) {
   const b = await launch(), p = await b.newPage({ viewport: { width: 960, height: 540 } }), errors = [];
   p.on('pageerror', e => errors.push(e.message)); p.on('console', m => m.type() == 'error' && errors.push(m.text().slice(0, 300)));
   await p.route('**/*', r => {

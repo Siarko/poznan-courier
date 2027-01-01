@@ -9,10 +9,10 @@ const { min, max, abs, sqrt, floor } = Math;
 /* A car keeps its place across the carriageway as a fraction: 0 the leftmost lane, 1 the rightmost. The number of lanes changes from street to street. */
 export const lanes = (e, d) => (d > 0 ? e.fwd : e.back) || (e.fwd || e.back ? 1 : e.w > (e.one ? 6 : 12) ? 2 : 1);
 export const laneOf = (e, d, ln) => { const n = lanes(e, d); return n < 2 ? 0 : Math.round(ln * (n - 1)); };
-/* offset of the lane's axis to the right of the street's axis, as seen by the driver */
+/* offset of the lane's axis to the right of the street's axis, as seen by the driver; mid: metres by which the middle of the carriageway lies to the right of that axis */
 export function laneOffset(e, d, ln) {
-  const i = laneOf(e, d, ln), n = e.fwd + e.back; if (n) return -e.w / 2 + ((d > 0 ? e.back : e.fwd) + i + .5) * e.w / n;
-  return e.one ? (e.w > 6 ? (i ? 1 : -1) * e.w / 4 : 0) : e.w > 12 ? (i ? e.w / 2 - 1.9 : 1.8) : e.w / 4; // lane counts unknown
+  const i = laneOf(e, d, ln), n = e.fwd + e.back, mid = (e.mid || 0) * d; if (n) return mid - e.w / 2 + ((d > 0 ? e.back : e.fwd) + i + .5) * e.w / n;
+  return mid + (e.one ? (e.w > 6 ? (i ? 1 : -1) * e.w / 4 : 0) : e.w > 12 ? (i ? e.w / 2 - 1.9 : 1.8) : e.w / 4); // lane counts unknown
 }
 
 /* A place `s` metres along streets [[street, direction], …], where some are links made by hand (`via`, see linkStreets in manual-links.js), and a car that starts on lane ln:

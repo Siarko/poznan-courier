@@ -12,7 +12,7 @@ const dice = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
 /* 0 to 1, smooth over 1.5 m along the tunnel and a fifteenth of the way around it */
 const bumps = (u, share) => { const a = u / 1.5, b = share * 15, i = floor(a), j = floor(b), s = blur(a - i), t = blur(b - j); return (dice(i, j) * (1 - s) + dice(i + 1, j) * s) * (1 - t) + (dice(i, j + 1) * (1 - s) + dice(i + 1, j + 1) * s) * t; };
 
-const MARKS = [[4, 5], [3, 6], [1e9, 0], [1e9, 0]], KERB = .12; // dash and gap of the lines of markings.js
+const MARKS = [[4, 5], [3, 6], [1e9, 0], [1e9, 0], [2, 2]], KERB = .12; // dash and gap of the lines of markings.js
 /* What the streets put on the floor of their tunnel, for each part of the tunnel: { bands: [[from, to, height, look], …] metres to the right, lines: [[style, place], …], rails: [place, …], walls: [[kind, height, place], …] } */
 function crossOf(q, k) {
   const c = classOf(k.type ? k : q), p = layoutOf(k, c), out = { bands: [], lines: [], rails: [], walls: p.walls.map(w => [w.kind, w.h, w.o]) }, band = (o, w, h, look) => out.bands.push([o - w / 2, o + w / 2, h, ROADWAY[look]]);
