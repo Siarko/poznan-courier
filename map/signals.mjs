@@ -1,12 +1,13 @@
 // Stop lines, signal posts, and where bus and tram routes cross junctions, from the finished tiles and traffic.json. Run it last.
 // usage: node signals.mjs DIR   (writes DIR/signals.json; it only fits the traffic.json it was made from)
-import fs from 'fs'; import { createFlow, readStreets, readRoutes, turnRound } from '../game/city/flow.js'; import { createJunctions } from '../game/city/junctions.js'; import { Grid, createRules, on, strew } from '../game/city/signal-rules.js';
+import fs from 'fs'; import { createFlow, readStreets, readRoutes, turnRound } from '../game/city/flow.js'; import { createJunctions } from '../game/city/junctions.js'; import { Grid, createRules, on, strew } from '../game/city/signal-rules.js'; import { covers } from '../game/city/crossroads.js';
 const T = 500, R = 9000, dir = process.argv[2], read = f => JSON.parse(fs.readFileSync(dir + '/' + f)), { min, max, abs, hypot, floor, round } = Math;
 const D = read('traffic.json'), E = readStreets(D), lines = readRoutes(D), flow = createFlow(E, read('flow.json'), { reach: 500, limit: 200 }), net = createJunctions(E, flow);
 
 const zebras = new Grid(), posts = new Grid(), roads = new Grid();
 for (const f of fs.readdirSync(dir).filter(f => /^r\d.*json$/.test(f))) for (const t of read(f)) {
   const ox = t.i * T - R, oz = t.j * T - R; for (const q of t.x) zebras.add(q[0] / 10 + ox, q[1] / 10 + oz, [q[0] / 10 + ox, q[1] / 10 + oz]); for (const q of t.s) posts.add(q[0] / 10 + ox, q[1] / 10 + oz, [q[0] / 10 + ox, q[1] / 10 + oz]);
+  for (const j of t.jn || []) if (!j.soft) for (let x = j.box[0]; x < j.box[2]; x += 10) for (let z = j.box[1]; z < j.box[3]; z += 10) if (covers(j, x, z)) roads.add(x / 10 + ox, z / 10 + oz, [x / 10 + ox, z / 10 + oz, .6]);
   for (const r of t.r) if (!(r[3] & 2) && !(r[3] & 512) && (r[0] < 5 || r[0] > 7)) { const l = []; for (let i = 4; i < r.length; i += 2) l.push([r[i] / 10 + ox, r[i + 1] / 10 + oz]); strew(roads, l, r[1] / 20); }
 }
 
