@@ -3,7 +3,7 @@
    { road: id of the street, lane: number of the lane from the left as its driver sees it, of: how many lanes there were, gore: painted, island or none, length: metres of the gore when somebody chose them,
      at: [x, z, dx, dz] where the curve ends and which way it goes there along its points, run: metres over which it bends towards that place, shape: the gore, drawn like a junction (crossroads.js), links: lanes that go on as others there (manual-links.js) }.
    The first five are chosen, the editor counts the rest from the streets that meet, because a tile knows only the changed ones. The end still shares its point with the street, so the network knows that they meet. */
-import { DRIVEN, pathOf, lengths, classOf, profile } from './roads.js'; import { sidesOf } from './widening.js'; import { PATCH } from './crossroads.js';
+import { DRIVEN, pathOf, lengths, classOf, profile, isCurve } from './roads.js'; import { sidesOf } from './widening.js'; import { PATCH } from './crossroads.js';
 const { min, max, abs, hypot, round } = Math, cm = v => round(v * 100) / 100, r3 = v => round(v * 1000) / 1000, WIDEST = 3.5, NARROW = .25, FAR = 130, SHORT = 25, LONG = 110, BESIDE = 4; // metres: the widest gore that is painted, the gap at which it begins, how far along the street it is looked for, the shortest and the longest bend, from a node to the place that tells which street is meant
 const stripe = () => PATCH.indexOf('stripe'), island = () => PATCH.indexOf('island');
 export const GORES = ['painted', 'island', 'none'];
@@ -64,6 +64,12 @@ function linksOf({ ahead, beside: back, way }, slip, first, count, others, q) {
   const through = (from, to, heldFrom, heldTo) => { const l = []; if (!from.length || !to.length) return l; const skipTo = to.length - heldTo.length >= from.length ? heldTo : [], skipFrom = from.length - heldFrom.length >= to.length ? heldFrom : []; const own = from.map((_, i) => i).filter(i => !skipFrom.includes(i)), free = to.map((_, i) => i).filter(i => !skipTo.includes(i)); if (own.length == free.length) return own.map((i, k) => [i, free[k], ...cuts(to[free[k]].o - from[i].o)]); from.forEach((k, i) => { if (skipFrom.includes(i)) return; const n = nearest(to, k.o, skipTo); l.push([i, n, ...cuts(to[n].o - k.o)]); }); to.forEach((k, n) => { if (skipTo.includes(n) || l.some(q => q[1] == n)) return; const i = nearest(from, k.o, skipFrom); l.push([i, n, ...cuts(k.o - from[i].o)]); }); return l; };
   if (way > 0) return [rule(slip, [ahead, own.map(i => [i, first + i, 2, 2])]), ...(side.length ? [rule(back, [ahead, through(side, main, [], held)])] : [])];
   return [rule(ahead, [slip, own.map(i => [first + i, i, 2, 2])], ...(back ? [[back, through(main, back.seats(1), held, [])]] : []))];
+}
+/* Slip roads that map/bake.mjs joined, for the networks: number of a street → its joins without the gores. To the edits come { kind: 'slips', id, joins } for those that nobody changed;
+   an edit that is older than the joins of the map learns where its street used to go */
+export function withSlips(edits, slips) {
+  if (!slips) return edits; const changed = new Set(), out = edits.map(e => { if (!isCurve(e)) return e; changed.add(e.id); const joins = e.was && !e.was.joins && slips[e.id.slice(5)]; return joins ? { ...e, was: { ...e.was, joins }, ...(e.set && { set: { joins: null, ...e.set } }) } : e; });
+  for (const n in slips) if (!changed.has('osm:w' + n)) out.push({ kind: 'slips', id: 'osm:w' + n, joins: slips[n] }); return out;
 }
 /* rules made by joins; known(end): is there one made by hand for the same way in */
 export const slipLinks = (curves, known) => { const out = [], seen = []; for (const q of curves) q.joins?.forEach((j, e) => j?.links?.forEach((l, n) => { if (known(l) || seen.some(o => o.way == l.from.way && hypot(o.spot[0] - l.from.spot[0], o.spot[1] - l.from.spot[1]) < .5)) return; seen.push(l.from); out.push({ ...l, id: `slip:${q.id}/${e}${n}` }); })); return out; };

@@ -2,7 +2,7 @@
 {"kind":"building","columns":[],"rows":[
 
 ]},
-{"kind":"fence","columns":[],"rows":[
+{"kind":"fence","columns":["line"],"rows":[
 
 ]},
 {"kind":"area","columns":["id","cover","rings"],"rows":[

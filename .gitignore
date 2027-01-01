@@ -11,3 +11,5 @@ __pycache__/
 map/sl.pkl
 map/source.json
 map/laws.json
+map/sides.json
+map/shape.json
