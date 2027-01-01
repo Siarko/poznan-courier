@@ -28,7 +28,7 @@ export function carriageways(s) {
    reroute(i, r, gaps): the line of the route i of a list that may be longer than `lines`, or null when r, its course after the changes of streets, stays; gaps: the parts of the old line that were lost, or null */
 /* marks: [x, z, dx, dz] places in the middle of streets where links made by hand begin or end, so that the street has to be divided there */
 export function rewire({ E, lines, daily, signals }, edits, H, reroute = null, count = lines.length, marks = []) {
-  const olds = [], news = [], was = new Map(), points = new Map(); for (const e of edits) if (isCurve(e)) { const a = before(e), b = after(e); if (tunnelled(b)) continue; if (a?.points) { olds.push({ q: a, now: b?.type == 'line' ? null : b, xy: pathOf(a).xy, c: classOf(a) }); for (const p of a.points) was.set(p.id, p); } if (b && b.type != 'line') { news.push(b); for (const p of b.points) points.set(p.id, p); } }
+  const olds = [], news = [], was = new Map(), points = new Map(); for (const e of edits) if (isCurve(e)) { const a = before(e), b = after(e); if (tunnelled(b)) continue; if (a?.points) { olds.push({ q: a, now: b?.type == 'line' ? null : b, xy: pathOf(a).xy, c: classOf(a) }); for (const p of a.points) was.set(p.id, p); } if (b && b.type != 'line') { news.push({ ...b, id: e.id }); for (const p of b.points) points.set(p.id, p); } }
   for (const o of olds) o.box = boxOf(o.xy); const joints = edits.filter(e => isJunction(e) && !e.off && !e.gone);
 
   /* ---- old streets ---- */

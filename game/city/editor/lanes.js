@@ -22,7 +22,7 @@ export function createLanes({ meets, ready, get, top, ground, nearestOn, withPoi
     }); return l.some(Boolean) ? l : null;
   }
   function rejoined(id, q, coming) {
-    q.joins.forEach((j, e) => { if (!j) return; const p = q.points[e ? lastOf(q) : 0]; if (!ready(homeOf(p.x, p.z))) return; const l = plain(roadsAt(p, id, coming)), r = armsIn(l) < 3 && l.length && joinOf(q, e, j, toOthers(l)), joins = [q.joins[0] || null, q.joins[1] || null]; joins[e] = r ? { ...r.join, ...(j.fresh && { fresh: j.fresh }) } : null; if (r && joins[e].shape) { const y = p.y ?? ground(p.x, p.z), at = top(y, [q, ...l.map(o => o[1])]); if (joins[e].shape.fill.some(([x, z]) => at(x, z) > ground(x, z) + .3)) joins[e].shape = raise(joins[e].shape, at); } q = { ...q, joins, ends: r ? r.ends : q.ends }; });
+    q.joins.forEach((j, e) => { if (!j) return; const p = q.points[e ? lastOf(q) : 0]; if (!ready(homeOf(p.x, p.z))) return; const l = plain(roadsAt(p, id, coming)), r = armsIn(l) < 3 && l.length && joinOf({ ...q, id }, e, j, toOthers(l)), joins = [q.joins[0] || null, q.joins[1] || null]; joins[e] = r ? { ...r.join, ...(j.fresh && { fresh: j.fresh }) } : null; if (r && joins[e].shape) { const y = p.y ?? ground(p.x, p.z), at = top(y, [q, ...l.map(o => o[1])]); if (joins[e].shape.fill.some(([x, z]) => at(x, z) > ground(x, z) + .3)) joins[e].shape = raise(joins[e].shape, at); } q = { ...q, joins, ends: r ? r.ends : q.ends }; });
     const clean = { ...q }; if (!clean.ends?.some(Boolean)) delete clean.ends; if (!clean.joins.some(Boolean)) delete clean.joins; return clean;
   }
   /* streets that change, with their ends and joins as they will be, and those around that have to follow */

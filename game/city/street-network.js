@@ -1,6 +1,6 @@
 /* The streets that the traffic uses, with bus, tram and train routes and with changes made in the editor. Vehicles and routes for games share them. No three.js. */
 import { readStreets, readRoutes, turnRound } from './flow.js'; import { source, readData } from './data-source.js'; import { forTraffic, rewire, tilesUnder } from './network.js'; import { T, R, sampler, terrain, region } from './tile.js'; import { reopened } from './reopen.js'; import { isRule, isUse, isJoin, ruleStreets, placeIn } from './rules.js'; import { streetsUnderLaw, carryBans } from './laws.js'; import { streetLinks, streetMarks, isLinks, isSeam, trackLinks, followLinks, brokenBy } from './manual-links.js'; import { createRouter, streetsWeb, graphWeb } from './routing.js';
-import { transitOf, isTransit, courseOf, roundOf, spotOn, lineOf, heightsFrom, KIND } from './transit.js'; import { countGraph } from './graph-source.js'; import { Grid } from './signal-rules.js';
+import { isCurve, after } from './roads.js'; import { transitOf, isTransit, courseOf, roundOf, spotOn, lineOf, heightsFrom, KIND } from './transit.js'; import { countGraph } from './graph-source.js'; import { Grid } from './signal-rules.js';
 const { floor, abs, hypot, max, min } = Math;
 
 /* height of the ground under new streets, from the same files as the tiles */
