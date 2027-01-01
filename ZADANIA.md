@@ -57,5 +57,14 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 - Teren pochodzi z rzadkiej siatki. Lepszy byłby numeryczny model terenu z Geoportalu.
 - Wydajność mierzona tylko programowym rysowaniem, nie na prawdziwej karcie.
 
+## Drogi i ruch od nowa („pas do pasa”)
+Projekt zatwierdzony przez M 2027-01-02: https://claude.ai/artifact/PDexVy6udzqsqYruVdYC97. Etapy po kolei, bez czekania na ocenę każdego.
+1. Nawierzchnia z połączeń pasów, chodniki tylko z przekroju: zrobione (`paving.js`), narzędzie do łączenia dochodzi w etapie 2.
+2. Jeden tryb „Drogi”. Sprawdzian: Most Dworcowy zbudowany od zera w pustym świecie.
+3. Ruch po połączeniach, strzałki i linie zatrzymania.
+4. Przejmowanie skrzyżowań z mapy i ronda. Sprawdzian: Kaponiera.
+5. Cała mapa na nowej regule, usunięcie starego kodu. Najpierw zrzuty trudnych miejsc przed i po.
+6. Chodniki, przejścia i rowery na tych samych połączeniach.
+
 ## Zrobione
 Miasto, ruch, niszczenie, kurier, 50 modeli zabytków i mostów, mapa z 26.12.2026, detale, poziomy szczegółów (LOD).

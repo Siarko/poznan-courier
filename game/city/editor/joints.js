@@ -1,5 +1,5 @@
 /* Shapes of junctions worked out from all the streets that meet, for the editor and for map/shape.mjs. meets(point, coming): [[id, street, number of the point], …], nodeOf(id, junction, coming): the point, tracks(x, z): curves of tracks around, top(y, streets) gives the height of the surface at a place. No three.js. */
-import { DRIVEN, classOf, pathOf, piecesOf, lengths } from '../roads.js'; import { armOf, shapeOf, raise } from '../crossroads.js'; import { joinedAt } from './lanes.js';
+import { isBare, DRIVEN, classOf, pathOf, piecesOf, lengths } from '../roads.js'; import { armOf, shapeOf, raise } from '../crossroads.js'; import { joinedAt } from './lanes.js';
 const { min, max, abs } = Math, MEETS = 5, AHEAD = 70, cm = v => Math.round(v * 100) / 100; // classes that make a junction are below MEETS; metres of an arm that are looked at
 export function createJoints({ tracks = () => [], meets, nodeOf, top: topFor, ground }) {
   const sectionOf = (q, i, along) => { const l = q.sections, k = max(0, l.findLastIndex(s => { const n = q.points.findIndex(p => p.id == s.at); return along ? n <= i : n < i; })); return l[k]; }, isRoad = (q, s) => classOf(s.type ? s : q) < MEETS && s.type != 'line' && s.strips.some(k => DRIVEN.has(k.kind));
@@ -22,7 +22,7 @@ export function createJoints({ tracks = () => [], meets, nodeOf, top: topFor, gr
   const tracksOf = (j, nodes) => nodes.length > 1 && nodes.some(p => p.y != null) ? tracks(j.x, j.z).map(q => ({ line: pathOf(q).xy, w: q.sections[0].strips.reduce((n, s) => n + s.width, 0) / 2 })) : [];
   /* the shape for what meets there now, or null */
   function shaped(j, coming) {
-    const nodes = j.nodes.map(id => nodeOf(id, j, coming)).filter(Boolean); if (!nodes.length) return null; const mean = f => cm(nodes.reduce((s, p) => s + f(p), 0) / nodes.length), next = { ...j, x: mean(p => p.x), z: mean(p => p.z), nodes: nodes.map(p => p.id), spots: nodes.map(p => [cm(p.x), cm(p.z)]) }, r = shapeOf(next, armsOf(nodes, coming), withinOf(nodes, coming), tracksOf(next, nodes)); if (!r) return null; delete next.y; if (nodes.some(p => p.y != null)) next.y = mean(p => p.y ?? ground(p.x, p.z)); if (next.y == null) return { ...next, shape: r.shape };
+    const nodes = j.nodes.map(id => nodeOf(id, j, coming)).filter(Boolean); if (!nodes.length) return null; const mean = f => cm(nodes.reduce((s, p) => s + f(p), 0) / nodes.length), next = { ...j, x: mean(p => p.x), z: mean(p => p.z), nodes: nodes.map(p => p.id), spots: nodes.map(p => [cm(p.x), cm(p.z)]) }, r = shapeOf(next, armsOf(nodes, coming), withinOf(nodes, coming), tracksOf(next, nodes)); if (!r) return null; if (nodes.every(p => meets(p, coming).every(([id, q]) => isBare({ ...q, id })))) r.shape.bare = true; delete next.y; if (nodes.some(p => p.y != null)) next.y = mean(p => p.y ?? ground(p.x, p.z)); if (next.y == null) return { ...next, shape: r.shape };
     const top = topFor(next.y, [...new Map(nodes.flatMap(p => meets(p, coming)).map(([id, q]) => [id, q])).values()]);
     return { ...next, shape: r.shape.fill.some(([x, z]) => top(x, z) > ground(x, z) + .3) ? raise(r.shape, top) : r.shape };
   }
