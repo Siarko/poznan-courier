@@ -1,74 +1,170 @@
-import * as THREE from 'three'; import { curveOf } from '../manual-links.js';
-const { hypot, min, max } = Math, DOT = 12, ARC = 9, HOLD = [.17, .83], MOST = 6; // pixels; where on a curve its ends are held; the most bends
+import * as THREE from 'three'; import { curveOf, turned, sameEnd, seatsOf, isLinks, isSeam, isCut } from '../manual-links.js'; import { objects } from '../edits.js'; import { newId } from './names.js'; import { tellEnd } from './link-panel.js';
+const { hypot, min, max, abs, round } = Math, GRIP = 12, NEAR_END = 16, MOST = 6, REACH = 60, SNAP = 18, r2 = v => round(v * 100) / 100, r3 = v => round(v * 1000) / 1000; // pixels; the most bends; metres around the pointer where lines may be joined; pixels from which an end jumps to them
+export const INK = { end: '#ffcb47', bend: '#ffffff', dead: '#ff3b3b', port: '#ffffff', held: '#19c3f0' };
 
-/* The tool „Połączenia pasów”: at the chosen node of the network, or in its whole junction, curves from lane to lane are added, led elsewhere, bent and removed by hand (manual-links.js).
-   picked: the chosen curve; start: the end of a lane from which a new one is being led */
+/* Links between lanes (manual-links.js) as lines that are chosen, led elsewhere, bent, divided and removed. Works within „Wybierz”; the modes `link` (a new one) and `split` last until they are used.
+   A port is where a line may end: an end of a lane, as from `ends` in lane-links.js, or a seam: { seam: id, who, x, y, z, dx, dz: the way one drives there }.
+   picked: a piece, as from `pieces` in lane-links.js, or { seam: id } */
 export function createLinkTool({ network, rules, refresh, note, cam, city }) {
-  const kit = network.kit, K = () => city.scale; let on = false, tool = false, picked = null, bend = -1, start = null, held = null, live = null, parts = [], spots = [], of = null, ends = [], arcs = [];
-  const node = () => tool ? network.chosen?.node ?? null : null, J = () => network.joins, laneOf = q => network.form(q.line).lanes[q.lane], same = (a, b) => a.line == b.line && a.end == b.end && a.lane == b.lane, keyOf = q => [q.from, q.to].map(s => [s.line, s.end, s.lane].join()).join('>'), armOf = q => [q.who, q.line, q.end].join();
-  function look() { const e = node(); of = e; ends = e == null ? [] : J().ends(e); const seen = q => ends.some(s => same(s, q)); arcs = e == null ? [] : J().everything(e).filter(q => seen(q.from) && seen(q.to)); if (picked) { const k = picked; picked = arcs.find(q => keyOf(q) == k.key || q.both && keyOf({ from: q.to, to: q.from }) == k.key); if (picked) picked = Object.assign({ key: keyOf(picked) }, picked); else bend = -1; } }
-  const endOf = (s, into) => ends.find(q => same(q, s) && q.into == into), fits = (a, b) => a.into != b.into && a.who == b.who && a.line != b.line && (a.who == 'car' || a.e == b.e); // tracks are joined in their own node
+  const kit = network.kit, K = () => city.scale, J = () => network.joins, G = () => network.graph; let on = false, mode = null, picked = null, bend = -1, held = null, live = null, start = null, aim = null, parts = [], spots = [], later = null, tip = '';
+  const portKey = q => q.seam ? 'seam:' + q.seam : J().keyOf(q), keyOf = (a, b) => portKey(a) + '>' + portKey(b), seamOf = id => { const q = objects.get(id); return isSeam(q) ? q : null; }, laneOf = q => network.form(q.line).lanes[q.lane], nodeOf = q => (q.end ? G().to : G().from)[q.line], same = (a, b) => portKey(a) == portKey(b), flat = p => hypot(p[0][0] - p.at(-1)[0], p[0][2] - p.at(-1)[2]);
+  const endAt = (s, into) => J().ends(nodeOf(s)).find(q => q.into == into && same(q, s)) || null, whoOf = q => q.from.seam && q.to.seam ? seamOf(q.from.seam)?.who : J().whoOf(q), ownsSeam = q => q.from.seam || q.to.seam;
+  const seamPort = (id, into) => { const s = seamOf(id); return s && { seam: id, who: s.who, both: s.both, into, x: s.x, y: NaN, z: s.z, dx: s.dir[0], dz: s.dir[1] }; }, portOf = (s, into) => s.seam ? seamPort(s.seam, into) : endAt(s, into);
+  /* ends as curveOf wants them: a seam is left the other way than it is entered */
+  const away = (q, from) => q.seam && from ? { ...q, dx: -q.dx, dz: -q.dz } : q, curve = (a, b, bends) => curveOf(away(a, true), away(b, false), bends);
 
-  /* ---- changes ---- */
-  const back = l => l?.length ? l.map(([u, v]) => [1 - u, -v]).reverse() : undefined;
-  /* the links that lead from one way in, as [its lane, end of a lane, cuts, bends] */
-  const listOf = a => arcs.flatMap(q => [[q.from, q.to, q.bends], ...(q.both ? [[q.to, q.from, back(q.bends)]] : [])]).filter(([s]) => s.line == a.line && s.end == a.end && endOf(s, true)?.who == a.who).map(([s, t, bends]) => ({ from: endOf(s, true), to: endOf(t, false), cut: [s.cut, t.cut], bends })).filter(q => q.to);
-  /* change(list, from, to) for the lanes of a link, and for the way back when it leads both ways */
-  function write(name, pairs, change) {
-    const lists = new Map(), open = []; for (const [a, b, ...more] of pairs) { const k = armOf(a); if (!lists.has(k)) lists.set(k, { a, l: listOf(a) }); const o = lists.get(k); o.l = change(o.l, a, b, ...more); if (a.who == 'car' && a.e == b.e && o.l.some(q => q.to.line == b.line && q.to.end == b.end)) open.push([a.e, a.line, b.line]); }
-    rules.setLinks(name, [...lists.values()].map(({ a, l }) => { const outs = new Map(); for (const q of ends) if (!q.into && fits(a, q)) outs.has(armOf(q)) || outs.set(armOf(q), q); return { from: a, to: [...outs].map(([k, end]) => ({ end, lanes: l.filter(q => armOf(q.to) == k).map(q => [q.from.seat, q.to.seat, ...q.cut, q.bends]) })) }; }), open);
+  /* ---- what is chosen ---- */
+  const remember = q => ({ a: q.p[0].slice(), b: q.p.at(-1).slice(), key: q.key, both: q.both }), gone = (q, x, z) => hypot(q[0] - x[0], q[2] - x[2]);
+  function look() {
+    if (!picked || !J()) return; if (picked.seam) { if (!seamOf(picked.seam)) picked = null; return; }
+    const { a, b, key } = picked.was || remember(picked), back = key.split('>').reverse().join('>'), x = (a[0] + b[0]) / 2, z = (a[2] + b[2]) / 2, l = J().piecesNear(x, z, hypot(a[0] - b[0], a[2] - b[2]) / 2 + 70); let q = l.find(q => q.key == key) || l.find(q => q.both && q.key == back);
+    if (q && gone(a, q.p[0]) + gone(b, q.p.at(-1)) > 40 && gone(a, q.p.at(-1)) + gone(b, q.p[0]) > 40) q = null; if (!q) { let d = 3; for (const o of l) { const v = gone(a, o.p[0]) + gone(b, o.p.at(-1)); if (v < d) { d = v; q = o; } } }
+    picked = q ? { ...q, was: remember(q) } : null; if (!held && !(picked?.bends?.length > bend)) bend = -1;
   }
-  const twice = (a, b) => !laneOf(a).dir && !laneOf(b).dir, both = (a, b, ...more) => [[a, b, ...more], ...(twice(a, b) ? [[endOf(b, true), endOf(a, false), ...more.map(back)]] : [])];
-  const without = (l, a, b) => l.filter(q => !(same(q.from, a) && same(q.to, b))), pair = q => [endOf(q.from, true), endOf(q.to, false)];
-  function add(a, b) { if (a.into != true) [a, b] = [b, a]; if (arcs.some(q => same(q.from, a) && same(q.to, b) || q.both && same(q.from, b) && same(q.to, a))) { pickKey(a, b); return; } write('Połączenie pasów', both(a, b), (l, a, b) => [...without(l, a, b), { from: a, to: b, cut: [a.cut, b.cut] }]); pickKey(a, b); }
-  const pickKey = (a, b) => { picked = { key: keyOf({ from: a, to: b }) }; bend = -1; start = null; paint(); refresh(); };
-  function drop(q = picked) { const [a, b] = pair(q); picked = null; write('Usunięcie połączenia pasów', q.both ? both(a, b) : [[a, b]], without); paint(); refresh(); }
-  function lead(q, a, b) { const [c, d] = pair(q); if (arcs.some(o => o.key != q.key && same(o.from, a) && same(o.to, b))) return note('Te pasy są już połączone.'); const pairs = [...(q.both ? both(c, d) : [[c, d]]).map(p => [...p, 0]), ...both(a, b).map(p => [...p, 1])]; write('Przepięcie połączenia', pairs, (l, a, b, fresh) => fresh ? [...without(l, a, b), { from: a, to: b, cut: [a.cut, b.cut] }] : without(l, a, b)); pickKey(a, b); }
-  function shape(q, bends) { const [a, b] = pair(q); write('Kształt połączenia', q.both ? both(a, b, bends) : [[a, b, bends]], (l, a, b, bends) => l.map(o => same(o.from, a) && same(o.to, b) ? { ...o, bends } : o)); paint(); refresh(); }
-  function restore(list) { const arms = new Map(list.map(q => [armOf(q), q])); if (arms.size) rules.setLinks('Zwykłe połączenia', [...arms.values()].map(from => ({ from, to: null }))); paint(); refresh(); }
-  const handMade = () => [...new Map(ends.filter(q => q.into && rules.linksRule(q.who, q.line, q.d)).map(q => [armOf(q), q])).values()];
+  function choose(q) { if (q && network.chosen) network.choose(null); picked = q; bend = -1; paint(); refresh(); }
+  /* by its ports, right after a change */
+  const chooseBy = (a, b) => choose({ was: { a: [a.x, 0, a.z], b: [b.x, 0, b.z], key: keyOf(a, b) } });
+
+  /* ---- changes: links that go from lane to lane are lists of their way in, those with seams belong to the seams ---- */
+  function change(name, work, open = []) {
+    const lists = new Map(), more = new Map(), arm = q => [q.who, q.line, q.end].join(), seam = id => { if (!more.has(id)) { const q = seamOf(id); more.set(id, { ...q, in: [...q.in], out: [...q.out] }); } return more.get(id); };
+    const list = a => { const k = arm(a); if (!lists.has(k)) { const l = [], put = (s, t, bends) => { if (s.line != a.line || s.end != a.end) return; const from = endAt(s, true), to = endAt(t, false); if (from?.who == a.who && to) l.push({ from, to, cut: [s.cut, t.cut], bends }); }; for (const q of J().everything(a.e)) if (!q.via) { put(q.from, q.to, q.bends); if (q.both) put(q.to, q.from, turned(q.bends)); } lists.set(k, { a, l }); } return lists.get(k); };
+    const entry = (q, into, bends) => ({ end: tidy(rules.endOf(q, into)), seat: q.seat, cut: round(q.cut * 10) / 10, bends, ...(twice(q) && { back: back(q, into) }) }), back = (q, into) => { const o = endAt(q, !into); return o ? { end: tidy(rules.endOf(o, !into)), seat: o.seat } : undefined; }, tidy = e => JSON.parse(JSON.stringify(e)), fits = (e, q, into) => e.end && e.seat == q.seat && sameEnd(e.end, rules.endOf(q, into));
+    const one = { del(a, b) { const o = list(a); o.l = o.l.filter(q => !(same(q.from, a) && same(q.to, b))); }, add(a, b, bends) { this.del(a, b); list(a).l.push({ from: a, to: b, cut: [a.cut, b.cut], bends }); if (a.who == 'car' && a.e == b.e) open.push([a.e, a.line, b.line]); } };
+    const ops = {
+      seam, drop: id => more.set(id, null), make(q) { more.set(q.id, q); },
+      del(a, b) { if (b.seam) { const s = seam(b.seam); s.in = s.in.filter(e => a.seam ? e.seam != a.seam : !fits(e, a, true)); } else if (a.seam) { const s = seam(a.seam); s.out = s.out.filter(e => !fits(e, b, false)); } else { one.del(a, b); if (twice(a) && twice(b)) { const c = endAt(b, true), d = endAt(a, false); if (c && d) one.del(c, d); } } },
+      add(a, b, bends) { const l = bends?.length ? bends.map(p => p.map(r3)) : undefined; if (!a.seam) list(a); if (b.seam || a.seam) this.del(a, b); if (b.seam) seam(b.seam).in.push(a.seam ? { seam: a.seam, bends: l } : entry(a, true, l)); else if (a.seam) seam(a.seam).out.push(entry(b, false, l)); else { one.add(a, b, l); if (twice(a) && twice(b)) { const c = endAt(b, true), d = endAt(a, false); if (c && d) one.add(c, d, turned(l)); } } },
+    }; work(ops);
+    /* a seam that nothing comes to and nothing leaves is over */
+    for (const [id, q] of more) if (q) { const after = [...objects.values()].filter(isSeam).map(s => more.has(s.id) ? more.get(s.id) : s).some(s => s?.in.some(e => e.seam == id)); if (!q.in.length && !q.out.length && !after) more.set(id, null); }
+    const ways = [...lists.values()].map(({ a, l }) => { const outs = new Map(), k = q => [q.line, q.end].join(); for (const q of J().ends(a.e)) if (!q.into && q.who == a.who && (q.line != a.line || q.end != a.end) && (a.who == 'car' || q.e == a.e)) outs.has(k(q)) || outs.set(k(q), q); for (const q of l) outs.has(k(q.to)) || outs.set(k(q.to), q.to); return { from: a, to: [...outs].map(([key, end]) => ({ end, lanes: l.filter(q => k(q.to) == key).map(q => [q.from.seat, q.to.seat, ...q.cut, q.bends]) })) }; });
+    rules.setLinks(name, ways, open, more);
+  }
+  const twice = q => q.seam ? !!seamOf(q.seam)?.both : !laneOf(q).dir, ports = q => [portOf(q.from, true), portOf(q.to, false)];
+  function connect(a, b, name = 'Nowe połączenie') { if (a.seam && a.seam == b.seam) return; change(name, o => o.add(a, b)); chooseBy(a, b); }
+  function lead(q, a, b) { const [c, d] = ports(q); if (!c || !d || same(a, c) && same(b, d)) return; const l = J().piecesNear(a.x, a.z, REACH); if (l.some(o => o.key == keyOf(a, b))) { note('Te linie są już połączone.'); return paint(); } change('Przepięcie połączenia', o => { o.del(c, d); o.add(a, b); }); chooseBy(a, b); }
+  function remove() {
+    if (!picked) return false; if (picked.seam) return heal(picked.seam); const q = picked, [a, b] = ports(q); if (!a || !b) return false;
+    if (bend >= 0 && q.bends?.[bend]) { const l = q.bends.filter((_, i) => i != bend); bend = -1; shape(q, l); return true; } choose(null); change('Usunięcie połączenia', o => o.del(a, b)); paint(); refresh(); return true;
+  }
+  function shape(q, bends) { const [a, b] = ports(q), at = bend; if (!a || !b) return; change('Kształt połączenia', o => { o.del(a, b); o.add(a, b, bends); }); chooseBy(a, b); bend = at < (bends?.length || 0) ? at : -1; paint(); refresh(); }
+  /* places on a curve that is being divided, and its bends on both sides of them */
+  function split(q, x, z) {
+    const [a, b] = ports(q); if (!a || !b) return; let d = 1e9, k = 1, t = 0; q.p.forEach((v, i) => { if (!i) return; const u = q.p[i - 1], X = v[0] - u[0], Z = v[2] - u[2], s = min(1, max(0, ((x - u[0]) * X + (z - u[2]) * Z) / (X * X + Z * Z || 1))), e = hypot(u[0] + X * s - x, u[2] + Z * s - z); if (e < d) { d = e; k = i; t = s; } });
+    const u = q.p[k - 1], v = q.p[k], L = hypot(v[0] - u[0], v[2] - u[2]) || 1, P = [u[0] + (v[0] - u[0]) * t, NaN, u[2] + (v[2] - u[2]) * t], id = 'u:' + newId(), s = { id, kind: 'seam', who: whoOf(q), x: r2(P[0]), z: r2(P[2]), dir: [r3((v[0] - u[0]) / L), r3((v[2] - u[2]) / L)], ...(q.both && { both: true }), in: [], out: [] };
+    if (min(gone(P, q.p[0]), gone(P, q.p.at(-1))) < 1) return note('Podział musi być dalej od końca linii.'); const before = [], after = []; for (const p of q.bends || []) { const c = placeOf(q.p, p), i = q.p.reduce((n, o, i) => gone(o, c) < gone(q.p[n], c) ? i : n, 0); (i < k ? before : after).push(c); } const rel = (A, B, l) => l.map(c => bendAt([A, B], c[0], c[2]));
+    change('Podział połączenia', o => { o.del(a, b); o.make(s); const here = { seam: id, who: s.who }; objects.set(id, s); o.add(a, here, rel(q.p[0], P, before)); o.add(here, b, rel(P, q.p.at(-1), after)); objects.delete(id); }); mode = null; choose({ seam: id });
+  }
+  /* the lines on both sides of a seam become one again */
+  function heal(id) {
+    const s = seamOf(id); if (!s) return false; const sides = J().piecesNear(s.x, s.z, 250), into = sides.filter(q => q.to.seam == id), out = sides.filter(q => q.from.seam == id); choose(null);
+    change('Usunięcie podziału', o => { const all = l => l.map(q => [q, ports(q)]).filter(([, [a, b]]) => a && b), A = all(into), B = all(out); for (const [, [a, b]] of [...A, ...B]) o.del(a, b); for (const [p, [a]] of A) for (const [q, [, b]] of B) { const l = [...(p.bends || []).map(v => placeOf(p.p, v)), [s.x, 0, s.z], ...(q.bends || []).map(v => placeOf(q.p, v))].slice(0, MOST); if (!(a.seam && a.seam == b.seam)) o.add(a, b, l.map(c => bendAt([p.p[0], q.p.at(-1)], c[0], c[2]))); } o.drop(id); }); paint(); refresh(); return true;
+  }
+  const headed = (s, x, z) => { const l = J().piecesNear(s.x, s.z, 250), a = l.find(q => q.to.seam == s.id), b = l.find(q => q.from.seam == s.id), A = a?.p[0], B = b?.p.at(-1); if (!A && !B) return s.dir; const X = (B ? B[0] : x) - (A ? A[0] : x), Z = (B ? B[2] : z) - (A ? A[2] : z), L = hypot(X, Z); return L < .5 ? s.dir : [r3(X / L), r3(Z / L)]; };
+  function moveSeam(id, x, z) { change('Przesunięcie podziału', o => { const s = o.seam(id), dir = headed(seamOf(id), x, z); Object.assign(s, { x: r2(x), z: r2(z), dir }); }); choose({ seam: id }); }
+
+  /* ---- dividing a line of the map, which needs the network to be counted ---- */
+  function cut(at, then = null, name = 'Podział linii') { const g = G(), way = g.ids[g.way[at.line]], id = 'u:' + newId(); rules.setLinks(at.quiet ? null : name, [], [], new Map([[id, { id, kind: 'cut', way, x: r2(at.cx), z: r2(at.cz) }]])); mode = null; if (then) later = then; paint(); refresh(); }
+  const cutAt = e => { const g = G(); return [...objects.values()].find(q => isCut(q) && hypot(q.x - g.X[e], q.z - g.Z[e]) < .5) || null; };
+  function uncut(e) { const q = cutAt(e); if (!q) return false; if (J().pieces(e).some(p => p.own) || J().stubs(e).length) { note('Tu kończą się zmienione połączenia. Usuń je albo przywróć przed usunięciem podziału.'); return true; } network.choose(null); rules.remove([q.id], 'Usunięcie podziału'); return true; }
+
+  /* ---- back to the usual links ---- */
+  function restore(arms) {
+    const drop = new Map(), seams = new Set(), all = [...objects.values()], known = e => all.some(q => isLinks(q) && drop.has(q.id) && sameEnd(q.from, e)); for (const q of arms) for (const o of all) if (isLinks(o) && o.who == q.who && sameEnd(o.from, rules.endOf(q, true))) drop.set(o.id, null); if (picked && ownsSeam(picked)) for (const s of [picked.from, picked.to]) if (s?.seam) seams.add(s.seam); if (picked?.seam) seams.add(picked.seam);
+    for (let n = -1; n != drop.size + seams.size;) { n = drop.size + seams.size; for (const s of all) if (isSeam(s)) { if (!seams.has(s.id) && (s.in.some(e => e.seam ? seams.has(e.seam) : known(e.end)) || all.some(t => isSeam(t) && seams.has(t.id) && t.in.some(e => e.seam == s.id)))) seams.add(s.id); if (seams.has(s.id)) for (const o of all) if (isLinks(o) && o.who == s.who && [...s.in.map(e => e.end), ...(s.both ? s.out.map(e => e.back?.end) : [])].some(e => e && sameEnd(o.from, e))) drop.set(o.id, null); } }
+    for (const id of seams) drop.set(id, null); if (drop.size) { choose(null); rules.setLinks('Zwykłe połączenia', [], [], drop); } paint(); refresh();
+  }
+  const wayIn = q => q?.seam ? [] : [q?.from.seam ? null : endAt(q.from, true), q?.both && !q.to.seam ? endAt(q.to, true) : null].filter(Boolean), place = q => { const e = q?.seam ? null : q.from.seam ? q.to.seam ? null : nodeOf(q.to) : nodeOf(q.from); return e == null ? [] : J().ends(e).filter(q => q.into); };
+  const touched = arms => arms.some(q => rules.linksRule(q.who, q.line, q.d));
 
   /* ---- picture ---- */
-  const height = (x, y, z) => (Number.isNaN(y) ? network.ground(x, z) : y) + .5, along = (p, t) => { let L = 0; const l = p.map((c, i) => L += i ? hypot(c[0] - p[i - 1][0], c[2] - p[i - 1][2]) : 0), s = L * t; let i = 1; while (i < p.length - 1 && l[i] < s) i++; const v = (s - l[i - 1]) / (l[i] - l[i - 1] || 1), a = p[i - 1], b = p[i]; return [a[0] + (b[0] - a[0]) * v, a[1] + (b[1] - a[1]) * v, a[2] + (b[2] - a[2]) * v]; };
-  const at = ([x, y, z]) => [x * K(), height(x, y, z) * K(), z * K()], chord = q => { const a = q.p[0], b = q.p.at(-1); return { a, X: b[0] - a[0], Z: b[2] - a[2] }; }, placeOf = (q, [u, v]) => { const { a, X, Z } = chord(q); return [a[0] + X * u - Z * v, NaN, a[2] + Z * u + X * v]; }, bendAt = (q, x, z) => { const { a, X, Z } = chord(q), D = X * X + Z * Z || 1, p = x - a[0], r = z - a[2]; return [(p * X + r * Z) / D, (r * X - p * Z) / D]; };
+  const height = (x, y, z) => (Number.isNaN(y) ? network.ground(x, z) : y) + .5, at = ([x, y, z]) => [x * K(), height(x, y, z) * K(), z * K()], chord = p => { const a = p[0], b = p.at(-1); return { a, X: b[0] - a[0], Z: b[2] - a[2] }; }, bendAt = (p, x, z) => { const { a, X, Z } = chord(p), D = X * X + Z * Z || 1, u = x - a[0], v = z - a[2]; return [(u * X + v * Z) / D, (v * X - u * Z) / D]; };
+  function placeOf(p, [u, v]) { const { a, X, Z } = chord(p); return [a[0] + X * u - Z * v, NaN, a[2] + Z * u + X * v]; }
+  const levelOf = q => network.levelOf(q), heightOn = (P, x, z) => { let d = 1e9, y = NaN; for (const p of P) { const v = hypot(p[0] - x, p[2] - z); if (v < d) { d = v; y = p[1]; } } return y; };
   function paint() {
-    kit.drop(parts); parts = []; spots = []; if (!on || node() == null || !J()) return; look(); const b = kit.bag(), dots = [], out = live?.link, dot = (p, size, ink, more) => { dots.push({ at: at(p), size, who: 127, ink }); if (more) spots.push({ at: at(p), ...more }); };
-    for (const q of arcs) if (!picked || q.p != picked.p) network.bridge(b, q, q.own ? 2 : 0, .8); if (picked && !out) network.bridge(b, picked, 1, 3); if (out) network.bridge(b, out, 1, 3);
-    const used = new Set(arcs.flatMap(q => [keyOf({ from: q.from, to: q.from }), ...(q.both ? [keyOf({ from: q.to, to: q.to })] : [])])), wanted = held?.from || start, twin = new Set();
-    for (const q of ends) { const k = [q.line, q.end, q.lane].join(), idle = q.into && !used.has(keyOf({ from: q, to: q })), able = wanted && (fits(wanted, q)); spots.push({ at: at([q.x, q.y, q.z]), end: q }); if (twin.has(k) && !able) continue; twin.add(k); dot([q.x, q.y, q.z], able ? 9 : same(q, wanted || {}) ? 9 : wanted ? 4 : 6, idle ? '#ff3b3b' : able ? '#ffffff' : q.into ? '#43e08a' : '#58a8ff'); }
-    if (picked) { const q = out || picked; HOLD.forEach((t, i) => dot(along(q.p, t), 7, '#ffcb47', { hold: i })); (q.bends || []).forEach((v, i) => dot(placeOf(q, v), i == bend ? 8 : 6, i == bend ? '#19c3f0' : '#ffffff', { bend: i })); if (!q.bends?.length) dot(along(q.p, .5), 6, '#ffffff', { bend: -1 }); }
+    network.calm = on && !!(picked || mode || held); kit.drop(parts); parts = []; spots = []; tip = ''; if (!on || !J() || !G()) return; look(); const b = kit.bag(), dots = [], dot = (p, size, ink, more, square) => { dots.push({ at: at(p), size, who: square ? 255 : 127, ink }); if (more) spots.push({ at: at(p), ...more }); };
+    if (picked?.seam) { const s = seamOf(picked.seam), P = seamSpot(s); if (live?.seam) { for (const q of live.pieces) network.bridge(b, q, 1, 3); dot([live.seam.x, P[1], live.seam.z], 9, INK.end, null, true); } else { for (const q of J().piecesNear(s.x, s.z, 250)) if (q.from.seam == s.id || q.to.seam == s.id) network.bridge(b, q, 0, 2); dot(P, 9, INK.end, { seam: s.id }, true); } }
+    else if (picked) { const q = live?.link || picked, P = network.placesOf(q), moving = held?.hold; network.bridge(b, q, 1, 3); [0, 1].forEach(i => { if (moving === i) return; const s = i ? q.to : q.from; dot(i ? P.at(-1) : P[0], 8, INK.end, { hold: i }, !!s.seam); }); (q.bends || []).forEach((v, i) => { const p = placeOf(q.p, v); p[1] = heightOn(P, p[0], p[2]); dot(p, 6.5, i == bend ? INK.held : INK.bend, { bend: i }); }); }
+    else if (live?.link) network.bridge(b, live.link, 1, 3);
+    /* ends of the chosen lane, from which a new line may be led */
+    const q = network.chosen; if (!picked && !mode && q?.line != null && !q.lines && !q.link) { const f = network.form(q.line), n = q.lane ?? (f.lanes.length == 1 ? 0 : null); if (n != null) for (const end of [0, 1]) for (const e of [true, false].map(into => endAt({ line: q.line, end, lane: n }, into)).filter(Boolean).slice(0, 1)) dot([e.x, levelOf(e), e.z], 7, INK.end, { from: e }); }
+    for (const o of live?.ports || []) dot([o.x, levelOf(o), o.z], o == live.onto ? 11 : 6, o == live.onto ? INK.end : INK.port, null, !!o.seam); if (start && !live) dot([start.x, start.level, start.z], 9, INK.end); if (live?.aim) dot([live.aim.x, live.aim.level, live.aim.z], 8, INK.end, null, !!live.aim.line);
     parts = [...kit.meshes(b, kit.chosenLines, kit.chosenArrows, 21), ...kit.dotsOf(dots, 26)];
   }
+  const seamSpot = s => { for (const q of J().piecesNear(s.x, s.z, 250)) { if (q.to.seam == s.id) return network.placesOf(q).at(-1); if (q.from.seam == s.id) return network.placesOf(q)[0]; } return [s.x, NaN, s.z]; };
   const M = new THREE.Matrix4(), matrix = () => { cam.updateMatrixWorld(); return M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).elements; };
-  function spotAt(p, ok = () => true) { const m = matrix(); let best = null, d = DOT; for (const o of spots) { if (!ok(o)) continue; const s = kit.screen(m, ...o.at); if (!s) continue; const v = hypot(s[0] - p.x, s[1] - p.y) - (o.end ? 0 : 2); if (v < d) { d = v; best = o; } } return best; }
-  function arcAt(p) { const m = matrix(); let best = null, d = ARC; for (const q of arcs) for (let i = 1; i < q.p.length; i++) { const s = kit.screen(m, ...at(q.p[i - 1])), e = kit.screen(m, ...at(q.p[i])); if (!s || !e) continue; const dx = e[0] - s[0], dy = e[1] - s[1], t = min(1, max(0, ((p.x - s[0]) * dx + (p.y - s[1]) * dy) / (dx * dx + dy * dy || 1))), v = hypot(s[0] + dx * t - p.x, s[1] + dy * t - p.y) - (keyOf(q) == picked?.key ? 2 : 0); if (v < d) { d = v; best = q; } } return best; }
-  const curve = (a, b, bends) => ({ from: a, to: b, turn: 0, bends, p: curveOf(a, b, bends) });
+  function spotAt(p) { const m = matrix(); let best = null, d = GRIP; for (const o of spots) { const s = kit.screen(m, ...o.at); if (!s) continue; const v = hypot(s[0] - p.x, s[1] - p.y); if (v < d) { d = v; best = o; } } return best; }
 
-  return {
-    get tool() { return tool; }, get picked() { return picked; }, get held() { return !!held; }, get start() { return start; }, get ends() { return ends; }, get arcs() { return arcs; }, get bend() { return bend; }, node, handMade, endOf, paint, idle: () => ends.filter(q => q.into && !arcs.some(o => same(o.from, q) || o.both && same(o.to, q))),
-    show(v) { on = v; if (!v) { tool = false; picked = start = held = live = null; } paint(); }, setTool(v) { tool = v; network.plain = v; picked = start = held = live = null; bend = -1; paint(); },
-    /* a press of the mouse; true when it is meant for the tool */
-    grab(p) {
-      if (!tool || node() == null) return false; if (of != node()) paint(); const s = spotAt(p); if (s?.hold != null) held = { hold: s.hold, link: picked }; else if (s?.bend != null) held = { bend: s.bend, link: picked }; else if (s?.end) { const q = start && spotAt(p, o => o.end && fits(start, o.end)); held = { from: s.end, onto: q?.end || null }; } else { const q = arcAt(p); if (!q) return false; if (keyOf(q) == picked?.key) held = { arc: true, link: picked }; else held = { pick: q }; } held.p = p; return true;
+  /* ---- where a line may be joined ---- */
+  let around = { x: 1e9, z: 0, l: [] }; const nearest = (p, l) => { const m = matrix(); let best = null, d = SNAP; for (const o of l) { const s = kit.screen(m, ...at([o.x, levelOf(o), o.z])); if (!s) continue; const v = hypot(s[0] - p.x, s[1] - p.y); if (v < d) { d = v; best = o; } } return best; };
+  function portsNear(x, z) { if (around.g == G() && around.turn == network.turn && hypot(around.x - x, around.z - z) < 12) return around.l; const l = J().endsNear(x, z, REACH); for (const s of objects.values()) if (isSeam(s) && hypot(s.x - x, s.z - z) < REACH) l.push(seamPort(s.id, true), seamPort(s.id, false)); around = { g: G(), turn: network.turn, x, z, l }; return l; }
+  /* a place in the middle of a lane, which would be divided there */
+  function middle(p, m, who, apart) { const q = network.under(p); if (q?.line == null) return null; const f = network.form(q.line), n = q.lane ?? 0, lane = f.lanes[n]; if (f.square || !lane || f.own) return null; const w = J().whoOf({ line: q.line, lane: n }); if (!w || who && w != who || apart && apart.line == q.line) return null; const s = network.nearOn(q.line, n, p); return s && s.from > 4 && s.to > 4 ? { ...s, line: q.line, lane: n, who: w } : null; }
+  /* the other end of a line that is held at `a`; into: what it lacks is a place where lines come from */
+  const fit = (a, o) => a.into != o.into && a.who == o.who && !(a.line != null && a.line == o.line && a.end == o.end) && !(a.seam && a.seam == o.seam);
+  const nameOf = (o, verb) => `${verb}: ${tellEnd(network, o)}`;
+
+  const editable = q => !!(J().whoOf(q) || whoOf(q)); let last = null, wanted = null; /* the link that „Podziel” was asked for */
+  const toSplit = p => { const l = network.heap(p); return l.find(q => q.piece && q.piece.key == wanted?.key) || (l[0]?.piece && editable(l[0].piece) ? l[0] : null); };
+
+  const api = {
+    get picked() { return picked; }, get held() { return !!held; }, get bend() { return bend; }, get mode() { return mode; }, get start() { return start; }, get tip() { return tip; }, get live() { return live; }, get waits() { return !!later; }, get own() { return !!(picked || mode || later); }, paint, choose, endAt, ports, whoOf, seamOf, split, cutAt, uncut, connect, portsNear,
+    show(v) { on = v; if (!v) { mode = null; picked = start = held = live = null; } paint(); },
+    /* link: a new line, split: dividing one, null: neither */
+    setMode(v) { mode = v; wanted = v == 'split' ? picked : null; start = held = live = null; if (v) { picked = null; bend = -1; } paint(); },
+    /* the network was counted anew: what waited for a cut goes on */
+    counted() { around.g = null; const f = later; later = null; if (f) f(); paint(); },
+    grab(p, m, pick) {
+      if (!J() || network.busy) return false; if (mode == 'split') { held = { split: true, p }; return true; }
+      if (mode == 'link') { const o = this.seek(p, m, start); held = { fresh: true, p, from: start || o, second: !!start }; return true; }
+      const s = spotAt(p); if (s) { held = s.hold != null ? { hold: s.hold, link: picked } : s.bend != null ? { bend: s.bend, link: picked } : s.seam ? { seam: s.seam } : { fresh: true, from: { ...s.from, level: levelOf(s.from) } }; held.p = p; return true; }
+      const q = pick; if (q?.stub) { const e = endAt(q.stub, true) || endAt(q.stub, false); if (!e) return false; held = { fresh: true, from: { ...e, level: levelOf(e) }, p }; return true; }
+      if (q?.seam) { held = { seam: q.seam, p, pick: true }; return true; } if (!q?.piece) return false;
+      if (!editable(q.piece)) return false; held = picked && network.heap(p).some(o => o.piece?.key == picked.key) ? { arc: true, link: picked, p } : { take: q.piece, p }; return true;
     },
+    /* what a new line would begin or end at: a port, or a place in the middle of a lane */
+    seek(p, m, from) { const l = portsNear(m.x, m.z).filter(o => !from || roles(from).some(a => fit(a, o))), o = nearest(p, l); if (o) return { ...o, level: levelOf(o), port: o }; return middle(p, m, from?.who, from); },
+    /* the pointer moves without a button */
+    hover(p, m) { if (!mode || held || network.busy || !J()) return; if (mode == 'split') { const q = toSplit(p), s = q ? network.nearOnPiece(q.piece, p) : middle(p, m); live = s ? { aim: { ...s, line: 1 } } : null; paint(); tip = s ? 'Podziel tutaj' : 'Wskaż miejsce na linii'; return; } const o = this.seek(p, m, start); live = { aim: o, ports: start ? portsNear(m.x, m.z).filter(q => roles(start).some(a => fit(a, q))) : null, link: start ? preview(start, o, m) : null }; paint(); tip = start ? o ? nameOf(o, 'Połącz') : 'Wskaż koniec połączenia' : o ? nameOf(o, 'Zacznij') : 'Wskaż początek połączenia'; },
     drag(p, m) {
-      if (!held || !held.moved && hypot(p.x - held.p.x, p.y - held.p.y) < 4) return; held.moved = true; if (held.pick) return;
-      if (held.from) { const o = spotAt(p, o => o.end && [held.from, endOf(held.from, !held.from.into)].some(q => q && fits(q, o.end))); if (o) { if (!fits(held.from, o.end)) held.from = endOf(held.from, !held.from.into); held.onto = o.end; } else held.onto = null; const q = held.onto || { ...held.from, x: m.x, y: NaN, z: m.z, dx: held.from.dx, dz: held.from.dz }; live = { link: held.from.into ? curve(held.from, q) : curve(q, held.from) }; if (!held.onto) live.link.p = held.from.into ? [[held.from.x, held.from.y, held.from.z], [m.x, NaN, m.z]] : [[m.x, NaN, m.z], [held.from.x, held.from.y, held.from.z]]; return paint(); }
-      const q = held.link; if (held.hold != null) { const [a, b] = pair(q), stay = held.hold ? a : b, o = spotAt(p, o => o.end && fits(stay, o.end)); held.onto = o?.end || null; const to = o?.end; live = { link: to ? curve(held.hold ? a : to, held.hold ? to : b) : { ...q, bends: null, p: held.hold ? [q.p[0], [m.x, NaN, m.z]] : [[m.x, NaN, m.z], q.p.at(-1)] } }; return paint(); }
-      const v = bendAt(q, m.x, m.z); if (held.bend == null || held.bend < 0) { const l = q.bends || []; if (l.length >= MOST) return; let k = l.findIndex(o => o[0] > v[0]); if (k < 0) k = l.length; held.list = [...l.slice(0, k), v, ...l.slice(k)]; held.bend = k; } else held.list = (held.list || q.bends).map((o, i) => i == held.bend ? v : o); bend = held.bend; const [a, b] = [q.from, q.to].map((s, i) => endOf(s, !i)); live = { link: curve({ ...a, cut: q.from.cut }, b, held.list) }; paint();
+      if (!held || !held.moved && hypot(p.x - held.p.x, p.y - held.p.y) < 4) return; held.moved = true;
+      /* a line that was not chosen yet is chosen and moved at once */
+      if (held.take) { const q = held.take; picked = { ...q, was: remember(q) }; bend = -1; if (network.chosen) network.choose(null); const P = network.placesOf(q), s = kit.screen(matrix(), ...at(P[0])), e = kit.screen(matrix(), ...at(P.at(-1))), near = [s, e].map(s => s ? hypot(s[0] - held.p.x, s[1] - held.p.y) : 1e9), i = near[0] < near[1] ? 0 : 1; held = { ...(near[i] < NEAR_END ? { hold: i } : { arc: true }), link: picked, p: held.p, moved: true }; }
+      if (held.split) return; if (held.pick) { picked = { seam: held.seam }; held.pick = false; }
+      if (held.fresh) { if (!held.from) return; const o = this.seek(p, m, held.from), l = portsNear(m.x, m.z).filter(q => roles(held.from).some(a => fit(a, q))); held.onto = o; picked = null; live = { ports: l, onto: o?.port, aim: o?.port ? null : o, link: preview(held.from, o, m) }; paint(); tip = o ? nameOf(o, 'Połącz') : 'Upuść na końcu innej linii'; return; }
+      if (held.seam) { const s = seamOf(held.seam), dir = headed(s, m.x, m.z), pos = { x: m.x, z: m.z, y: NaN, dx: dir[0], dz: dir[1] }; live = { seam: pos, pieces: J().piecesNear(s.x, s.z, 250).filter(q => q.from.seam == s.id || q.to.seam == s.id).map(q => { const [a, b] = ports(q), here = { ...pos, seam: s.id }; return { ...q, of: null, loose: true, p: q.from.seam == s.id ? curve(here, b, q.bends) : curve(a, here, q.bends) }; }) }; paint(); tip = 'Przesuń podział'; return; }
+      const q = held.link; if (held.hold != null) { const [a, b] = ports(q); if (!a || !b) return; const stay = held.hold ? a : b, l = portsNear(m.x, m.z).filter(o => fit(stay, o)), o = nearest(p, l), mid = o ? null : middle(p, m, stay.who, stay); held.onto = o ? { ...o, port: o } : mid; const to = o || (mid ? { ...mid, y: NaN, dx: 0, dz: 0 } : { x: m.x, y: NaN, z: m.z }), ends = held.hold ? [a, to] : [to, b]; live = { ports: l, onto: o, aim: mid, link: { ...q, of: null, loose: true, bends: null, p: o ? curve(...ends) : ends.map(e => [e.x, e.y, e.z]) } }; paint(); tip = o || mid ? nameOf(o || mid, 'Podłącz') : 'Upuść na końcu innej linii'; return; }
+      const v = bendAt(q.p, m.x, m.z); if (held.bend == null) { const l = q.bends || []; if (l.length >= MOST) { tip = `Najwyżej ${MOST} zgięć`; return; } let k = l.findIndex(o => o[0] > v[0]); if (k < 0) k = l.length; held.list = [...l.slice(0, k), v, ...l.slice(k)]; held.bend = k; } else held.list = (held.list || q.bends).map((o, i) => i == held.bend ? v : o); bend = held.bend; const [a, b] = ports(q); if (!a || !b) return; live = { link: { ...q, of: null, loose: ownsSeam(q) || undefined, bends: held.list, p: curve(a, b, held.list) } }; paint(); tip = 'Zmień kształt';
     },
-    release() {
-      const h = held; held = live = null; if (!h) return; if (h.pick || h.arc && !h.moved) { start = null; bend = -1; picked = h.pick ? { key: keyOf(h.pick) } : picked; paint(); return refresh(); }
-      if (h.from) { if (h.moved) { start = null; if (h.onto) return add(h.from, h.onto); note('Upuść łuk na końcu innego pasa.'); } else if (h.onto) return add(start, h.onto); else { start = start && same(start, h.from) ? null : h.from; picked = null; } paint(); return refresh(); }
-      if (h.hold != null) { if (!h.moved || !h.onto) { paint(); return; } const [a, b] = pair(h.link); if (same(h.onto, h.hold ? b : a)) return paint(); return lead(h.link, h.hold ? a : h.onto, h.hold ? h.onto : b); }
-      if (h.moved && h.list) return shape(h.link, h.list); bend = h.bend ?? -1; paint(); refresh();
+    /* under: what lies at the place, the chosen line last, so that clicks go through a heap of them */
+    release(p, m) {
+      const h = held; held = live = null; if (!h) return; if ((h.take || h.arc) && !h.moved) return this.through(p);
+      if (h.split) { const q = toSplit(h.p); if (q) { const s = network.nearOnPiece(q.piece, h.p); if (s) split(q.piece, s.x, s.z); return; } const s = middle(h.p, m); if (s) cut(s, () => note('Linia jest podzielona. Kliknij ją, żeby zaznaczyć jedną część.')); else note('Tu nie ma linii, którą można podzielić.'); return; }
+      if (h.fresh) { if (h.moved) { start = null; if (h.from && h.onto) return this.finish(h.from, h.onto); paint(); if (h.from) note('Upuść koniec na innej linii tego samego rodzaju.'); return refresh(); } if (h.second) { const o = this.seek(p, m, start); if (!o) return note('Kliknij koniec albo środek innej linii.'); const a = start; start = null; return this.finish(a, o); } if (!h.from) return note('Kliknij koniec albo środek linii.'); if (mode != 'link') { mode = 'link'; } start = h.from; paint(); return refresh(); }
+      if (h.seam) { if (h.moved) return moveSeam(h.seam, m.x, m.z); return choose({ seam: h.seam }); }
+      if (h.hold != null) { if (!h.moved || !h.onto) { paint(); if (h.moved) note('Nic nie zmieniono: upuść koniec na innej linii tego samego rodzaju.'); return; } const [a, b] = ports(h.link); if (h.onto.port) return lead(h.link, h.hold ? a : h.onto.port, h.hold ? h.onto.port : b); const q = h.link, o = h.onto; cut(o, () => { const e = this.fresh(o, !h.hold); picked = q; look(); if (!picked || !e) return note('Nie udało się podłączyć linii w tym miejscu.', true); const [a, b] = ports(picked); change(null, w => { w.del(a, b); h.hold ? w.add(a, e) : w.add(e, b); }); chooseBy(h.hold ? a : e, h.hold ? e : b); }, 'Przepięcie połączenia'); return; }
+      if (h.moved && h.list) { bend = h.bend; return shape(h.link, h.list); } bend = h.bend ?? -1; paint(); refresh();
     },
-    /* a click that met nothing of the tool goes to another node */
-    click(p) { picked = start = null; bend = -1; const q = network.under(p), g = network.graph, near = i => { const [x, z] = network.middle(i), a = [g.from[i], g.to[i]].map(e => { const s = kit.screen(matrix(), ...kit.place(g.X[e], network.ground(g.X[e], g.Z[e]), g.Z[e])); return s ? hypot(s[0] - p.x, s[1] - p.y) : 1e9; }); return a[0] < a[1] ? g.from[i] : g.to[i]; }; if (q?.node != null) network.choose({ node: q.node }); else if (q?.line != null && node() == null) network.choose({ node: near(q.line) }); paint(); refresh(); },
-    /* Delete: the chosen bend, or the whole curve */
-    remove() { if (!picked) return false; if (bend >= 0 && picked.bends?.[bend]) { const l = picked.bends.filter((_, i) => i != bend); bend = -1; shape(picked, l.length ? l : undefined); } else drop(); return true; },
-    straighten: () => { bend = -1; shape(picked, undefined); }, restoreWay: () => restore([pair(picked)[0]]), restoreAll: () => restore(handMade()),
+    /* the end that a cut has made; into: one comes to it */
+    fresh(o, into) { return J().endsNear(o.x, o.z, 12).filter(q => q.who == o.who && q.into == into && hypot(G().X[q.e] - o.cx, G().Z[q.e] - o.cz) < 1.5).sort((a, b) => hypot(a.x - o.x, a.z - o.z) - hypot(b.x - o.x, b.z - o.z))[0]; },
+    /* joins two ends, each of them a port or a place in the middle of a lane */
+    finish(a, b) {
+      mode = null; const pair = (A, B) => { for (const p of A) for (const q of B) if (fit(p, q)) return p.into ? [p, q] : [q, p]; return null; }; if (a.port !== undefined || a.into != null) { const A = roles(a); if (b.port) { const l = pair(A, roles(b)); if (l) connect(...l); else note('Te linie prowadzą w przeciwne strony.'); return refresh(); } const key = A.map(q => ({ ...q })); return cut(b, () => { const l = pair(again(key), [true, false].map(v => this.fresh(b, v)).filter(Boolean)); if (!l) return note('Nie udało się połączyć tych linii.', true); change(null, o => o.add(...l)); chooseBy(...l); }, 'Nowe połączenie'); }
+      const first = () => [true, false].map(v => this.fresh(a, v)).filter(Boolean); cut(a, () => { if (b.port) { const l = pair(first(), again(roles(b))); if (!l) return note('Te linie prowadzą w przeciwne strony.', true); change(null, o => o.add(...l)); return chooseBy(...l); } cut({ ...b, line: G().way.findIndex(w => G().ids[w] == b.way), quiet: true }, () => { const l = pair(first(), [true, false].map(v => this.fresh(b, v)).filter(Boolean)); if (!l) return note('Nie udało się połączyć tych linii.', true); change(null, o => o.add(...l)); chooseBy(...l); }); }, 'Nowe połączenie');
+    },
+    /* repeated clicks in one place go through everything that lies there */
+    through(p) {
+      const l = network.heap(p).filter(q => !q.piece || editable(q.piece)), c = network.chosen, k = last && hypot(last.x - p.x, last.y - p.y) < 4 ? l.findIndex(q => q.piece ? q.piece.key == picked?.key : !picked && (q.node != null ? c?.node == q.node : c?.line == q.line)) : -1, q = l[(k + 1) % l.length]; last = { x: p.x, y: p.y }; if (!q) return; if (q.piece) { if (q.piece.key != picked?.key) return choose({ ...q.piece, was: remember(q.piece) }); bend = -1; paint(); return refresh(); } picked = null; bend = -1; network.choose(q); paint(); refresh();
+    },
+    /* what a press would do here */
+    says(p) { const s = spotAt(p); if (s) return s.hold != null ? 'Przeciągnij, żeby przepiąć' : s.bend != null ? 'Przeciągnij zgięcie' : s.seam ? 'Przeciągnij podział' : 'Przeciągnij do innej linii, żeby połączyć'; const q = network.hover; if (q?.stub) return 'Brak połączenia: przeciągnij do innej linii'; if (q?.seam) return 'Podział linii'; if (!q?.piece || !editable(q.piece)) return ''; if (q.piece.key == picked?.key) return 'Przeciągnij, żeby wygiąć'; return 'Połączenie'; },
+    heal, remove, straighten() { bend = -1; shape(picked, undefined); }, restoreWay: () => restore(wayIn(picked)), restoreAll: () => restore(place(picked)), canWay: () => !!picked && (!!picked.seam || ownsSeam(picked) || touched(wayIn(picked))), canAll: () => touched(place(picked)),
     /* one step back; false when there is nothing to let go */
-    cancel() { if (held) { held = live = null; paint(); return true; } if (start || picked) { start = picked = null; bend = -1; paint(); refresh(); return true; } if (node() != null) { network.choose(null); paint(); return true; } return false; },
+    cancel() { if (held) { held = live = null; paint(); return true; } if (start) { start = live = null; paint(); return true; } if (mode) { mode = null; live = null; paint(); return true; } if (picked) { choose(null); return true; } return false; },
   };
+  /* a line for who may drive it both ways begins and ends at the same place */
+  const roles = o => o.seam ? [seamPort(o.seam, true), seamPort(o.seam, false)].filter(Boolean) : o.end == null ? [{ who: o.who, into: true, line: o.line }, { who: o.who, into: false, line: o.line }] : [true, false].map(v => endAt(o, v)).filter(Boolean), again = l => l.map(q => q.seam ? seamPort(q.seam, q.into) : J().endsNear(q.x, q.z, 3).find(o => o.who == q.who && o.into == q.into)).filter(Boolean);
+  function preview(a, o, m) { const to = o || { x: m.x, z: m.z }, A = [a.x, a.level ?? NaN, a.z], B = [to.x, to.level ?? NaN, to.z], l = o?.port && a.end != null ? roles(a).flatMap(p => roles(o).filter(q => fit(p, q)).map(q => p.into ? [p, q] : [q, p]))[0] : null, line = a.line ?? J().piecesNear(a.x, a.z, 250).find(q => q.from.seam == a.seam || q.to.seam == a.seam)?.line; if (line == null) return null; const s = { line, end: a.end ?? 0, lane: a.lane ?? 0, cut: 0 }; return { from: l ? l[0] : { seam: 'x' }, to: l ? l[1] : { seam: 'y' }, line, lane: a.lane ?? 0, loose: true, turn: 0, p: l ? curve(...l) : [A, B] }; }
+  return api;
 }

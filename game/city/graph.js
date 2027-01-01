@@ -1,7 +1,7 @@
 /* The network of everything that moves: nodes and the lines between them, made from the curves of streets, paths and tracks and from the edits of them. It is never stored, so it cannot differ from the streets.
    Data: data/ways.json (map/ways.mjs). Coordinates in metres of the map. No three.js here: it runs in a worker, on a page and in node.
    A curve is cut into lines where it meets another one and where its cross-section changes. */
-import { TYPES, DRIVEN, before, after, isCurve, pathOf, profile } from './roads.js'; import { expandCurve } from './world.js'; import { ruleGraph, allowed, bitsOf, moversOf, isJoin } from './rules.js'; import { lawsOf, underLaw, turnsUnderLaw, topOf } from './laws.js'; import { readSquares, squareFinder, portals, weave, edgeOf, squareBorders, REACH, REACH_END, TOUCH } from './squares.js';
+import { TYPES, DRIVEN, before, after, isCurve, pathOf, profile } from './roads.js'; import { expandCurve } from './world.js'; import { ruleGraph, allowed, bitsOf, moversOf, isJoin } from './rules.js'; import { isCut } from './manual-links.js'; import { lawsOf, underLaw, turnsUnderLaw, topOf } from './laws.js'; import { readSquares, squareFinder, portals, weave, edgeOf, squareBorders, REACH, REACH_END, TOUCH } from './squares.js';
 const { min, hypot, floor, ceil, round, sign } = Math, EDGE = 9000, BORDER = 60, CELL = 500, N = EDGE * 2 / CELL; // metres; what ends nearer than BORDER to the edge of the map goes on outside of it
 export const LAYERS = ['car', 'service', 'walk', 'bike', 'tram', 'rail', 'own'], CELLS = N; // own: paths drawn by hand, which only the network has
 export const CAR = 1, WALK = 2, BIKE = 4, TRAM = 8, RAIL = 16, BUS = 32; // who may use a line, as bits
@@ -30,7 +30,7 @@ function sets(n) { const p = new Int32Array(n).map((_, i) => i), root = a => { w
 
 /* curves from the file and from the edits in one form: { id, type, name, n, x(i), z(i), y(i), key(i), node: numbers of the points that others may share, parts: [[point, form], …], under(i) } */
 function gather(file, edits, formOf, pathForm, lawOf) {
-  const out = [], changed = new Set(), origin = new Map(), pattern = new Map(); edits = edits.filter(isCurve); for (const e of edits) { changed.add(e.id); for (const p of before(e)?.points || []) origin.set(p.id, spotOf(p)); }
+  const out = [], changed = new Set(), origin = new Map(), pattern = new Map(), cuts = edits.filter(isCut); edits = edits.filter(isCurve); for (const e of edits) { changed.add(e.id); for (const p of before(e)?.points || []) origin.set(p.id, spotOf(p)); }
   for (const [number, t, name, f, line, y] of file.ways) {
     const id = 'osm:w' + number; if (changed.has(id)) continue; const type = file.types[t], law = lawOf(number), key = (law + 1) * 2 ** 20 + t * 4096 + f; let form = pattern.get(key);
     if (form === undefined) { const { level, footway, ...section } = file.forms[f]; pattern.set(key, form = formOf(type, expandCurve({ type, nodes: [0, 1], xz: [0, 0, 1, 1], section }).sections[0], { level, footway }, law)); } if (form < 0) continue;
@@ -43,17 +43,19 @@ function gather(file, edits, formOf, pathForm, lawOf) {
     if (y) P.forEach((p, i) => { const b = P[i + 1]; y[at[i]] = p.y ?? null; if (b && (p.y != null || b.y != null)) { const u = p.y ?? p.g, v = b.y ?? b.g; if (u != null && v != null) for (let k = at[i] + 1; k < at[i + 1]; k++) y[k] = u + (v - u) * (k - at[i]) / (at[i + 1] - at[i]); } });
     const parts = isPath(q) ? [[0, pathForm(q)]] : q.sections.map(s => [Math.max(0, P.findIndex(p => p.id == s.at)), formOf(s.type || q.type, s, { level: q.level, footway: q.footway }, e.id.startsWith('osm:w') ? lawOf(+e.id.slice(5)) : -1)]); parts[0][0] = 0;
     out.push({ id: e.id, type: q.type, name: q.name || '', x: Float64Array.from(xy, p => p[0]), z: Float64Array.from(xy, p => p[1]), y, keys: P.map(p => origin.get(p.id) ?? (p.id.startsWith('osm:') ? spotOf(p) : p.id)), at, parts, points: P });
-  } tie(out); return out;
+  } divide(out, cuts); tie(out); return out;
 }
+/* lines divided by people (manual-links.js) */
+function divide(out, cuts) { if (!cuts.length) return; const by = new Map(out.map(o => [o.id, o])); for (const c of cuts) { const o = by.get(c.way), p = o && placeOn(o, c.x, c.z); if (p) { const [n] = pointOn(o, p.k, p.t, 'cut:' + c.id, .15); (o.cuts ||= new Set()).add(o.keys[n]); } } }
 /* points of own paths with `tie` go to the nearest place of the curve with that id, which gets a point there */
 const TIED = 3; // metres; an end taken farther away was meant to come loose
 function tie(out) {
   let by = null; for (const q of out) for (const e of q.points && q.at && isPathEntry(q) ? q.points.keys() : []) {
-    const id = q.points[e].tie; if (!id) continue; by ||= new Map(out.map(o => [o.id, o])); const o = by.get(id); if (!o || o == q) continue; const x = q.x[q.at[e]], z = q.z[q.at[e]]; let d = TIED, k = -1, t = 0;
-    for (let i = 1; i < o.x.length; i++) { const dx = o.x[i] - o.x[i - 1], dz = o.z[i] - o.z[i - 1], u = min(1, Math.max(0, ((x - o.x[i - 1]) * dx + (z - o.z[i - 1]) * dz) / (dx * dx + dz * dz || 1))), v = hypot(o.x[i - 1] + dx * u - x, o.z[i - 1] + dz * u - z); if (v < d) { d = v; k = i; t = u; } } if (k < 0) continue;
-    const [n, v] = pointOn(o, k, t, `tie:${q.id}/${q.points[e].id}`, .15); q.keys[e] = o.keys[n]; q.x[q.at[e]] = o.x[v]; q.z[q.at[e]] = o.z[v]; const y = o.y?.[v]; if (y != null && q.points[e].y == null) (q.y ||= new Array(q.x.length).fill(null))[q.at[e]] = y;
+    const id = q.points[e].tie; if (!id) continue; by ||= new Map(out.map(o => [o.id, o])); const o = by.get(id); if (!o || o == q) continue; const p = placeOn(o, q.x[q.at[e]], q.z[q.at[e]]); if (!p) continue;
+    const [n, v] = pointOn(o, p.k, p.t, `tie:${q.id}/${q.points[e].id}`, .15); q.keys[e] = o.keys[n]; q.x[q.at[e]] = o.x[v]; q.z[q.at[e]] = o.z[v]; const y = o.y?.[v]; if (y != null && q.points[e].y == null) (q.y ||= new Array(q.x.length).fill(null))[q.at[e]] = y;
   }
 }
+function placeOn(o, x, z) { let d = TIED, k = -1, t = 0; for (let i = 1; i < o.x.length; i++) { const dx = o.x[i] - o.x[i - 1], dz = o.z[i] - o.z[i - 1], u = min(1, Math.max(0, ((x - o.x[i - 1]) * dx + (z - o.z[i - 1]) * dz) / (dx * dx + dz * dz || 1))), v = hypot(o.x[i - 1] + dx * u - x, o.z[i - 1] + dz * u - z); if (v < d) { d = v; k = i; t = u; } } return k < 0 ? null : { k, t }; }
 /* a point t of the way from the place k - 1 of a curve to k, with that key unless there is one closer than `same`: [number among the points that others may share, number among all] */
 function pointOn(o, k, t, key, same) {
   const L = hypot(o.x[k] - o.x[k - 1], o.z[k] - o.z[k - 1]), at = i => o.at ? o.at.indexOf(i) : i, close = L * t < same ? k - 1 : L * (1 - t) < same ? k : -1; let v = close, n = close < 0 ? -1 : at(close); if (n >= 0) return [n, v];
@@ -91,7 +93,7 @@ const isPathEntry = q => q.type == 'line';
 export function buildGraph(file, edits = [], laws = null, squares = null) {
   const lawBy = lawsOf(laws), lawOf = n => lawBy.get(n) ?? -1, forms = [], known = new Map(), formOf = (type, section, more, law) => { const key = JSON.stringify([type, section.strips, section.on, section.marked, more, law]); let i = known.get(key); if (i === undefined) { let m = meaningOf(type, section); if (m && law >= 0) m = underLaw(m, laws.forms[law]); known.set(key, i = m ? forms.push({ ...m, ...more, on: section.on }) - 1 : -1); } return i; };
   const movers = moversOf(edits), pathForm = q => { const f = meaningOfPath(q, movers), key = JSON.stringify(f); let i = known.get(key); if (i === undefined) known.set(key, i = forms.push(f) - 1); return i; };
-  const list = gather(file, edits, formOf, pathForm, lawOf), areas = readSquares(squares, edits, movers), open = squareFinder(areas), uses = new Map(), use = k => uses.set(k, (uses.get(k) || 0) + 1); for (const q of list) { for (const k of q.keys) use(k); use(q.keys[0]); use(q.keys.at(-1)); }
+  const list = gather(file, edits, formOf, pathForm, lawOf), areas = readSquares(squares, edits, movers), open = squareFinder(areas), uses = new Map(), use = k => uses.set(k, (uses.get(k) || 0) + 1); for (const q of list) { for (const k of q.keys) use(k); use(q.keys[0]); use(q.keys.at(-1)); for (const k of q.cuts || []) use(k); }
   const halfOf = [], { links, near: misses, joined } = contact(list, areas, edits.find(isJoin), k => uses.get(k), k => { use(k); use(k); }, l => { let h = 0, allow = 0, layer = 9; for (const [, f] of l) if (f >= 0) { h = Math.max(h, halfOf[f] ??= Math.max(...forms[f].lanes.map(q => Math.abs(q.o) + q.width / 2))); allow |= forms[f].open ?? forms[f].allow; layer = min(layer, forms[f].layer); } return { h, allow, layer, ground: l.every(([, f]) => f < 0 || !forms[f].on || forms[f].on == 'ground') }; });
   const nodes = new Map(), X = grow(Float32Array, 65536), Z = grow(Float32Array, 65536), from = grow(Int32Array, 65536), to = grow(Int32Array, 65536), way = grow(Int32Array, 65536), form = grow(Uint16Array, 65536), len = grow(Float32Array, 65536), on = grow(Uint8Array, 65536), start = grow(Int32Array, 65536), px = grow(Float32Array, 262144), pz = grow(Float32Array, 262144), py = grow(Float32Array, 262144);
   const node = (k, x, z) => { let i = nodes.get(k); if (i === undefined) { nodes.set(k, i = X.n); X.push(x); Z.push(z); } return i; };

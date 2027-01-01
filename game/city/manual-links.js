@@ -2,13 +2,18 @@
    { id, kind: 'links', who: a key of WHO, hub: the junction is many nodes, from: END, to: [END + { lanes: LINKS }, …] all ways out that there were, also those that nothing leads to }
    END: { way: id of the curve, x, z: its node, at: point of the curve there, spot: [x, z, dx, dz] a place on it and the way one drives there, n: how many lanes go that way }
    LINKS: [[lane from, lane to, both counted from the left as the driver sees them, cut before the node, cut after it, metres, bends or nothing], …]; bends: [[part of the way from one end of the link to the other, distance to the right as a part of that way], …]
+   The ways out may lie anywhere near, not only in the same junction.
+   seam: where people divided a link: { id, kind: 'seam', who, x, z, dir: [dx, dz] the way one drives there, both: used in both directions, in: PIECES, out: PIECES }, a piece: { end: END, seat, cut, bends, back: { end, seat } the same lane for who drives the other way } or, in `in` only, { seam: id of the one before, bends }
+   cut: { id, kind: 'cut', way, x, z }: a place where a line of the map is divided, so that links may begin and end there.
    A way in whose number of lanes has changed, and a way out like that or one that is new, go back to the usual links (lane-links.js). */
 import { DRIVEN, isCurve, after } from './roads.js'; import { laneOffset } from './junctions.js';
 const { min, max, abs, hypot, round, atan2 } = Math, NEAR = 1.5, FAR = 25, MOST = 6; // metres: from a remembered node to the one of now; from the place on a street to its end; the most bends
 export const WHO = { car: { fits: q => DRIVEN.has(q.kind), bits: 33 }, tram: { fits: q => q.layer == 4, bits: 8 }, rail: { fits: q => q.layer == 5, bits: 16 } }; // bits of `allow` in graph.js
-export const isLinks = q => q.kind == 'links';
+export const isLinks = q => q.kind == 'links', isSeam = q => q.kind == 'seam', isCut = q => q.kind == 'cut';
 export function checkLinks(q) {
-  const n = l => l.every(Number.isFinite), end = e => e && typeof e.way == 'string' && n([e.x, e.z]) && Array.isArray(e.spot) && e.spot.length == 4 && n(e.spot) && e.n > 0, link = l => Array.isArray(l) && n(l.slice(0, 4)) && l.length > 3 && (l[4] == null || Array.isArray(l[4]) && l[4].length <= MOST && l[4].every(p => Array.isArray(p) && p.length == 2 && n(p)));
+  const n = l => l.every(Number.isFinite), bent = l => l == null || Array.isArray(l) && l.length <= MOST && l.every(p => Array.isArray(p) && p.length == 2 && n(p)); if (isCut(q)) { if (typeof q.way != 'string' || !n([q.x, q.z])) throw new Error('damaged cut ' + q.id); return; }
+  const end = e => e && typeof e.way == 'string' && n([e.x, e.z]) && Array.isArray(e.spot) && e.spot.length == 4 && n(e.spot) && e.n > 0, link = l => Array.isArray(l) && n(l.slice(0, 4)) && l.length > 3 && bent(l[4]), piece = e => e && bent(e.bends) && (typeof e.seam == 'string' || end(e.end) && n([e.seat, e.cut]) && (!e.back || end(e.back.end) && n([e.back.seat])));
+  if (isSeam(q)) { if (!WHO[q.who] || !n([q.x, q.z]) || !Array.isArray(q.dir) || !n(q.dir) || ![q.in, q.out].every(l => Array.isArray(l) && l.every(piece))) throw new Error('damaged seam ' + q.id); return; }
   if (!WHO[q.who] || !end(q.from) || !Array.isArray(q.to) || !q.to.every(e => end(e) && Array.isArray(e.lanes) && e.lanes.every(link))) throw new Error('damaged links ' + q.id);
 }
 /* numbers of the lanes of a cross-section on which somebody goes along the line (1) or back (-1), from the left */
@@ -26,15 +31,34 @@ export function curveOf(a, b, bends) {
   for (let i = 0; i <= n; i++) { const t = i / n, u = 1 - t, A = u * u * u, B = 3 * u * u * t, C = 3 * u * t * t, E = t * t * t; out.push([A * a.x + B * (a.x - a.dx * k) + C * (b.x - b.dx * m) + E * b.x, a.y + (b.y - a.y) * t, A * a.z + B * (a.z - a.dz * k) + C * (b.z - b.dz * m) + E * b.z]); } return out;
 }
 
+/* The curve of a link that was divided: through its seams. marks: numbers of its points that lie in them */
+export function linkCurve(a, b, bends, via) {
+  if (!via) return curveOf(a, b, bends); const out = [], marks = [], stops = [a, ...via.at.map(([x, z, dx, dz]) => ({ x, z, y: 0, dx, dz })), b]; for (let i = 1; i < stops.length; i++) { const u = stops[i - 1], p = curveOf(i > 1 ? { ...u, y: 0, dx: -u.dx, dz: -u.dz } : { ...u, y: 0 }, { ...stops[i], y: 0 }, via.bends[i - 1]); out.push(...(i > 1 ? p.slice(1) : p)); if (i < stops.length - 1) marks.push(out.length - 1); }
+  out.forEach((p, i) => { p[1] = a.y + (b.y - a.y) * i / (out.length - 1); }); return Object.assign(out, { marks });
+}
+export const turned = l => l?.length ? l.map(([u, v]) => [1 - u, -v]).reverse() : undefined; // bends for who drives the other way
+export const sameEnd = (a, b) => a.way == b.way && hypot(a.spot[0] - b.spot[0], a.spot[1] - b.spot[1]) < .5 && a.spot[2] * b.spot[2] + a.spot[3] * b.spot[3] > 0;
+/* The rules together with the links that lead through seams, as [seat, seat, cut, cut, null, via: { ids, at: [[x, z, dx, dz], …], bends: [those of each piece, …] }]; loose: pieces that lead nowhere, { who, seam, piece, into: it comes to the seam } */
+export function joined(edits) {
+  const seams = new Map(edits.filter(isSeam).map(q => [q.id, q])), rules = edits.filter(isLinks); if (!seams.size) return { rules, loose: [] }; for (const [i, q] of rules.entries()) rules[i] = { ...q, to: q.to.map(e => ({ ...e, lanes: [...e.lanes] })) };
+  const pieces = [], back = e => e.seam ? e : { ...e, ...e.back }; for (const s of seams.values()) { const here = { seam: s.id }; for (const [l, into] of [[s.in, true], [s.out, false]]) for (const e of l) { if (e.seam && !seams.has(e.seam)) continue; const [a, b] = into ? [e, here] : [here, e], of = { who: s.who, seam: s.id, piece: e, into, used: false }; pieces.push({ a, b, bends: e.bends, d: 1, of }); if (s.both && (e.seam || e.back)) pieces.push({ a: back(b), b: back(a), bends: turned(e.bends), d: -1, of }); } }
+  const from = new Map(); for (const p of pieces) if (p.a.seam && !p.a.end) from.has(p.a.seam) ? from.get(p.a.seam).push(p) : from.set(p.a.seam, [p]);
+  const walk = (list, via) => { const p = list.at(-1); if (p.b.end) { for (const q of list) q.of.used = true; return done(list[0], p, via); } const s = seams.get(p.b.seam); if (via.ids.includes(s.id) || via.ids.length > 7) return; for (const n of from.get(s.id) || []) if (n.d == p.d) walk([...list, n], { ids: [...via.ids, s.id], at: [...via.at, [s.x, s.z, s.dir[0] * p.d, s.dir[1] * p.d]], bends: [...via.bends, n.bends || null] }); };
+  const done = ({ a, of }, { b }, via) => { let q = rules.find(q => q.who == of.who && sameEnd(q.from, a.end)); if (!q) rules.push(q = { id: of.seam, kind: 'links', who: of.who, from: a.end, to: [] }); let t = q.to.find(t => sameEnd(t, b.end)); if (!t) q.to.push(t = { ...b.end, lanes: [] }); t.lanes.push([a.seat, b.seat, a.cut, b.cut, null, via]); };
+  for (const p of pieces) if (p.a.end) walk([p], { ids: [], at: [], bends: [p.bends || null] }); return { rules, loose: pieces.filter(p => p.d > 0 && !p.of.used).map(p => p.of) };
+}
+
 /* ---- in the graph ---- */
 /* points of changed curves that the ends of links stand at */
-export function movedPoints(edits) { const at = new Set(edits.filter(isLinks).flatMap(q => [q.from, ...q.to].map(e => e.at)).filter(Boolean)), m = new Map(); if (at.size) for (const e of edits) if (isCurve(e)) for (const p of after(e)?.points || []) if (at.has(p.id)) m.set(p.id, p); return m; }
-/* g.links: [{ id, who, hub, a: [line, direction], to: [{ b, lanes, odd: its lanes are not what they were }, …] }, …]; g.placed: [id, a, [b or null, …]] for every rule, also one that rests */
+export function movedPoints(edits) { const at = new Set([...edits.filter(isLinks).flatMap(q => [q.from, ...q.to]), ...edits.filter(isSeam).flatMap(q => [...q.in, ...q.out].flatMap(e => e.end ? [e.end, e.back?.end] : []))].map(e => e?.at).filter(Boolean)), m = new Map(); if (at.size) for (const e of edits) if (isCurve(e)) for (const p of after(e)?.points || []) if (at.has(p.id)) m.set(p.id, p); return m; }
+/* g.loose: [{ who, seam, x, z, dir, into, a: [line, direction], seat, cut, bends, id }, …], see `joined`
+   g.links: [{ id, who, hub, a: [line, direction], to: [{ b, lanes, odd: its lanes are not what they were }, …] }, …]; g.placed: [id, a, [b or null, …]] for every rule, also one that rests */
 export function graphLinks(g, edits) {
-  g.links = []; g.placed = []; const l = edits.filter(isLinks); if (!l.length) return; const points = movedPoints(edits), ways = new Set(l.flatMap(q => [q.from, ...q.to].map(e => e.way))), of = new Map(), taken = new Set(); for (let i = 0; i < g.way.length; i++) { const id = g.ids[g.way[i]]; if (ways.has(id)) of.has(id) ? of.get(id).push(i) : of.set(id, [i]); }
+  g.links = []; g.placed = []; g.loose = []; const { rules: l, loose } = joined(edits); if (!l.length && !loose.length) return; const points = movedPoints(edits), ways = new Set([...l.flatMap(q => [q.from, ...q.to].map(e => e.way)), ...loose.map(q => q.piece.end?.way)]), of = new Map(), taken = new Set(); for (let i = 0; i < g.way.length; i++) { const id = g.ids[g.way[i]]; if (ways.has(id)) of.has(id) ? of.get(id).push(i) : of.set(id, [i]); }
   const place = (e, into) => { const node = points.get(e.at) || e, [x, z, dx, dz] = e.spot; let best = null, d = 1e9; for (const i of of.get(e.way) || []) for (const end of [0, 1]) { const n = end ? g.to[i] : g.from[i]; if (hypot(g.X[n] - node.x, g.Z[n] - node.z) > NEAR) continue; const s = end ? g.start[i + 1] - 1 : g.start[i], k = end ? s - 1 : s + 1, u = g.px[k] - g.px[s], v = g.pz[k] - g.pz[s], w = hypot(u, v) || 1, same = (u * dx + v * dz) / w * (into ? -1 : 1), far = hypot(g.px[s] + u / w * 4 - x, g.pz[s] + v / w * 4 - z) - same; if (far < d) { d = far; best = [i, (end == 1) == into ? 1 : -1]; } } return best; };
   const seats = (b, who) => seatsOf(g.forms[g.form[b[0]]], b[1], who).length;
   for (const q of l) { const a = place(q.from, true), to = q.to.map(e => place(e, false)), key = a && a.join() + q.who; g.placed.push([q.id, a, to]); if (!a || taken.has(key) || seats(a, q.who) != q.from.n) continue; taken.add(key); g.links.push({ id: q.id, who: q.who, hub: !!q.hub, a, to: q.to.flatMap((e, k) => to[k] ? [{ b: to[k], lanes: e.lanes, odd: seats(to[k], q.who) != e.n }] : []) }); }
+  for (const { who, seam, piece: e, into } of loose) { const a = e.end && place(e.end, into), s = edits.find(q => q.id == seam); if (a && seats(a, who) == e.end.n) g.loose.push({ who, seam, x: s.x, z: s.z, dir: s.dir, into, a, seat: e.seat, cut: e.cut, bends: e.bends }); }
 }
 
 /* ---- for routes: Map(state → [{ bits, hub, known: Set(states), ways: [states] }, …]), state as in routing.js ---- */
@@ -44,8 +68,8 @@ export function leadsOf(links) { if (!links?.length) return null; const m = new 
 /* ---- in the streets of the traffic ---- */
 /* E: streets; place: from placeIn in rules.js. As g.links, for cars only. Links between places of one street, and those far from the end of a street, are left out: there is no node there */
 export function streetLinks(E, edits, place) {
-  const out = []; for (const q of edits) {
-    if (!isLinks(q) || q.who != 'car') continue; const at = (e, into) => { const o = place(e.spot); if (!o) return null; const [s, d] = o, k = (d > 0 == into ? s.n - 1 : 0) * 3; return s.one && d < 0 || hypot(s.p[k] - e.spot[0], s.p[k + 2] - e.spot[1]) > FAR ? null : [s.i, d]; }, count = ([i, d]) => (d > 0 ? E[i].fwd : E[i].back) || (E[i].one || !E[i].fwd && !E[i].back ? 1 : 0), changed = (b, n) => E[b[0]].was == null && E[b[0]].day && count(b) != n;
+  const out = []; for (const q of joined(edits).rules) {
+    if (q.who != 'car') continue; const at = (e, into) => { const o = place(e.spot); if (!o) return null; const [s, d] = o, k = (d > 0 == into ? s.n - 1 : 0) * 3; return s.one && d < 0 || hypot(s.p[k] - e.spot[0], s.p[k + 2] - e.spot[1]) > FAR ? null : [s.i, d]; }, count = ([i, d]) => (d > 0 ? E[i].fwd : E[i].back) || (E[i].one || !E[i].fwd && !E[i].back ? 1 : 0), changed = (b, n) => E[b[0]].was == null && E[b[0]].day && count(b) != n;
     const a = at(q.from, true); if (!a || changed(a, q.from.n)) continue; const to = q.to.flatMap(e => { const b = at(e, false); return b && b[0] != a[0] ? [{ b, lanes: e.lanes, n: e.n, odd: changed(b, e.n) }] : []; }); if (to.some(e => e.lanes.length && !e.odd)) out.push({ id: q.id, who: 'car', hub: !!q.hub, n: q.from.n, a, to });
   } return out;
 }
@@ -56,8 +80,8 @@ export function linkStreets(E, links) {
   const end = (q, d, into, ln, cut) => { cut = min(cut, q.L * .45); const far = d > 0 == into ? q.L - cut : cut; let k = 1; while (k < q.n - 1 && q.l[k] < far) k++; const a = k * 3 - 3, l = q.l[k] - q.l[k - 1] || 1e-6, t = (far - q.l[k - 1]) / l, p = q.p, x = (p[a + 3] - p[a]) / l * d, z = (p[a + 5] - p[a + 2]) / l * d, o = laneOffset(q, d, ln), s = into ? -1 : 1; return { cut, x: p[a] + (p[a + 3] - p[a]) * t - z * o, y: p[a + 1] + (p[a + 4] - p[a + 1]) * t, z: p[a + 2] + (p[a + 5] - p[a + 2]) * t + x * o, dx: x * s, dz: z * s }; };
   for (const q of links) {
     const [e, d] = [E[q.a[0]], q.a[1]], ways = []; for (const { b, lanes, n, odd } of q.to) {
-      if (odd) continue; const [f, g] = [E[b[0]], b[1]]; for (const [m, k, c0, c1, bends] of lanes) {
-        const from = q.n > 1 ? m / (q.n - 1) : 1, ln = n > 1 ? k / (n - 1) : 1, A = end(e, d, true, from, c0), B = end(f, g, false, ln, c1), P = curveOf(A, B, bends), l = [0]; for (let j = 1; j < P.length; j++) l[j] = l[j - 1] + hypot(P[j][0] - P[j - 1][0], P[j][2] - P[j - 1][2]); const C = l.at(-1), L = max(1, C - A.cut - B.cut), all = L + A.cut + B.cut, at = s => { const v = (s + A.cut) / all * C; let j = 1; while (j < P.length - 1 && l[j] < v) j++; const t = min(1, max(0, (v - l[j - 1]) / (l[j] - l[j - 1] || 1e-6))), u = P[j - 1], w = P[j]; return [u[0] + (w[0] - u[0]) * t, u[1] + (w[1] - u[1]) * t, u[2] + (w[2] - u[2]) * t]; };
+      if (odd) continue; const [f, g] = [E[b[0]], b[1]]; for (const [m, k, c0, c1, bends, via] of lanes) {
+        const from = q.n > 1 ? m / (q.n - 1) : 1, ln = n > 1 ? k / (n - 1) : 1, A = end(e, d, true, from, c0), B = end(f, g, false, ln, c1), P = linkCurve(A, B, bends, via), l = [0]; for (let j = 1; j < P.length; j++) l[j] = l[j - 1] + hypot(P[j][0] - P[j - 1][0], P[j][2] - P[j - 1][2]); const C = l.at(-1), L = max(1, C - A.cut - B.cut), all = L + A.cut + B.cut, at = s => { const v = (s + A.cut) / all * C; let j = 1; while (j < P.length - 1 && l[j] < v) j++; const t = min(1, max(0, (v - l[j - 1]) / (l[j] - l[j - 1] || 1e-6))), u = P[j - 1], w = P[j]; return [u[0] + (w[0] - u[0]) * t, u[1] + (w[1] - u[1]) * t, u[2] + (w[2] - u[2]) * t]; };
         const count = max(2, round(L / 1.5) + 1), p = new Float32Array(count * 3), run = new Float32Array(count); for (let j = 0; j < count; j++) { run[j] = L * j / (count - 1); p.set(at(run[j]), j * 3); } const h = [-A.dx, -A.dz, B.dx, B.dz], turn = atan2(h[0] * h[3] - h[1] * h[2], h[0] * h[2] + h[1] * h[3]);
         ways.push({ via: true, i: i++, a: d > 0 ? e.b : e.a, b: g > 0 ? f.a : f.b, c: f.c, sign: f.sign, limit: f.limit, one: 8, sa: 0, sb: 0, w: 3, fwd: 1, back: 0, p, l: run, n: count, L, turn, from, ln, cut: [A.cut, B.cut], to: [f, g], at });
       }
