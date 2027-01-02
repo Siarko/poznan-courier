@@ -46,17 +46,6 @@ export function createNetworkEdit({ network, history, city, changed, curve }) {
     const was = banOf(e, i, j), before = denied(e, i, j).length, next = new Map(objects); if (was) next.delete(was.id); if (!alike(deny, lawOf(e, i, j))) { const q = turnRule(was?.id, e, i, j, deny); next.set(q.id, q); }
     history.begin(deny.length > before ? 'Zakaz skrętu' : 'Zniesienie zakazu skrętu'); put(next); changed();
   }
-  /* ---- links between lanes (manual-links.js) ---- */
-  /* q: an end of a lane, as from `ends` in lane-links.js */
-  const endOf = (q, into) => { const g = G(), way = wayOf(q.line), x = r2(g.X[q.e]), z = r2(g.Z[q.e]), at = pointAt([way], x, z); return { way, x, z, ...(at && { at }), spot: short(alongFrom(q.line, q.e), into ? -1 : 1), n: q.n }; };
-  const linksRule = (who, line, d) => { const q = G().links.find(q => q.who == who && q.a[0] == line && q.a[1] == d); return q && objects.get(q.id) || null; };
-  /* ways: [{ from: the end of any of its lanes, as from `ends` in lane-links.js, to: [{ end, lanes }, …] every way out }, …], open: [[node, line, line], …] turns that must not stay forbidden for cars; lanes = null: back to the usual links; more: other objects by id, null = removed */
-  function setLinks(name, ways, open = [], more = new Map()) {
-    const next = new Map(objects), r1 = v => Math.round(v * 10) / 10; for (const { from, to } of ways) { const g = G(), was = g.placed.filter(([id, a]) => a && a[0] == from.line && a[1] == from.d && objects.get(id)?.who == from.who).map(l => l[0]), id = was[0] || 'u:' + newId(); for (const k of was) next.delete(k); if (!to) continue; const hub = from.who == 'car' && network.joins.meeting(from.e).length > 1; next.set(id, tidy({ id, kind: 'links', who: from.who, hub: hub || undefined, from: endOf(from, true), to: to.map(({ end, lanes }) => ({ ...endOf(end, false), lanes: lanes.map(([a, b, c, d, bends]) => [a, b, r1(c), r1(d), ...(bends?.length ? [bends.map(p => p.map(r3))] : [])]) })) })); }
-    for (const [id, q] of more) q ? next.set(id, tidy(q)) : next.delete(id);
-    for (const [e, i, j] of open) { const was = banOf(e, i, j), deny = denied(e, i, j).filter(k => k == 'bike'); if (!denied(e, i, j).some(k => k != 'bike')) continue; if (was) next.delete(was.id); if (!alike(deny, lawOf(e, i, j))) { const q = turnRule(was?.id, e, i, j, deny); next.set(q.id, q); } }
-    if (name) history.begin(name); put(next); changed();
-  }
   const turnRule = (id, e, i, j, deny) => { const g = G(), ways = [i, j].map(wayOf), x = r2(g.X[e]), z = r2(g.Z[e]), at = pointAt(ways, x, z); return { id: id || 'u:' + newId(), kind: 'turn', x, z, ...(at && { at }), from: short(alongFrom(i, e), -1), to: short(alongFrom(j, e)), ways, deny }; };
   const pointAt = (ways, x, z) => { for (const id of ways) { const p = curve(id)?.points?.find(p => hypot(p.x - x, p.z - z) < .3); if (p) return p.id; } return null; };
 
@@ -85,7 +74,7 @@ export function createNetworkEdit({ network, history, city, changed, curve }) {
     pathName: (q, name) => edit(q.id, 'Nazwa ścieżki', { name }), pathWay: (q, dir) => edit(q.id, 'Kierunek ścieżki', { sections: q.sections.map(s => ({ ...s, strips: s.strips.map(k => ({ ...k, dir })) })) }),
     /* metres over the ground, 0 = on it */
     lift: (q, h) => edit(q.id, 'Wysokość ścieżki', { points: q.points.map(({ y, g, ...p }) => { if (!h) return p; const g_ = r2(network.ground(p.x, p.z)); return { ...p, y: r2(g_ + h), g: g_ }; }) }),
-    stateOf, index, inlets, outlets, denied, lawOf, setBan, linksRule, setLinks, endOf, follow, DENIED,
+    stateOf, index, inlets, outlets, denied, lawOf, setBan, follow, DENIED,
     allow: (lines, who, on) => apply(on ? 'Zezwolenie na ruch' : 'Zakaz ruchu', lines, q => ({ allow: { ...q.allow, [who]: on } })), close: (lines, on) => apply(on ? 'Zamknięcie drogi' : 'Otwarcie drogi', lines, () => ({ closed: on })),
     speed: (lines, v) => apply('Prędkość', lines, () => ({ speed: v })), rank: (lines, v) => apply('Klasa ruchu', lines, () => ({ rank: v })),
     tag: (lines, word, on) => apply('Etykieta', lines, q => ({ tags: on ? [...new Set([...q.tags || [], word])] : (q.tags || []).filter(t => t != word) })),
