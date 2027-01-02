@@ -8,11 +8,11 @@ const MOVES = new Set(['lane', 'bus', 'track', 'walk', 'cycle']), LINKED = new S
 export function localNetwork(near, laws, rules = [], slips = null) { const g = buildGraph({ ...NOTHING, slips }, [...near.map(([id, q]) => ({ ...q, id, kind: 'curve' })), ...rules], laws); for (const f of g.forms) if (f.lanes.some(k => DRIVEN.has(k.kind))) f.allow |= 33; return { g, links: createLaneLinks(g, { loose: true }) }; }
 
 /* streets without pieces of them: gone: id → [[from, to] in metres, …]. parts: id → curve or null, taken: as above, where: [{ id: the street before, u, end, part }, …] every end that is there now */
-export function pieces(curves, gone, newId, high = () => null) {
+export function pieces(curves, gone, newId, high = () => null, whole = false) {
   const parts = new Map(), taken = [], where = [];
   for (const [id, list] of gone) {
     /* a slip road that loses the end with which it was joined to a lane goes on along its own line */
-    const q = curves.get(id), was = layoutOfCurve(q), loses = [list.some(l => l[0] < .5), list.some(l => l[1] > was.L - .5)], own_ = q.joins?.some((k, e) => k && loses[e]) ? { ...q, joins: q.joins.map((k, e) => loses[e] ? null : k) } : q, o = own_ == q ? was : layoutOfCurve(own_), scale = o.L / was.L, marks = pathOf(own_).at.map(i => o.s[i]), closed = q.points[0].id == q.points.at(-1).id, cuts = []; for (const [a, b] of list.map(l => l.map(u => u * scale)).sort((p, q) => p[0] - q[0])) { const l = cuts.at(-1); if (l && a < l[1] + .5) l[1] = max(l[1], b); else cuts.push([a < .5 ? 0 : a, b]); } if (o.L - cuts.at(-1)[1] < .5) cuts.at(-1)[1] = o.L;
+    const q = curves.get(id), was = layoutOfCurve(q), loses = [list.some(l => l[0] < .5), list.some(l => l[1] > was.L - .5)], own_ = !whole && q.joins?.some((k, e) => k && loses[e]) ? { ...q, joins: q.joins.map((k, e) => loses[e] ? null : k) } : q, o = own_ == q ? was : layoutOfCurve(own_), scale = o.L / was.L, marks = pathOf(own_).at.map(i => o.s[i]), closed = q.points[0].id == q.points.at(-1).id, cuts = []; for (const [a, b] of list.map(l => l.map(u => u * scale)).sort((p, q) => p[0] - q[0])) { const l = cuts.at(-1); if (l && a < l[1] + .5) l[1] = max(l[1], b); else cuts.push([a < .5 ? 0 : a, b]); } if (o.L - cuts.at(-1)[1] < .5) cuts.at(-1)[1] = o.L;
     const kept = []; let from = 0; for (const c of [...cuts, [o.L, o.L]]) { if (c[0] - from > .5) kept.push([from, c[0]]); from = c[1]; } const fresh = u => { const k = marks.findIndex(m => abs(m - u) < .05); if (k >= 0) return { ...q.points[k], id: 'u:' + newId() }; const p = o.at(u), x = cm(p.x), z = cm(p.z), y = high(q, x, z); return { id: 'u:' + newId(), x, z, ...(y != null && { y }) }; };
     const sectionsOf = (pts, a) => { const ids = new Map(pts.map((p, i) => [p.id, i])), { blend, tail, ...start } = o.sectionAt(a + .02); return [{ ...start, at: pts[0].id }, ...o.sections.filter(s => ids.get(s.at) > 0 && ids.get(s.at) < pts.length - 1)]; }, made = kept.map(([a, b], n) => {
       const pts = [a < .05 ? q.points[0] : fresh(a), ...q.points.filter((_, i) => marks[i] > a + .3 && marks[i] < b - .3), b > o.L - .05 ? q.points.at(-1) : fresh(b)], part = { ...q, points: pts, sections: sectionsOf(pts, a) }; delete part.ends; if (n) { part.from = q.from || id; delete part.id; } if (q.joins) { part.joins = [a < .05 ? q.joins[0] : null, b > o.L - .05 ? q.joins[1] : null]; if (!part.joins.some(Boolean)) delete part.joins; } const own = n ? 'u:' + newId() : id; where.push({ id, u: a / scale, end: 0, part: own }, { id, u: b / scale, end: 1, part: own }); return { id: own, a, b, part }; });
@@ -25,8 +25,8 @@ export function pieces(curves, gone, newId, high = () => null) {
 /* an end of an older link, or of what an older junction took, in the streets as they are now, null when it went */
 export const mover = (where, curves) => e => { const l = where.filter(w => w.id == e.way); if (!l.length) return e; const o = layoutOfCurve(curves.get(e.way)), u = e.end == null ? nearestOn(o, e.x, e.z).u : e.end ? o.L : 0, w = e.end == null ? l.find((w, i) => !w.end && w.u <= u && l[i + 1].u >= u) : l.find(w => w.end == e.end && abs(w.u - u) < .05); return w ? { ...e, way: w.part } : null; };
 
-/* nodes: [{ x, z }, …] points of streets that belong to the junction. Returns { parts: [[id, curve or null], …], links, taken, x, z } or null when fewer than two streets are left to join */
-export function adopted({ nodes, near, net, newId, high = () => null }) {
+/* nodes: [{ x, z }, …] points of streets that belong to the junction. Returns { parts: [[id, curve or null], …], links, taken, x, z } or null when fewer than two streets are left to join. whole: the streets will stay as they are; gone: id → [[from, to], …] what lies in the junction */
+export function adopted({ nodes, near, net, newId, high = () => null, whole = false }) {
   const { g, links: L } = net, curves = new Map(near), idOf = i => g.ids[g.way[i]], find = p => { let e = -1, d = LEVEL; for (let i = 0; i < g.X.length; i++) { const v = hypot(g.X[i] - p.x, g.Z[i] - p.z); if (v < d) { d = v; e = i; } } return e; }, S = new Set(nodes.map(find).filter(e => e >= 0).flatMap(e => L.meeting(e))); if (!S.size) return null;
   const car = i => { const q = curves.get(idOf(i)), f = g.forms[g.form[i]]; return q && q.type != 'line' && f.layer < 2 && f.lanes.some(k => DRIVEN.has(k.kind)) && g.on[i] != 2; }, at = new Map(); for (let i = 0; i < g.from.length; i++) if (car(i)) for (const e of new Set([g.from[i], g.to[i]])) (at.get(e) || at.set(e, []).get(e)).push(i);
   const ring = ringAt(), round_ = new Set(ring?.map(r => r.i)); if (ring) { S.clear(); for (const r of ring) S.add(r.e); }
@@ -61,7 +61,7 @@ export function adopted({ nodes, near, net, newId, high = () => null }) {
     const k = a.chain.findLastIndex(q => q.u <= c), q = a.chain[k], next = a.chain[k + 1], rest = q.u + g.len[q.i] - c; if (next && rest < LEAST && idOf(next.i) != idOf(q.i)) c = next.u; else if (!next && rest < LEAST) c = max(a.D * .45, c - (LEAST - rest));
     a.k = a.chain.findLastIndex(q => q.u <= c + .01); a.c = c; a.chain.slice(0, a.k).forEach(q => take(q.i)); const last = a.chain[a.k], v = c - last.u, [u0, u1] = spanOf(last.i); a.u = last.end ? u1 - v : u0 + v; a.id = idOf(last.i); if (v > .01) last.end ? take(last.i, a.u, u1) : take(last.i, u0, a.u);
   }
-  const { parts, taken, where } = pieces(curves, gone, newId, high);
+  const { parts, taken, where } = pieces(curves, gone, newId, high, whole);
   for (const a of arms) { const last = a.chain[a.k], w = where.filter(w => w.id == a.id && w.end == last.end && abs(w.u - a.u) < .6).sort((p, q) => abs(p.u - a.u) - abs(q.u - a.u))[0]; a.part = w ? { way: w.part, end: w.end } : { way: a.id, end: last.end }; }
 
   /* ---- a ring: one closed street in place of its pieces ---- */
@@ -108,7 +108,7 @@ export function adopted({ nodes, near, net, newId, high = () => null }) {
   function aimOf(a) { const [p, q] = a.line; const l = hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; }
   const X = [...S];
   const moved = mover(where, curves);
-  return { parts: [...parts], links: out, taken, arms, moved, spots: [...S].map(e => [cm(g.X[e]), cm(g.Z[e])]), ...(ring && { ring: round0.id, areas: [{ x: cm(middleOf(round0.q).x), z: cm(middleOf(round0.q).z), kind: 'green' }] }), x: cm(X.reduce((s, e) => s + g.X[e], 0) / X.length), z: cm(X.reduce((s, e) => s + g.Z[e], 0) / X.length) };
+  return { parts: [...parts], links: out, taken, arms, gone, lengths: new Map([...gone.keys()].map(id => [id, layoutOfCurve(curves.get(id)).L])), moved, spots: [...S].map(e => [cm(g.X[e]), cm(g.Z[e])]), ...(ring && { ring: round0.id, areas: [{ x: cm(middleOf(round0.q).x), z: cm(middleOf(round0.q).z), kind: 'green' }] }), x: cm(X.reduce((s, e) => s + g.X[e], 0) / X.length), z: cm(X.reduce((s, e) => s + g.Z[e], 0) / X.length) };
 }
 
 /* what was taken, after streets got other numbers */
