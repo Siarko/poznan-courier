@@ -1,8 +1,8 @@
 /* Finding the way over a network of lines: the nearest line, the best route, the distance from everywhere to one place, moving along a route. The networks come from streetsWeb and graphWeb.
    Metres of the map and seconds. No three.js: it runs in a worker and in node.
    web: { m, from, to, len, start, px, pz, py, along, X, Y, Z, near, joints } with the points start[i] … start[i + 1] of the line i, along = metres from the start of its line, py and Y NaN = on the ground; info(i), allow(i), dir(i), shut[i] = closed */
-import { CAR, WALK, BIKE, TRAM, RAIL, BUS } from './graph.js'; import { classOf } from './roads.js'; import { DRIVE as MEAN, pace, GUESTS } from './laws.js'; import { leadsOf } from './manual-links.js'; import { squareFinder, sees, straighten, around } from './squares.js';
-const { min, max, abs, hypot, atan2, floor, ceil, PI } = Math, CELL = 60, N = 304, HALF = N / 2; // cells of 60 m cover the map and a margin
+import { CAR, WALK, BIKE, TRAM, RAIL, BUS } from './graph.js'; import { classOf } from './roads.js'; import { DRIVE as MEAN, pace, GUESTS } from './laws.js'; import { leadsOf, curveOf } from './manual-links.js'; import { squareFinder, sees, straighten, around } from './squares.js';
+const { min, max, abs, hypot, atan2, floor, ceil, PI } = Math, CELL = 60, N = 304, HALF = N / 2, WIDE = 8; // cells of 60 m cover the map and a margin
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v, wrap = a => { a = (a + PI) % (2 * PI); return a < 0 ? a + PI : a - PI; };
 
 /* who moves. fastest: m/s; bit: which lines of the graph; bend: smallest cosine of a turn; rate(line, d): seconds for a metre along (1) or against (-1) the line, Infinity = no way */
@@ -102,9 +102,14 @@ export function createRouter(web, { ground = null, rise = null } = {}) {
     const at = s => { let k = a + 1; while (k < b && ps[k] < s) k++; const t = clamp((s - ps[k - 1]) / (ps[k] - ps[k - 1] || 1e-6), 0, 1); return [px[k - 1] + (px[k] - px[k - 1]) * t, py[k - 1] + (py[k] - py[k - 1]) * t, pz[k - 1] + (pz[k] - pz[k - 1]) * t]; };
     add(...at(s0), begins ? node(s0) : 0); fresh = false; if (d > 0) { for (let k = a + 1; k < b; k++) if (ps[k] > s0 && ps[k] < s1) add(px[k], py[k], pz[k], 0); } else for (let k = b - 1; k > a; k--) if (ps[k] < s0 && ps[k] > s1) add(px[k], py[k], pz[k], 0); add(...at(s1), node(s1));
   }
+  /* over a gap wider than a slip road leaves, a route goes in a curve from the way in to the way out */
+  function curved(p) {
+    const wide = [...p.gaps].filter(k => p[k - 2] && p[k + 1] && !p.gaps.has(k - 1) && !p.gaps.has(k + 1) && hypot(p[k][0] - p[k - 1][0], p[k][2] - p[k - 1][2]) > WIDE); if (!wide.length) return p; const out = [], gaps = new Set();
+    p.forEach((b, k) => { if (wide.includes(k)) { const a = p[k - 1], o = p[k - 2], c = p[k + 1], way = (u, v) => { const l = hypot(v[0] - u[0], v[2] - u[2]) || 1; return [(v[0] - u[0]) / l, (v[2] - u[2]) / l]; }, [u, v] = way(o, a), [s, t] = way(b, c), [f, g] = way(a, b), l = f * u + g * v < .3 || f * s + g * t < .3 ? [] : curveOf({ x: a[0], y: a[1], z: a[2], dx: -u, dz: -v }, { x: b[0], y: b[1], z: b[2], dx: s, dz: t }); for (const q of l.slice(1, -1)) out.push([...q, b[3], 0, b[5]]); } else if (p.gaps.has(k)) gaps.add(out.length); out.push(b); }); out.gaps = gaps; return out;
+  }
   /* Lines that meet may end aside from each other, as a slip road does that begins in its lane: the route goes across between them gradually. Over a junction, where links lead straight ahead, it stays */
   function eased(p) {
-    if (!p.gaps?.size) return p; const out = [], aside = k => { const a = p[k - 1], b = p[k], o = p[k - 2]; if (!p.gaps.has(k) || !o) return p.gaps.has(k); const x = b[0] - a[0], z = b[2] - a[2], u = a[0] - o[0], v = a[2] - o[2]; return abs(x * u + z * v) < hypot(x, z) * hypot(u, v) * .7; }; let held = 0; for (let k = 0; k < p.length; k++) {
+    if (!p.gaps?.size) return p; p = curved(p); const out = [], aside = k => { const a = p[k - 1], b = p[k], o = p[k - 2]; if (!p.gaps.has(k) || !o) return p.gaps.has(k); const x = b[0] - a[0], z = b[2] - a[2], u = a[0] - o[0], v = a[2] - o[2]; return abs(x * u + z * v) < hypot(x, z) * hypot(u, v) * .7; }; let held = 0; for (let k = 0; k < p.length; k++) {
       if (!aside(k)) { if (k >= held) out.push(p[k]); continue; } const a = p[k - 1], b = p[k], want = clamp(hypot(a[0] - b[0], a[2] - b[2]) * 2, 4, 16), cut = (last, next, stop) => { let u = last, left = want; for (let i = next; ; i += stop) { const v = p[i]; if (!v) return [u, i]; const l = hypot(v[0] - u[0], v[2] - u[2]); if (l >= left) { const t = left / l; return [[u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t, u[2] + (v[2] - u[2]) * t, last[3], 0, last[5]], i]; } if (v[4] || p.gaps.has(stop > 0 ? i : i + 1)) return [v, i]; left -= l; u = v; } };
       const [u, i] = cut(a, k - 2, -1), [v, j] = cut(b, k + 1, 1); if (out.at(-1) == a && i >= 0) out.pop(); while (out.length > 1 && hypot(out.at(-1)[0] - a[0], out.at(-1)[2] - a[2]) < hypot(u[0] - a[0], u[2] - a[2]) + .01 && !out.at(-1)[4]) out.pop();
       if (!out.length || hypot(out.at(-1)[0] - u[0], out.at(-1)[2] - u[2]) > .3) out.push(u); out.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, b[3], a[4] || b[4], b[5]]); if (v != p[j]) out.push(v); held = j;
@@ -137,14 +142,16 @@ export function createRouter(web, { ground = null, rise = null } = {}) {
 
   /* Metres to one place from every node closer than `limit`, for many who go there; one-way streets do not count.
      nodes(): [{ x, y, z, d, dx, dz: the way towards the place }, …]; path(A, { hx, hz, back: metres that turning round is worth, most: length after which the route may stop }) */
+  let bridged = null; /* nodes that only links join: Map(node → [[node, metres], …]) */
+  function over(n) { if (!bridged) { bridged = new Map(); const put = (a, b) => { const l = bridged.get(a) || bridged.set(a, []).get(a); if (!l.some(o => o[0] == b)) l.push([b, hypot(X[a] - X[b], Z[a] - Z[b])]); }; for (const [s, l] of web.leads || []) for (const q of l) for (const o of q.ways) { const a = s & 1 ? from[s >> 1] : to[s >> 1], b = o & 1 ? to[o >> 1] : from[o >> 1]; if (a != b) { put(a, b); put(b, a); } } } return bridged.get(n) || []; }
   function spread(at, { use = 'street', limit = 750 } = {}) {
     const ok = usable(use), D = new Map(), next = new Map(), done = new Set(), o = at.line, h = createHeap(), first = (n, d) => { D.set(n, d); h.push(d, n); }; first(from[o], at.s); first(to[o], len[o] - at.s);
-    while (h.size) { const c = h.top(), n = h.pop(); if (c > limit) break; if (done.has(n)) continue; done.add(n); for (let k = near[n]; k < near[n + 1]; k++) { const i = joints[k]; if (!ok(i)) continue; const d = from[i] == n ? 1 : -1, e = d > 0 ? to[i] : from[i], v = c + len[i]; if (v < (D.get(e) ?? 1e9)) { D.set(e, v); next.set(e, [i, -d, n]); h.push(v, e); } } }
+    while (h.size) { const c = h.top(), n = h.pop(); if (c > limit) break; if (done.has(n)) continue; done.add(n); for (const [e, L] of over(n)) if (c + L < (D.get(e) ?? 1e9)) { D.set(e, c + L); next.set(e, [-1, 1, n]); h.push(c + L, e); } for (let k = near[n]; k < near[n + 1]; k++) { const i = joints[k]; if (!ok(i)) continue; const d = from[i] == n ? 1 : -1, e = d > 0 ? to[i] : from[i], v = c + len[i]; if (v < (D.get(e) ?? 1e9)) { D.set(e, v); next.set(e, [i, -d, n]); h.push(v, e); } } }
     return {
-      at, nodes: () => [...D].map(([n, d]) => { const q = next.get(n), [dx, dz] = q ? heading(q[0], q[1], false) : [0, 0]; return { x: X[n], y: Y[n], z: Z[n], d, dx, dz }; }),
+      at, nodes: () => [...D].map(([n, d]) => { const q = next.get(n), gap = q?.[0] < 0 && (hypot(X[q[2]] - X[n], Z[q[2]] - Z[n]) || 1), [dx, dz] = !q ? [0, 0] : gap ? [(X[q[2]] - X[n]) / gap, (Z[q[2]] - Z[n]) / gap] : heading(q[0], q[1], false); return { x: X[n], y: Y[n], z: Z[n], d, dx, dz }; }),
       path(A, { hx = 0, hz = 0, back = 0, most = 170 } = {}) {
         const out = [], a = A.line; if (a == o) { piece(a, A.s, at.s, out); return pathFrom(eased(out)); } const k = start[a] + A.i, fwd = (px[k] - px[k - 1]) * hx + (pz[k] - pz[k - 1]) * hz > 0, da = (D.get(from[a]) ?? 1e9) + A.s + (fwd ? back : 0), db = (D.get(to[a]) ?? 1e9) + len[a] - A.s + (fwd ? 0 : back); if (min(da, db) > 1e8) return null;
-        let n = da < db ? from[a] : to[a], L = 0; piece(a, A.s, da < db ? 0 : len[a], out); for (let c = 0; c < 40 && L < most; c++) { const q = next.get(n); if (!q) { piece(o, n == from[o] ? 0 : len[o], at.s, out); break; } const [i, d, e] = q; piece(i, d > 0 ? 0 : len[i], d > 0 ? len[i] : 0, out); L += len[i]; n = e; } return pathFrom(eased(out));
+        let n = da < db ? from[a] : to[a], L = 0; piece(a, A.s, da < db ? 0 : len[a], out); for (let c = 0; c < 40 && L < most; c++) { const q = next.get(n); if (!q) { piece(o, n == from[o] ? 0 : len[o], at.s, out); break; } const [i, d, e] = q; if (i < 0) { n = e; continue; } piece(i, d > 0 ? 0 : len[i], d > 0 ? len[i] : 0, out); L += len[i]; n = e; } return pathFrom(eased(out));
       },
     };
   }

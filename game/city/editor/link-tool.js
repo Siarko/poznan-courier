@@ -5,7 +5,7 @@ export const INK = { end: '#ffcb47', bend: '#ffffff', dead: '#ff3b3b', port: '#f
 /* Links between lanes (manual-links.js) as lines that are chosen, led elsewhere, bent, divided and removed. Works within „Wybierz”; the modes `link` (a new one) and `split` last until they are used.
    A port is where a line may end: an end of a lane, as from `ends` in lane-links.js, or a seam: { seam: id, who, x, y, z, dx, dz: the way one drives there }.
    picked: a piece, as from `pieces` in lane-links.js, or { seam: id } */
-export function createLinkTool({ network, rules, refresh, note, cam, city }) {
+export function createLinkTool({ network, rules, refresh, note, cam, city, paved }) {
   const kit = network.kit, K = () => city.scale, J = () => network.joins, G = () => network.graph; let on = false, mode = null, picked = null, bend = -1, held = null, live = null, start = null, aim = null, parts = [], spots = [], later = null, tip = '';
   const portKey = q => q.seam ? 'seam:' + q.seam : J().keyOf(q), keyOf = (a, b) => portKey(a) + '>' + portKey(b), seamOf = id => { const q = objects.get(id); return isSeam(q) ? q : null; }, laneOf = q => network.form(q.line).lanes[q.lane], nodeOf = q => (q.end ? G().to : G().from)[q.line], same = (a, b) => portKey(a) == portKey(b), flat = p => hypot(p[0][0] - p.at(-1)[0], p[0][2] - p.at(-1)[2]);
   const endAt = (s, into) => J().ends(nodeOf(s)).find(q => q.into == into && same(q, s)) || null, whoOf = q => q.from.seam && q.to.seam ? seamOf(q.from.seam)?.who : J().whoOf(q), ownsSeam = q => q.from.seam || q.to.seam;
@@ -42,7 +42,7 @@ export function createLinkTool({ network, rules, refresh, note, cam, city }) {
     rules.setLinks(name, ways, open, more);
   }
   const twice = q => q.seam ? !!seamOf(q.seam)?.both : !laneOf(q).dir, ports = q => [portOf(q.from, true), portOf(q.to, false)];
-  function connect(a, b, name = 'Nowe połączenie') { if (a.seam && a.seam == b.seam) return; change(name, o => o.add(a, b)); chooseBy(a, b); }
+  function connect(a, b, name = 'Nowe połączenie') { if (a.seam && a.seam == b.seam) return; if (G().links.some(q => q.paved && q.who == a.who && q.a[0] == a.line && q.a[1] == a.d)) return note('Ta droga jest połączona pas do pasa. Nowe połączenie zrób narzędziem „Zmień”.', true); change(name, o => o.add(a, b)); chooseBy(a, b); }
   function lead(q, a, b) { const [c, d] = ports(q); if (!c || !d || same(a, c) && same(b, d)) return; const l = J().piecesNear(a.x, a.z, REACH); if (l.some(o => o.key == keyOf(a, b))) { note('Te linie są już połączone.'); return paint(); } change('Przepięcie połączenia', o => { o.del(c, d); o.add(a, b); }); chooseBy(a, b); }
   function remove() {
     if (!picked) return false; if (picked.seam) return heal(picked.seam); const q = picked, [a, b] = ports(q); if (!a || !b) return false;
@@ -109,7 +109,7 @@ export function createLinkTool({ network, rules, refresh, note, cam, city }) {
   const fit = (a, o) => a.into != o.into && a.who == o.who && !(a.line != null && a.line == o.line && a.end == o.end) && !(a.seam && a.seam == o.seam);
   const nameOf = (o, verb) => `${verb}: ${tellEnd(network, o)}`;
 
-  const editable = q => !!(J().whoOf(q) || whoOf(q)); let last = null, wanted = null; /* the link that „Podziel” was asked for */
+  const isPaved = q => !!q?.own?.startsWith('paved:'), editable = q => !isPaved(q) && !!(J().whoOf(q) || whoOf(q)); let last = null, wanted = null; /* the link that „Podziel” was asked for */
   const toSplit = p => { const l = network.heap(p); return l.find(q => q.piece && q.piece.key == wanted?.key) || (l[0]?.piece && editable(l[0].piece) ? l[0] : null); };
 
   const api = {
@@ -125,14 +125,14 @@ export function createLinkTool({ network, rules, refresh, note, cam, city }) {
       const s = spotAt(p); if (s) { held = s.hold != null ? { hold: s.hold, link: picked } : s.bend != null ? { bend: s.bend, link: picked } : s.seam ? { seam: s.seam } : { fresh: true, from: { ...s.from, level: levelOf(s.from) } }; held.p = p; return true; }
       const q = pick; if (q?.stub) { const e = endAt(q.stub, true) || endAt(q.stub, false); if (!e) return false; held = { fresh: true, from: { ...e, level: levelOf(e) }, p }; return true; }
       if (q?.seam) { held = { seam: q.seam, p, pick: true }; return true; } if (!q?.piece) return false;
-      if (!editable(q.piece)) return false; held = picked && network.heap(p).some(o => o.piece?.key == picked.key) ? { arc: true, link: picked, p } : { take: q.piece, p }; return true;
+      if (isPaved(q.piece)) { held = { open: q.piece, p }; return true; } if (!editable(q.piece)) return false; held = picked && network.heap(p).some(o => o.piece?.key == picked.key) ? { arc: true, link: picked, p } : { take: q.piece, p }; return true;
     },
     /* what a new line would begin or end at: a port, or a place in the middle of a lane */
     seek(p, m, from) { const l = portsNear(m.x, m.z).filter(o => !from || roles(from).some(a => fit(a, o))), o = nearest(p, l); if (o) return { ...o, level: levelOf(o), port: o }; return middle(p, m, from?.who, from); },
     /* the pointer moves without a button */
     hover(p, m) { if (!mode || held || network.busy || !J()) return; if (mode == 'split') { const q = toSplit(p), s = q ? network.nearOnPiece(q.piece, p) : middle(p, m); live = s ? { aim: { ...s, line: 1 } } : null; paint(); tip = s ? 'Podziel tutaj' : 'Wskaż miejsce na linii'; return; } const o = this.seek(p, m, start); live = { aim: o?.port ? null : o, onto: o?.port, ports: portsNear(m.x, m.z).filter(q => !start || roles(start).some(a => fit(a, q))), link: start ? preview(start, o, m) : null }; paint(); tip = start ? o ? nameOf(o, 'Połącz') : 'Wskaż koniec połączenia' : o ? nameOf(o, 'Zacznij') : 'Wskaż początek połączenia'; },
     drag(p, m) {
-      if (!held || !held.moved && hypot(p.x - held.p.x, p.y - held.p.y) < 4) return; held.moved = true;
+      if (!held || !held.moved && hypot(p.x - held.p.x, p.y - held.p.y) < 4) return; held.moved = true; if (held.open) return;
       /* a line that was not chosen yet is chosen and moved at once */
       if (held.take) { const q = held.take; picked = { ...q, was: remember(q) }; bend = -1; if (network.chosen) network.choose(null); const P = network.placesOf(q), s = kit.screen(matrix(), ...at(P[0])), e = kit.screen(matrix(), ...at(P.at(-1))), near = [s, e].map(s => s ? hypot(s[0] - held.p.x, s[1] - held.p.y) : 1e9), i = near[0] < near[1] ? 0 : 1; held = { ...(near[i] < NEAR_END ? { hold: i } : { arc: true }), link: picked, p: held.p, moved: true }; }
       if (held.split) return; if (held.pick) { picked = { seam: held.seam }; held.pick = false; }
@@ -143,7 +143,7 @@ export function createLinkTool({ network, rules, refresh, note, cam, city }) {
     },
     /* under: what lies at the place, the chosen line last, so that clicks go through a heap of them */
     release(p, m) {
-      const h = held; held = live = null; if (!h) return; if ((h.take || h.arc) && !h.moved) return this.through(p);
+      const h = held; held = live = null; if (!h) return; if (h.open) return paved(h.open); if ((h.take || h.arc) && !h.moved) return this.through(p);
       if (h.split) { const q = toSplit(h.p); if (q) { const s = network.nearOnPiece(q.piece, h.p); if (s) split(q.piece, s.x, s.z); return; } const s = middle(h.p, m); if (s) cut(s, () => note('Linia jest podzielona. Kliknij ją, żeby zaznaczyć jedną część.')); else note('Tu nie ma linii, którą można podzielić.'); return; }
       if (h.fresh) { if (h.moved) { start = null; if (h.from && h.onto) return this.finish(h.from, h.onto); paint(); if (h.from) note('Upuść koniec na innej linii tego samego rodzaju.'); return refresh(); } if (h.second) { const o = this.seek(p, m, start); if (!o) return note('Kliknij koniec albo środek innej linii.'); const a = start; start = null; return this.finish(a, o); } if (!h.from) return note('Kliknij koniec albo środek linii.'); if (mode != 'link') { mode = 'link'; } start = h.from; paint(); return refresh(); }
       if (h.seam) { if (h.moved) return moveSeam(h.seam, m.x, m.z); return choose({ seam: h.seam }); }
@@ -159,10 +159,11 @@ export function createLinkTool({ network, rules, refresh, note, cam, city }) {
     },
     /* repeated clicks in one place go through everything that lies there */
     through(p) {
-      const l = network.heap(p).filter(q => !q.piece || editable(q.piece)), c = network.chosen, k = last && hypot(last.x - p.x, last.y - p.y) < 4 ? l.findIndex(q => q.piece ? q.piece.key == picked?.key : !picked && (q.node != null ? c?.node == q.node : c?.line == q.line)) : -1, q = l[(k + 1) % l.length]; last = { x: p.x, y: p.y }; if (!q) return; if (q.piece) { if (q.piece.key != picked?.key) return choose({ ...q.piece, was: remember(q.piece) }); bend = -1; paint(); return refresh(); } picked = null; bend = -1; network.choose(q); paint(); refresh();
+      /* lanes joined to each other are changed where their surface is */
+      const top = network.heap(p)[0]?.piece; if (isPaved(top)) return paved(top); const l = network.heap(p).filter(q => !q.piece || editable(q.piece)), c = network.chosen, k = last && hypot(last.x - p.x, last.y - p.y) < 4 ? l.findIndex(q => q.piece ? q.piece.key == picked?.key : !picked && (q.node != null ? c?.node == q.node : c?.line == q.line)) : -1, q = l[(k + 1) % l.length]; last = { x: p.x, y: p.y }; if (!q) return; if (q.piece) { if (q.piece.key != picked?.key) return choose({ ...q.piece, was: remember(q.piece) }); bend = -1; paint(); return refresh(); } picked = null; bend = -1; network.choose(q); paint(); refresh();
     },
     /* what a press would do here */
-    says(p) { const s = spotAt(p); if (s) return s.hold != null ? 'Przeciągnij, żeby przepiąć' : s.bend != null ? 'Przeciągnij zgięcie' : s.seam ? 'Przeciągnij podział' : 'Przeciągnij do innej linii, żeby połączyć'; const q = network.hover; if (q?.stub) return 'Brak połączenia: przeciągnij do innej linii'; if (q?.seam) return 'Podział linii'; if (q?.node != null) return network.banned(q.node) ? 'Węzeł z zakazem skrętu: kliknij, żeby zobaczyć' : 'Węzeł'; if (!q?.piece || !editable(q.piece)) return ''; if (q.piece.key == picked?.key) return 'Przeciągnij, żeby wygiąć'; return q.below != null && network.banned(q.below) ? 'Połączenie, a pod nim węzeł z zakazem skrętu: kliknij dwa razy' : 'Połączenie'; },
+    says(p) { const s = spotAt(p); if (s) return s.hold != null ? 'Przeciągnij, żeby przepiąć' : s.bend != null ? 'Przeciągnij zgięcie' : s.seam ? 'Przeciągnij podział' : 'Przeciągnij do innej linii, żeby połączyć'; const q = network.hover; if (q?.stub) return 'Brak połączenia: przeciągnij do innej linii'; if (q?.seam) return 'Podział linii'; if (q?.node != null) return network.banned(q.node) ? 'Węzeł z zakazem skrętu: kliknij, żeby zobaczyć' : 'Węzeł'; if (isPaved(q?.piece)) return 'Połączenie pas do pasa: kliknij, żeby zmienić'; if (!q?.piece || !editable(q.piece)) return ''; if (q.piece.key == picked?.key) return 'Przeciągnij, żeby wygiąć'; return q.below != null && network.banned(q.below) ? 'Połączenie, a pod nim węzeł z zakazem skrętu: kliknij dwa razy' : 'Połączenie'; },
     heal, remove, straighten() { bend = -1; shape(picked, undefined); }, restoreWay: () => restore(wayIn(picked)), restoreAll: () => restore(place(picked)), canWay: () => !!picked && (!!picked.seam || ownsSeam(picked) || touched(wayIn(picked))), canAll: () => touched(place(picked)),
     /* one step back; false when there is nothing to let go */
     cancel() { if (held) { held = live = null; paint(); return true; } if (start) { start = live = null; paint(); return true; } if (mode) { mode = null; live = null; paint(); return true; } if (picked) { choose(null); return true; } return false; },

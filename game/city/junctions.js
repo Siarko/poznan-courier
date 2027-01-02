@@ -48,7 +48,7 @@ function cross(a, b) {
 const mirror = z => Object.assign([z[2], z[3], z[0], z[1]], { along: z.along, again: z.again && mirror(z.again) });
 
 /* joined: lists of nodes that make one junction because the editor says so */
-export function createJunctions(E, { id, day, out, heading }, baked, joined = []) {
+export function createJunctions(E, { id, day, out, heading, ways }, baked, joined = []) {
   const endNode = (q, d) => d > 0 ? q.b : q.a, dirs = q => q.one ? [1] : [1, -1];
   const nodes = new Map(), node = k => nodes.get(k) || nodes.set(k, { k, deg: 0, lit: false, x: 0, z: 0, in: [], up: null, box: null }).get(k);
   for (const q of E) {
@@ -61,7 +61,7 @@ export function createJunctions(E, { id, day, out, heading }, baked, joined = []
     a = root(a); b = root(b); if (a == b) return true; const A = boxOf(a), B = boxOf(b), x0 = min(A[0], B[0]), z0 = min(A[1], B[1]), x1 = max(A[2], B[2]), z1 = max(A[3], B[3]);
     if (!always && max(x1 - x0, z1 - z0) > SPAN) return false; const l = listOf(a), m = listOf(b); b.up = a; a.box = [x0, z0, x1, z1]; a.lit ||= b.lit; for (const n of m) l.push(n); return true;
   }
-  for (const l of joined) { const own = l.map(k => nodes.get(k)).filter(Boolean); for (const n of own.slice(1)) join(own[0], n, true); }
+  for (const l of joined) { const own = l.map(k => nodes.get(k)).filter(Boolean); for (const n of own.slice(1)) join(own[0], n, true); if (own.length > 1) root(own[0]).made = true; }
   const short = E.filter(q => q.L < LINK_LIT && q.a != q.b).sort((a, b) => a.L - b.L), site = n => n.lit || n.deg > 2;
   const signalled = new Set(); for (const n of nodes.values()) if (n.lit) signalled.add(n);
   for (const q of short) { const a = nodes.get(q.a), b = nodes.get(q.b); if (site(a) && site(b) && (q.L < LINK || signalled.has(a) && signalled.has(b))) join(a, b); }
@@ -83,7 +83,7 @@ export function createJunctions(E, { id, day, out, heading }, baked, joined = []
   }
 
   const list = [], gate = new Array(E.length * 2), of = new Map();
-  for (const n of nodes.values()) if (!n.up && site(n)) { const J = { i: list.length, lit: n.lit, nodes: members.get(n) || [n], approaches: [], active: [], shift: 0, groups: null, x: n.x, z: n.z }; list.push(J); for (const m of J.nodes) of.set(m.k, J); }
+  for (const n of nodes.values()) if (!n.up && (n.made || site(n))) { const J = { i: list.length, lit: n.lit, nodes: members.get(n) || [n], approaches: [], active: [], shift: 0, groups: null, x: n.x, z: n.z }; list.push(J); for (const m of J.nodes) of.set(m.k, J); }
   for (const q of E) { const J = of.get(q.a); if (J && q.L < SPAN && q.a != q.b && J == of.get(q.b)) inner[q.i] = 1; }
   /* the approach and, when it is short, the streets that lead to it with no junction in between; a stop line may lie on any of them */
   function lead(q, d) {
@@ -117,13 +117,14 @@ export function createJunctions(E, { id, day, out, heading }, baked, joined = []
   function zone(a, b) { const k = a.i * 1e6 + b.i; let z = zones.get(k); if (z === undefined) { z = cross(a, b); zones.set(k, z); zones.set(b.i * 1e6 + a.i, z && mirror(z)); } return z; }
 
   function routes(a) {
-    const J = a.J, found = [], walk = (n, path, seen) => { for (const [q, d] of out.get(n) || []) { if (found.length > 40 || q == a.q || path.some(o => o[0] == q)) continue; const p = [...path, [q, d]], m = endNode(q, d); if (!inner[q.i]) found.push(p); else if (!seen.includes(m)) walk(m, p, [...seen, m]); } };
+    /* apart: links that lead to streets which do not begin where this one ends */
+    const J = a.J, found = [], apart = (q, d) => (ways?.(q, d) || []).filter(v => endNode(v.to[0], -v.to[1]) != endNode(q, d)), walk = (n, path, seen) => { for (const v of apart(...path.at(-1) || [a.q, a.d])) { const [q, d] = v.to; if (found.length > 40 || q == a.q || path.some(o => o[0] == q)) continue; const p = [...path, [v, 1], v.to], m = endNode(q, d); if (!inner[q.i]) found.push(p); else if (!seen.includes(m)) walk(m, p, [...seen, m]); } for (const [q, d] of out.get(n) || []) { if (found.length > 40 || q == a.q || path.some(o => o[0] == q)) continue; const p = [...path, [q, d]], m = endNode(q, d); if (!inner[q.i]) found.push(p); else if (!seen.includes(m)) walk(m, p, [...seen, m]); } };
     walk(endNode(a.q, a.d), [], [endNode(a.q, a.d)]); return found;
   }
   /* Approaches whose straight-ahead paths do not meet share a phase; those turning left wait for a gap, as at a real junction. */
   function groups(J) {
     if (J.groups) return J.groups; const G = [];
-    for (const a of J.approaches) { a.main = null; for (const p of routes(a)) { const m = movement(a, p, 1); if (!a.main || m.dot > a.main.dot) a.main = m; } a.load = day[a.k] / lanes(a.q, a.d); }
+    for (const a of J.approaches) { a.main = null; for (const p of routes(a)) { const m = movement(a, p, p[0][0].via ? p[0][0].from : 1); if (!a.main || m.dot > a.main.dot) a.main = m; } a.load = day[a.k] / lanes(a.q, a.d); }
     for (const a of [...J.approaches].sort((a, b) => b.load - a.load)) {
       const lines = g => abs(g[0].x * a.x + g[0].z * a.z), fits = g => lines(g) > .55 && g.every(b => !a.main || !b.main || !zone(a.main, b.main));
       let g = G.find(fits); if (!g) { if (G.length < 3) G.push(g = []); else g = G.reduce((p, q) => lines(q) > lines(p) ? q : p); } g.push(a);

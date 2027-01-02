@@ -96,12 +96,12 @@ export function createLaneLinks(g) {
   function byHand(arms, out, who) {
     const mine = arms.flatMap(a => { const q = own_().get(who + a.i + ',' + driving(a, true)); return q && !(q.id.startsWith('slip:') && q.to.some(({ b: [i] }) => inner.has(i))) ? [[a, q]] : []; }); if (!mine.length) return; const same = (s, a) => s.line == a.i && s.end == a.end, group = q => WHO[who].fits(formOf(q.from.line).lanes[q.from.lane]);
     const were = new Map(out.filter(group).flatMap(q => [q.from, q.to]).map(s => [keyOf(s), { ...s }]));
-    for (const [a, q] of mine) for (const { b: [i, d], lanes, odd } of q.to) if (!odd && lanes.length && !arms.some(b => b.i == i && driving(b, false) == d)) { const b = armsOf(d > 0 ? g.from[i] : g.to[i]).find(b => b.i == i && driving(b, false) == d), to = b && seatsOf(b.f, d, who), from = seatsOf(a.f, driving(a, true), who); if (b) for (const [m, n, c0, c1, bends, via] of lanes) out.push({ from: { line: a.i, end: a.end, lane: from[m], cut: c0 }, to: { line: b.i, end: b.end, lane: to[n], cut: c1 }, turn: angle(a, b), both: false, own: q.id, bends, via, twin: twin(a, b, from[m], to[n], who) }); }
+    for (const [a, q] of mine) for (const { b: [i, d], lanes, odd } of q.to) if (!odd && lanes.length && !arms.some(b => b.i == i && driving(b, false) == d)) { const b = armsOf(d > 0 ? g.from[i] : g.to[i]).find(b => b.i == i && driving(b, false) == d), to = b && seatsOf(b.f, d, who), from = seatsOf(a.f, driving(a, true), who); if (b) for (const [m, n, c0, c1, bends, via] of lanes) out.push({ from: { line: a.i, end: a.end, lane: from[m], cut: c0 }, to: { line: b.i, end: b.end, lane: to[n], cut: c1 }, turn: angle(a, b), both: false, own: q.id, paved: q.paved, bends, via, twin: twin(a, b, from[m], to[n], who) }); }
     for (const q of [...out]) if (q.both && group(q)) { q.both = false; out.push({ ...q, from: { ...q.to }, to: { ...q.from }, turn: -q.turn }); }
     for (const [a, q] of mine) {
       const from = seatsOf(a.f, driving(a, true), who); for (const { b: [i, d], lanes, odd } of q.to) {
         if (odd) continue; const b = arms.find(b => b.i == i && driving(b, false) == d); if (!b) continue; for (let k = out.length - 1; k >= 0; k--) if (same(out[k].from, a) && same(out[k].to, b) && group(out[k])) out.splice(k, 1); const to = seatsOf(b.f, d, who); if (who == 'car' && a.e == b.e && banned(a, b)) continue;
-        for (const [m, n, c0, c1, bends, via] of lanes) out.push({ from: { line: a.i, end: a.end, lane: from[m], cut: c0 }, to: { line: b.i, end: b.end, lane: to[n], cut: c1 }, turn: angle(a, b), both: false, own: q.id, bends, via });
+        for (const [m, n, c0, c1, bends, via] of lanes) out.push({ from: { line: a.i, end: a.end, lane: from[m], cut: c0 }, to: { line: b.i, end: b.end, lane: to[n], cut: c1 }, turn: angle(a, b), both: false, own: q.id, paved: q.paved, bends, via });
       }
     }
     for (let k = out.length - 1; k >= 0; k--) { const q = out[k]; if (q.both || !group(q) || formOf(q.from.line).lanes[q.from.lane].dir || formOf(q.to.line).lanes[q.to.lane].dir) continue; const n = out.findIndex(o => o != q && !o.both && o.from.line == q.to.line && o.from.end == q.to.end && o.from.lane == q.to.lane && o.to.line == q.from.line && o.to.end == q.from.end && o.to.lane == q.from.lane); if (n >= 0) { const [a, b] = out[n].own && !q.own ? [out[n], q] : [q, out[n]]; a.both = true; out.splice(out.indexOf(b), 1); } }
@@ -112,7 +112,7 @@ export function createLaneLinks(g) {
   const carsAt = h => { if (sound[h].done) return sound[h]; const out = sound[h]; byHand(meeting(nodes[h][0]).filter(drives), out, 'car'); if (out.some(q => q.own)) finish(out); out.done = true; return out; };
 
   function links(e) {
-    const h = hubOf(e); let out = made.get(e); if (out) return out; made.set(e, out = []); const arms = armsOf(e); if (h < 0 && arms.length < 2) return out; const J = joiner(arms, out), { add, smooth } = J; if (h < 0) cars(arms.filter(drives), J, out); 
+    const h = hubOf(e); let out = made.get(e); if (out) return out; made.set(e, out = []); const arms = armsOf(e); if (h < 0 && arms.length < 2 && !own_().size) return out; const J = joiner(arms, out), { add, smooth } = J; if (h < 0) cars(arms.filter(drives), J, out); 
 
     /* tracks, which do not bend sharply */
     for (const kind of [4, 5]) { const own = q => q.layer == kind; for (const a of arms) for (const b of arms) { if (a == b || a.x * b.x + a.z * b.z > -.5) continue; const from = lanesOf(a, true, own), to = lanesOf(b, false, own); from.forEach((k, i) => { const m = to[min(i, to.length - 1)]; if (m != null) add(a, k, b, m, angle(a, b), smooth(a, b, [[k, m]])); }); } }
@@ -126,9 +126,9 @@ export function createLaneLinks(g) {
     if (own_().size) { const all = arms.map(a => ({ ...a, e })); if (h < 0) byHand(all.filter(drives), out, 'car'); for (const k of ['tram', 'rail', 'walk', 'bike']) byHand(all, out, k); }
     finish(out); if (h >= 0 && nodes[h][0] == e) out.push(...carsAt(h)); return out;
   }
-  /* the farthest cut that a lane was given is that of all its links, so that they begin at one place */
+  /* the farthest cut that a lane was given is that of all its links, so that they begin at one place; those of a paved junction lie where its surface does */
   function finish(out) {
-    const most = new Map(), key = q => q.line + '/' + q.end + '/' + q.lane; for (const q of out) for (const s of [q.from, q.to]) most.set(key(s), max(most.get(key(s)) || 0, min(s.cut, g.len[s.line] * .45))); for (const q of out) { for (const s of [q.from, q.to]) s.cut = most.get(key(s)); q.p = curve(q); }
+    const most = new Map(), key = q => q.line + '/' + q.end + '/' + q.lane; for (const q of out) if (!q.paved) for (const s of [q.from, q.to]) most.set(key(s), max(most.get(key(s)) || 0, min(s.cut, g.len[s.line] * .45))); for (const q of out) { if (!q.paved) for (const s of [q.from, q.to]) s.cut = most.get(key(s)); q.p = curve(q); }
   }
   const spot = s => at(s.line, s.end, formOf(s.line).lanes[s.lane].o, s.cut);
   const curve = q => linkCurve(spot(q.from), spot(q.to), q.bends, q.via);

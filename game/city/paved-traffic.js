@@ -1,0 +1,49 @@
+/* What the traffic needs of lanes joined to each other (paving.js), in the form of links made by hand (manual-links.js). The editor works it out with the surface and keeps it in the junction as `traffic`. No three.js.
+   rules: links of manual-links.js with `paved: id of the junction`. An END has more here: mid = it is in the middle of a street, m: [x, z] the same node on the carriageway, skip: [numbers of lanes for buses, …] which streets of the traffic do not count
+   cuts: [{ kind: 'cut', way, x, z }, …]: places where the graph divides a line for them
+   rails: [{ c: class, a: PLACE, b: PLACE, line: [[x, z], …] }, …]: links of tracks, a PLACE is { way, at: point of the curve, or u: metres along it }
+   sites: [[{ at: point of a curve or null, x, z, dx, dz }, …], …]: places that make one junction for cars, dx and dz only where a street has to be divided */
+import { lengths, lineDistance, classOf, DRIVEN, heightsOf, isCurve, after } from './roads.js'; import { carriageways } from './network.js'; import { curveOf, sameEnd, turned } from './manual-links.js'; import { laidLink, layoutOfCurve, nearestOn, isPaved } from './paving.js';
+const { min, max, abs, hypot, round, sign } = Math, cm = v => round(v * 100) / 100, r4 = v => round(v * 1e4) / 1e4;
+const JOIN = 6, EDGE = 3.5, INTO = 4, TOGETHER = 12, CROSS = 30, LEVEL = 3; // metres: places on a street that share a node; the shortest piece left at its end; from a node to the `spot` of an END; between links of one junction; from a crossing street's own links; between a street and a link that passes over it
+const WHO = (kind, c) => DRIVEN.has(kind) ? 'car' : kind == 'track' ? c == 8 ? 'rail' : 'tram' : kind == 'walk' ? 'walk' : 'bike';
+
+/* bends with which curveOf gives this line, nothing when it does so without them */
+function bendsOf(line, a, b) {
+  const A = { ...a, y: 0, dx: -a.dx, dz: -a.dz }, B = { ...b, y: 0 }, off = bends => max(...curveOf(A, B, bends).map(p => lineDistance(line, p[0], p[2]))); if (off() < .1) return undefined; const s = lengths(line), L = s.at(-1), X = b.x - a.x, Z = b.z - a.z, D = X * X + Z * Z, at = v => { let i = 1; while (i < s.length - 1 && s[i] < v) i++; const t = (v - s[i - 1]) / (s[i] - s[i - 1] || 1); return line[i].map((w, k) => line[i - 1][k] + (w - line[i - 1][k]) * t); };
+  let best; for (const n of [1, 2, 3, 5]) { best = Array.from({ length: n }, (_, i) => { const [x, z] = at(L * (i + 1) / (n + 1)), u = x - a.x, v = z - a.z; return [r4((u * X + v * Z) / D), r4((v * X - u * Z) / D)]; }); if (off(best) < .1) break; } return best;
+}
+/* numbers of the strips on which somebody goes along the line (1) or back (-1), from the left as the driver sees them */
+const seatsIn = (section, who, d, c) => { const l = []; section.strips.forEach((k, i) => { if (['lane', 'bus', 'track', 'walk', 'cycle'].includes(k.kind) && WHO(k.kind, c) == who && (!k.dir || sign(k.dir) == d)) l.push(i); }); return d > 0 ? l : l.reverse(); };
+
+/* get(id): a curve; near: [[id, curve], …] everything around the junction; H(x, z): height of the ground */
+export function trafficOf(j, get, near, H = () => 0) {
+  const uses = [], spots = []; for (const l of j.links) { const q = laidLink(get, l); if (!q) continue; const side = (e, p, from) => { const o = layoutOfCurve(get(e.way)), t = o.at(p.u), d = t.dx * p.dx + t.dz * p.dz < 0 ? -1 : 1; return { e, p, from, o, d, who: WHO(p.kind, p.c) }; }, a = side(l.a, q.a, true), b = side(l.b, q.b, false); if (a.who != b.who) { if (a.who == 'car' || b.who == 'car') continue; a.who = b.who = a.who == 'rail' ? 'tram' : a.who; } uses.push({ q, a, b, bends: l.bends?.length ? l.bends : bendsOf(q.line, q.a, q.b) }); }
+  for (const u of [...uses]) if (!u.a.p.strip.dir && !u.b.p.strip.dir) { const flip = s => ({ ...s, from: !s.from, d: -s.d }); uses.push({ q: u.q, a: flip(u.b), b: flip(u.a), bends: turned(u.bends), back: true }); }
+  /* ---- nodes: a link that leaves a street may do so only before a node, one that comes to it only after a node ---- */
+  const ends = uses.flatMap(u => [u.a, u.b]), ways = new Map(); for (const s of ends) if (s.e.end != null) { s.u = s.p.u; s.cut = 0; } else { s.after = (s.from ? s.d : -s.d) > 0; (ways.get(s.e.way) || ways.set(s.e.way, []).get(s.e.way)).push(s); }
+  const cuts = []; for (const [way, l] of ways) { l.sort((a, b) => a.p.u - b.p.u); const L = l[0].o.L; for (let i = 0; i < l.length;) { const own = [l[i++]]; while (i < l.length && l[i].p.u - own[0].p.u < JOIN) own.push(l[i++]); const lo = max(-1, ...own.filter(s => s.after).map(s => s.p.u)), hi = min(L + 1, ...own.filter(s => !s.after).map(s => s.p.u)); let u = lo < 0 ? hi : hi > L ? lo : lo <= hi ? lo : (lo + hi) / 2; if (u < EDGE) u = lo < 0 ? 0 : EDGE; if (u > L - EDGE) u = hi > L ? L : L - EDGE; u = min(L, max(0, u)); for (const s of own) { s.u = u; s.cut = max(0, s.after ? u - s.p.u : s.p.u - u); } if (u > 0 && u < L) { const { x, z } = l[0].o.at(u); cuts.push({ kind: 'cut', id: `${j.id}/${way}/${round(u)}`, way, x: cm(x), z: cm(z) }); } } }
+  /* ---- rules ---- */
+  const shared = new Set(); { const seen = new Map(); for (const [id, q] of near) for (const p of q.points || []) if (seen.has(p.id) && seen.get(p.id) != id) shared.add(p.id); else seen.set(p.id, id); }
+  const endOf = s => { if (s.end) return s.end; const { o, d, who, u } = s, mid = u > 0 && u < o.L, n = o.at(u), t = o.at(min(o.L, max(0, u + (s.from ? -d : d) * INTO))), section = o.sectionAt(u == o.L ? u : max(0, u + (s.from ? -d : d) * .1)), q = get(s.e.way), seats = seatsIn(section, who, d, s.p.c), w = who == 'car' ? carriageways(section) : [], off = (w.find(c => c.d == d) || w[0])?.o || 0, put = p => [cm(p.x - p.dz * off), cm(p.z + p.dx * off)], skip = who == 'car' ? seats.flatMap((k, i) => section.strips[k].kind == 'bus' ? [i] : []) : []; s.seats = seats; return s.end = { way: s.e.way, x: cm(n.x), z: cm(n.z), ...(!mid && { at: (u ? q.points.at(-1) : q.points[0]).id }), spot: [...put(t), r4(t.dx * d), r4(t.dz * d)], n: seats.length, ...(mid && { mid: true, m: put(n) }), ...(skip.length && { skip }) }; };
+  const rules = []; for (const { a, b, bends } of uses) { const from = endOf(a), to = endOf(b), i = a.seats.indexOf(a.e.strip), k = b.seats.indexOf(b.e.strip); if (i < 0 || k < 0) continue; let q = rules.find(q => q.who == a.who && sameEnd(q.from, from)); if (!q) rules.push(q = { id: `paved:${j.id}/${rules.length}`, kind: 'links', paved: j.id, who: a.who, ...(!from.mid && !shared.has(from.at) && { hub: true }), from, to: [] }); let t = q.to.find(t => sameEnd(t, to)); if (!t) q.to.push(t = { ...to, lanes: [] }); if (!t.lanes.some(l => l[0] == i && l[1] == k)) t.lanes.push([i, k, cm(a.cut), cm(b.cut), ...(bends ? [bends] : [])]); }
+
+  /* ---- junctions: links near one another, and streets that they cross without being joined to them ---- */
+  const cars = uses.filter(u => u.a.who == 'car' && !u.back), group = cars.map((_, i) => i), root = i => { while (group[i] != i) i = group[i]; return i; }, close = (p, q) => p.q.line.some(([x, z]) => lineDistance(q.q.line, x, z) < TOGETHER); cars.forEach((p, i) => { for (let k = i + 1; k < cars.length; k++) if (root(i) != root(k) && close(p, cars[k])) group[root(k)] = root(i); });
+  for (const r of new Set(group.map((_, i) => root(i)))) {
+    const own = cars.filter((_, i) => root(i) == r), site = [], put = o => { if (!site.some(s => s.x == o.x && s.z == o.z)) site.push(o); }; for (const u of own) for (const s of [u.a, u.b]) { const e = endOf(s); put(e.mid ? { at: null, x: e.m[0], z: e.m[1], dx: e.spot[2], dz: e.spot[3] } : { at: e.at, x: e.x, z: e.z }); }
+    for (const [id, q] of near) { if (q.type == 'line' || classOf(q) > 3) continue; const o = layoutOfCurve(q), high = heightsOf(q, H), mine = own.flatMap(u => [u.a, u.b]).filter(s => s.e.way == id); for (const u of own) { const { line } = u.q, s = lengths(line), ya = heightsOf(get(u.q.link.a.way), H)?.(...line[0]) ?? H(...line[0]), yb = heightsOf(get(u.q.link.b.way), H)?.(...line.at(-1)) ?? H(...line.at(-1)); for (let i = 1; i < line.length; i++) for (let k = 1; k < o.xy.length; k++) {
+      const [ax, az] = line[i - 1], [cx, cz] = o.xy[k - 1], p = line[i][0] - ax, v = line[i][1] - az, e = o.xy[k][0] - cx, f = o.xy[k][1] - cz, D = p * f - v * e; if (abs(D) < 1e-6) continue; const t = ((cx - ax) * f - (cz - az) * e) / D, w = ((cx - ax) * v - (cz - az) * p) / D; if (t < 0 || t > 1 || w < 0 || w > 1) continue; const c = o.s[k - 1] + (o.s[k] - o.s[k - 1]) * w, x = cx + e * w, z = cz + f * w; if (c < EDGE || c > o.L - EDGE || mine.some(s => abs(s.u - c) < CROSS) || abs((high?.(x, z) ?? H(x, z)) - ya - (yb - ya) * s[i] / s.at(-1)) > LEVEL) continue;
+      const at = o.at(c); for (const g of carriageways(o.sectionAt(c))) put({ at: null, x: cm(x - at.dz * g.o), z: cm(z + at.dx * g.o), dx: r4(at.dx), dz: r4(at.dz) }); mine.push({ e: { way: id }, u: c }); } } }
+    spots.push(site);
+  }
+  const placeOf = s => ({ way: s.e.way, ...(s.e.end == null ? { u: cm(s.p.u) } : { at: endOf(s).at }) }), rails = uses.filter(u => !u.back && (u.a.who == 'tram' || u.a.who == 'rail')).map(u => ({ c: u.a.who == 'rail' ? 8 : 9, a: placeOf(u.a), b: placeOf(u.b), line: u.q.line.map(p => p.map(cm)) }));
+  return { rules, cuts, rails, sites: spots };
+}
+
+/* ---- among the changes of the editor ---- */
+const made = new WeakMap();
+/* of every junction of this kind: [{ j, rules, cuts, sites }, …]; those saved before this was kept are worked out from the streets among the changes */
+export function pavedTraffic(edits) {
+  const own = edits.filter(e => isPaved(e) && !e.off && !e.gone); if (!own.length) return []; let curves = null; return own.map(j => { let t = j.traffic || made.get(j); if (!t) { curves ||= new Map(edits.filter(e => isCurve(e) && !e.gone).map(e => [e.id, { ...after(e), id: e.id }])); made.set(j, t = trafficOf(j, id => curves.get(id), [...curves].filter(([, q]) => q.points))); } return { j, ...t }; });
+}

@@ -40,8 +40,10 @@ export function roundOf(r, gaps, use, router, level) {
 }
 /* metres from the middle of a street to the lane by the kerb, to the right of the direction d */
 function aside(q, d) { const l = q.lanes.filter(l => (l.kind == 'lane' || l.kind == 'bus') && l.dir * d >= 0); if (!l.length) return 0; const o = max(...l.map(l => l.o * d)), only = l.find(l => l.o * d == o); return only.dir || only.width < 5 ? o : only.width / 4; }
+/* the same to the track on the right when there are two */
+function track(q, d, layer) { const l = q.lanes?.filter(l => l.layer == layer && (!l.dir || l.dir == d)) || []; return l.length ? max(...l.map(l => l.o * d)) : 0; }
 function lane(P, use, level) {
-  const n = P.length, off = P.map((p, i) => use != 'bus' ? 0 : (aside(p[3], p[5]) + aside((P[i + 1] || p)[3], (P[i + 1] || p)[5])) / 2); return P.map((p, i) => { const a = P[max(0, i - 1)], b = P[min(n - 1, i + 1)], l = hypot(b[0] - a[0], b[2] - a[2]) || 1; let o = 0, w = 0; for (let k = max(0, i - 2); k <= min(n - 1, i + 2); k++) { const v = 1 / (3 + hypot(P[k][0] - p[0], P[k][2] - p[2])); o += off[k] * v; w += v; } o /= w; return [p[0] - (b[2] - a[2]) / l * o, Number.isNaN(p[1]) || p[1] == null ? level(p[0], p[2], p[3]) : p[1], p[2] + (b[0] - a[0]) / l * o]; });
+  const side = use == 'bus' ? aside : (q, d) => track(q, d, use == 'tram' ? 4 : 5), n = P.length, off = P.map((p, i) => (side(p[3], p[5]) + side((P[i + 1] || p)[3], (P[i + 1] || p)[5])) / 2); return P.map((p, i) => { const a = P[max(0, i - 1)], b = P[min(n - 1, i + 1)], l = hypot(b[0] - a[0], b[2] - a[2]) || 1; let o = 0, w = 0; for (let k = max(0, i - 2); k <= min(n - 1, i + 2); k++) { const v = 1 / (3 + hypot(P[k][0] - p[0], P[k][2] - p[2])); o += off[k] * v; w += v; } o /= w; return [p[0] - (b[2] - a[2]) / l * o, Number.isNaN(p[1]) || p[1] == null ? level(p[0], p[2], p[3]) : p[1], p[2] + (b[0] - a[0]) / l * o]; });
 }
 export const lineOf = pts => { const n = pts.length, p = new Float32Array(n * 3), l = new Float32Array(n); pts.forEach((q, i) => { p.set(q, i * 3); if (i) l[i] = l[i - 1] + hypot(q[0] - pts[i - 1][0], q[2] - pts[i - 1][2]); }); return { p, l, L: l[n - 1] || 0, n }; };
 /* places every now and then on a line, enough for the network to find the same way again; without those that `skip` tells to leave out */
