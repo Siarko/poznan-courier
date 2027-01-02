@@ -59,8 +59,8 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 
 ## Drogi i ruch od nowa („pas do pasa”)
 Projekt zatwierdzony przez M 2027-01-02: https://claude.ai/artifact/PDexVy6udzqsqYruVdYC97. Etapy po kolei, bez czekania na ocenę każdego.
-1. Nawierzchnia z połączeń pasów, chodniki tylko z przekroju: zrobione (`paving.js`), narzędzie do łączenia dochodzi w etapie 2.
-2. Jeden tryb „Drogi”. Sprawdzian: Most Dworcowy zbudowany od zera w pustym świecie.
+1. Nawierzchnia z połączeń pasów, chodniki tylko z przekroju: zrobione (`paving.js`), narzędzie jest z etapu 2.
+2. Jeden tryb „Drogi”, łączenie pasów myszką, zwykłe połączenia nowej drogi, przekrój ze stronami: zrobione, czeka na ocenę M. Sprawdzian (Most Dworcowy od zera w pustym świecie) jest w `PART=joining`. Zostało: łącznice rysuje się po staremu, a skrzyżowania z mapy dopiero w etapie 4 będą miały kropki.
 3. Ruch po połączeniach, strzałki i linie zatrzymania.
 4. Przejmowanie skrzyżowań z mapy i ronda. Sprawdzian: Kaponiera.
 5. Cała mapa na nowej regule, usunięcie starego kodu. Najpierw zrzuty trudnych miejsc przed i po.
