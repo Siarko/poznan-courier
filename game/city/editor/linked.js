@@ -10,6 +10,10 @@ export const sameEnd = (a, b) => a.way == b.way && a.strip == b.strip && (a.end 
 export const sameLink = (p, q, both = false) => sameEnd(p.a, q.a) && sameEnd(p.b, q.b) || both && sameEnd(p.a, q.b) && sameEnd(p.b, q.a);
 const closed = q => { const a = q.points[0], b = q.points.at(-1); return a.id == b.id || hypot(a.x - b.x, a.z - b.z) < .1; };
 
+/* what an end is mostly for: its lanes, its tracks, or only walking and cycling */
+export const mainOf = q => { const has = f => q.sections?.some(s => s.strips.some(k => f(k.kind))); return has(k => DRIVEN.has(k)) ? 'drive' : has(isTrack) ? 'track' : 'foot'; };
+/* does the road q end at a point that the road o has too: a footpath over the end of a track or a carriageway does not go on from it */
+export const goesOn = (q, o) => { const m = mainOf(q); return m == 'foot' || m == mainOf(o); };
 /* shared(point): other streets go on from it, so that it is no free end */
 export function gripsOf(id, q, shared) {
   if (!q.points || q.type == 'line' || closed(q)) return []; const out = [], o = layoutOfCurve(q); for (const end of [0, 1]) {
@@ -18,14 +22,24 @@ export function gripsOf(id, q, shared) {
     if (!ports.length) continue; const lo = min(...ports.map(p => off[p.strip][0])), hi = max(...ports.map(p => off[p.strip][1])), m = (lo + hi) / 2; out.push({ way: id, end, x: at.x - at.dz * m, z: at.z + at.dx * m, ux, uz, half: (hi - lo) / 2, room: o.L, ports: ports.sort((a, b) => a.side - b.side) });
   } return out;
 }
-/* lanes from the left for who drives along them: those that leave a street, or those that come to it */
-const leaving = (g, group) => g.ports.filter(p => GROUP[p.kind] == group && p.from), coming = (g, group) => g.ports.filter(p => GROUP[p.kind] == group && p.into).reverse(), isPath = g => g.ports.every(p => isFoot(p.kind));
+/* lanes from the left for who drives along them: those that leave a street, or those that come to it. Tracks count both ways, as rails can be laid against the direction of the trams too */
+const leaving = (g, group) => g.ports.filter(p => GROUP[p.kind] == group && (p.from || group == 'track')), coming = (g, group) => g.ports.filter(p => GROUP[p.kind] == group && (p.into || group == 'track')).reverse(), isPath = g => g.ports.every(p => isFoot(p.kind));
 export const turnOf = (g, h) => { let t = atan2(-h.uz, -h.ux) - atan2(g.uz, g.ux); while (t > PI) t -= 2 * PI; while (t < -PI) t += 2 * PI; return t; };
 /* l and m: lanes from the left; the shorter list finds its place in the longer one: on the side that the road turns to, straight on where the lanes go sideways least */
 function paired(l, m, turn) { const n = min(l.length, m.length), a = l.length - n, b = m.length - n, all = []; for (let i = 0; i <= a; i++) for (let k = 0; k <= b; k++) all.push([i, k]); const cost = ([i, k]) => abs(turn) > STRAIGHT ? turn > 0 ? a - i + b - k : i + k : Array.from({ length: n }, (_, v) => { const p = l[i + v], q = m[k + v]; return abs((q.x - p.x) * -p.uz + (q.z - p.z) * p.ux); }).reduce((s, v) => s + v, 0); const [i, k] = n ? all.reduce((p, q) => cost(q) < cost(p) - 1e-6 ? q : p) : [0, 0]; return Array.from({ length: n }, (_, v) => [l[i + v], m[k + v]]); }
 /* all lanes and tracks of the end g with those of h, pavements and cycle paths when one of the two is only that (those of streets join by themselves, see `feet` in paving.js), in order: { links: [{ a, b }, …], left: how many of g have no pair } */
 export function matched(g, h, { tracks = true } = {}) {
-  const turn = turnOf(g, h), links = [...paired(leaving(g, 'drive'), coming(h, 'drive'), turn), ...paired(leaving(h, 'drive'), coming(g, 'drive'), turnOf(h, g)), ...(tracks ? paired(leaving(g, 'track'), coming(h, 'track'), turn) : []), ...(isPath(g) || isPath(h) ? ['walk', 'cycle'].flatMap(k => paired(leaving(g, k), coming(h, k), turn)) : [])].map(([p, q]) => ({ a: endOf(p), b: endOf(q) })), used = new Set(links.flatMap(l => [l.a, l.b]).filter(e => e.way == g.way && e.end == g.end).map(e => e.strip)); return { links, left: g.ports.filter(p => !used.has(p.strip) && (isPath(g) || !isFoot(p.kind))).length };
+  const turn = turnOf(g, h), links = [...paired(leaving(g, 'drive'), coming(h, 'drive'), turn), ...paired(leaving(h, 'drive'), coming(g, 'drive'), turnOf(h, g)), ...(tracks ? paired(leaving(g, 'track'), coming(h, 'track'), turn) : []), ...(isPath(g) || isPath(h) ? ['walk', 'cycle'].flatMap(k => paired(leaving(g, k), coming(h, k), turn)) : [])].map(([p, q]) => ({ a: endOf(p), b: endOf(q) })), used = links.flatMap(l => [l.a, l.b]); return { links, left: g.ports.filter(p => !used.some(e => sameEnd(e, p)) && (isPath(g) || !isFoot(p.kind))).length };
+}
+const TWIN = { back: 8, gap: 3 }; // metres: how much sooner a track beside may end, and the ground between the two
+/* The end of a track with the ends of those that run beside it, as one: separate curves side by side are joined by one bar like a curve of two tracks. taken(g): it is joined already */
+export function withTwins(g, grips, taken = () => false) {
+  if (!g.ports.every(p => isTrack(p.kind))) return g; const all = [g], rest = grips.filter(h => h.way != g.way && h.ports.every(p => isTrack(p.kind)) && h.ux * g.ux + h.uz * g.uz > .94 && !taken(h)), side = o => (o.x - g.x) * -g.uz + (o.z - g.z) * g.ux; for (let i = 0; i < all.length; i++) for (const h of rest) if (!all.includes(h) && abs((h.x - g.x) * g.ux + (h.z - g.z) * g.uz) < TWIN.back && abs(side(h) - side(all[i])) - h.half - all[i].half < TWIN.gap) all.push(h);
+  return all.length < 2 ? g : { ...g, all, ports: all.flatMap(h => h.ports).map(p => ({ ...p, side: side(p) })).sort((a, b) => a.side - b.side) };
+}
+/* A link of tracks turned so that trams go along it from a to b; against: one of the two tracks leads the other way all the same */
+export function railsTurned(get, link) {
+  const k = [link.a, link.b].map(e => get(e.way) && portOf(get, e, true)?.strip); if (!k.every(s => isTrack(s?.kind))) return { link }; const off = (a, b, p, q) => +!leaves(p, a.end) + +!comes(q, b.end), now = off(link.a, link.b, ...k), back = off(link.b, link.a, k[1], k[0]); return { link: back < now ? { ...link, a: link.b, b: link.a } : link, against: min(now, back) > 0 };
 }
 /* the links that a new road usually has with another: straight on lane by lane, a turn only from the lane at its side; tracks only straight on */
 export function usual(g, h) { const turn = turnOf(g, h); if (abs(turn) <= STRAIGHT) return matched(g, h).links; if (abs(turn) > 2.6) return []; const one = (l, m, t) => l.length && m.length ? [{ a: endOf(l.at(t > 0 ? -1 : 0)), b: endOf(m.at(t > 0 ? -1 : 0)) }] : []; return [...one(leaving(g, 'drive'), coming(h, 'drive'), turn), ...one(leaving(h, 'drive'), coming(g, 'drive'), turnOf(h, g))]; }
@@ -57,7 +71,7 @@ function moves(a, b) {
 }
 /* an end of a link after its street changed from q to n, or null when its lane is gone or goes the other way; from: the link begins there */
 export function followed(e, from, q, n) {
-  if (q == n || !q) return e; const o = layoutOfCurve(q), w = layoutOfCurve(n); if (e.end != null) { const a = o.sectionAt(e.end ? o.L : 0).strips, b = w.sectionAt(e.end ? w.L : 0).strips, strip = a == b ? e.strip : moves(a, b)[e.strip]; return b[strip] && suits(b[strip].kind, a[e.strip]?.kind) && (from ? leaves : comes)(b[strip], e.end) ? strip == e.strip ? e : { ...e, strip } : null; }
+  if (q == n || !q) return e; const o = layoutOfCurve(q), w = layoutOfCurve(n); if (e.end != null) { const a = o.sectionAt(e.end ? o.L : 0).strips, b = w.sectionAt(e.end ? w.L : 0).strips, strip = a == b ? e.strip : moves(a, b)[e.strip]; return b[strip] && suits(b[strip].kind, a[e.strip]?.kind) && (isTrack(b[strip].kind) || (from ? leaves : comes)(b[strip], e.end)) ? strip == e.strip ? e : { ...e, strip } : null; }
   const was = nearestOn(o, e.x, e.z), now = nearestOn(w, e.x, e.z), u = abs(now.d - was.d) < 1.5 ? now.u : was.u * w.L / o.L, a = o.sectionAt(was.u).strips, s = w.sectionAt(u), strip = a == s.strips ? e.strip : moves(a, s.strips)[e.strip]; if (!s.strips[strip]) return null; const p = w.at(u), [l, r] = w.offsets(s)[strip], m = (l + r) / 2; return { way: e.way, strip, x: cm(p.x - p.dz * m), z: cm(p.z + p.dx * m) };
 }
 /* lanes of an end that no link leaves, and those that none comes to, counted from the left as the driver sees them: { out: [1, …], in: [] }; empty when nothing is joined there */
