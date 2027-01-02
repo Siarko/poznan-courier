@@ -258,7 +258,7 @@ async function renew() {
 }
 const download = (file, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1e4); };
 async function giveBack(j) { if (taking || busy()) return; taking = true; try { joining.choose(null); streets.choose(null); await streets.takeover.restore(j); note('Skrzyżowanie wygląda znów jak na mapie. Ctrl+Z cofa.'); } catch (e) { note('Nie udało się przywrócić skrzyżowania: ' + e.message, true); } finally { taking = false; refresh(); } }
-function endStreet(done) { if (done === true) { roadTool = 'street'; showTool(); } }
+async function endStreet(done) { if (await done === true) { roadTool = 'street'; showTool(); } }
 const ROAD_TOOLS = ['street', 'draw', 'ring', 'span', 'crossing', 'cutRoad'], FLOW_TOOLS = ['flow', 'trace', 'path', 'stop', 'line', 'square'];
 $('linkLines').onchange = e => { joining.shown = e.target.checked; e.target.blur(); }; $('flowLines').onchange = e => { network.show(e.target.checked); e.target.blur(); };
 let shelved = false; // whether the library was open before the mode of the network, which has no use for it
