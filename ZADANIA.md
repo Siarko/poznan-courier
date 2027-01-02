@@ -60,9 +60,9 @@ M chce używać mapy w wielu projektach i sam(a) ją rozbudowywać.
 ## Drogi i ruch od nowa („pas do pasa”)
 Projekt zatwierdzony przez M 2027-01-02: https://claude.ai/artifact/PDexVy6udzqsqYruVdYC97. Etapy po kolei, bez czekania na ocenę każdego.
 1. Nawierzchnia z połączeń pasów, chodniki tylko z przekroju: zrobione (`paving.js`), narzędzie jest z etapu 2.
-2. Jeden tryb „Drogi”, łączenie pasów myszką, zwykłe połączenia nowej drogi, przekrój ze stronami: zrobione, czeka na ocenę M. Sprawdzian (Most Dworcowy od zera w pustym świecie) jest w `PART=joining`. Zostało: łącznice rysuje się po staremu, a skrzyżowania z mapy dopiero w etapie 4 będą miały kropki.
-3. Ruch po połączeniach, strzałki i linie zatrzymania: zrobione, czeka na ocenę M. Sprawdzian: `node riding.mjs`. Zostało: duże rondo jest dla aut jednym skrzyżowaniem i przepuszcza mniej, niż mogłoby (do etapu 4); sygnalizacji nie da się jeszcze ustawić ręcznie (świeci tam, gdzie była w pobliżu); strzałki są tylko na drogach z połączeniami pas do pasa (reszta miasta w etapie 5); pas, z którego zjeżdża się w środku drogi, nie ma strzałki.
-4. Przejmowanie skrzyżowań z mapy i ronda. Sprawdzian: Kaponiera.
+2. Jeden tryb „Drogi”, łączenie pasów myszką, zwykłe połączenia nowej drogi, przekrój ze stronami: zrobione, czeka na ocenę M. Sprawdzian (Most Dworcowy od zera w pustym świecie) jest w `PART=joining`. Zostało: łącznice rysuje się po staremu.
+3. Ruch po połączeniach, strzałki i linie zatrzymania: zrobione, czeka na ocenę M. Sprawdzian: `node riding.mjs`. Zostało: sygnalizacji nie da się jeszcze ustawić ręcznie (świeci tam, gdzie była w pobliżu); strzałki są tylko na drogach z połączeniami pas do pasa (reszta miasta w etapie 5); pas, z którego zjeżdża się w środku drogi, nie ma strzałki.
+4. Przejmowanie skrzyżowań z mapy i ronda: zrobione, czeka na ocenę M. Sprawdzian (Kaponiera jako jedno rondo) jest w `PART=taking`. Zostało: rondo Kaponiera w szczycie przepuszcza ok. 2/3 aut dzisiejszego skrzyżowania ze światłami, poza szczytem tyle samo; rondo położone tuż obok innego skrzyżowania może na nie zachodzić; ścieżki kończące się na wyciętym kawałku ulicy tracą połączenie; na środku ronda widać resztki dawnych krawężników; w wąskich klinach krawężnik bywa postrzępiony; przejętych skrzyżowań nie sprawdzono na nowszych danych OpenStreetMap; dawne skrzyżowania w wersji roboczej trzeba zamienić przyciskiem.
 5. Cała mapa na nowej regule, usunięcie starego kodu. Najpierw zrzuty trudnych miejsc przed i po.
 6. Chodniki, przejścia i rowery na tych samych połączeniach.
 

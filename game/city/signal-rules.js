@@ -27,10 +27,10 @@ export function createRules({ net, flow, lines }) {
     let s = clash + 1.5; if (J.lit) { const z = farthest(zebras, a, 30, 1), p = farthest(posts, a, 27, 2.5); if (z && z < s + 12) s = max(s, z + 3); if (p && p < s + 12) s = max(s, p); }
     a.stop = min(max(s, 1), limit(a), 29);
   }
-  /* a car waiting at a stop line must not stand in the way of a tram or of a turning bus; moved(a) hears of every change */
+  /* a car waiting at a stop line must not stand in the way of a tram or of a turning bus, but there is no room for that on a roundabout, where routes follow its bend; moved(a) hears of every change */
   function clearRoute(r, moved) {
     if (r.k == 'p') return; for (let s = 0, step; s < r.L; s += step) {
-      const [x, y, z, dx, dz] = on(r, 1, s, 0); step = hop(x, z); if (step > ONE) continue; for (const J of at.near(x, z, 90)) if (hypot(x - J.x, z - J.z) < J.r) for (const a of J.approaches) if (abs(a.x * dx + a.z * dz) < .92) for (const m of moves.get(J)[J.approaches.indexOf(a)]) {
+      const [x, y, z, dx, dz] = on(r, 1, s, 0); step = hop(x, z); if (step > ONE) continue; for (const J of at.near(x, z, 90)) if (hypot(x - J.x, z - J.z) < J.r) for (const a of J.approaches) if (!a.ring && abs(a.x * dx + a.z * dz) < .92) for (const m of moves.get(J)[J.approaches.indexOf(a)]) {
         const B = m.box; if (x < B[0] - 2.4 || x > B[2] + 2.4 || z < B[1] - 2.4 || z > B[3] + 2.4) continue; for (let i = max(0, ceil(min(-24, -a.stop - 1) - m.from)); m.from + i < -a.stop + 2.5; i++) if ((m.p[i * 3] - x) ** 2 + (m.p[i * 3 + 2] - z) ** 2 < 5.8 && abs(m.p[i * 3 + 1] - y) < 3.5) { a.stop = min(max(a.stop, 2.5 - m.from - i), limit(a)); moved(a); break; }
       }
     }
