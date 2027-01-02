@@ -33,11 +33,12 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
     kinds.forEach((k, i) => { const f = FLEET[k], o = FLEET[f.far]; Object.assign(MOD[k], { m, part: [i, farKinds.indexOf(f.far || k)], stretch: o && V(f.width / o.width, f.height / o.height, f.length / o.length) }); });
   }
 
-  const load = (streets || loadStreets(edits)).then(({ E: streets, daily, lines, signals, joined, finish, bans, links }) => {
-    E = streets;
+  const load = (streets || loadStreets(edits)).then(use).catch(e => { api.err = String(e); });
+  function use({ E: streets, daily, lines, signals, joined, finish, bans, links }) {
+    clear(); pt.length = 0; routes = []; tracks = []; lists.clear(); E = streets;
     flow = createFlow(E, daily, { reach: RAD, limit: NC, cell: CS, bans, links: links?.length ? linkStreets(E, links) : undefined }); for (const q of E) if (onRamp(q.p)) flow.live[q.i * 2] = flow.live[q.i * 2 + 1] = 0; flow.setHour(hour); net = createJunctions(E, flow, signals, joined); if (finish) signals = finish(net, flow); posts = signals?.posts || []; for (const k in signals?.tracks) tracks[k] = signals.tracks[k];
     for (const [at, q] of lines.entries()) { q.cross = signals?.routes[at] || []; q.tracks = signals?.routeTracks[at]; q.on = []; routes.push(q); q.halts = haltsOf(q, q.stops || [], q.cross); const n = countOf(q); for (let i = 0; i < n; i++) pt.push({ r: q, k: q.k, s: (i + random() * .6) / n * q.L, v: 0, vm: q.k == 'p' ? rr(19, 26) : q.k == 't' ? rr(9.5, 12) : rr(10, 13), halt: 0, hold: 0, id: pt.length, ty: q.k == 'p' ? ['pf', 'pm', 'pm', 'pr'] : q.k == 't' ? ['tf', 'tm', 'tm', 'tr'] : ['bus'], dead: 0, hp: [], ix: 0, claims: [], next: 0, ask: 0, wait: 0, len: 0 }); if (n) q.on.push(...pt.slice(-n)); } for (const c of pt) seat(c);
-  }).catch(e => { api.err = String(e); });
+  }
 
   /* o: shift to the right of the direction of travel */
   const PT = { x: 0, y: 0, z: 0, dx: 0, dz: 1 }, SEEK = { ix: 1 }, seek = () => { SEEK.ix = 1; return SEEK; };
@@ -245,7 +246,7 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
   /* signal posts: x, z, y, direction, start and length of the green light, in seconds of the clock */
   const signals = () => { const out = []; for (let i = 0; i < posts.length; i += 6) { const g = net.groups(net.list[posts[i + 4]])[posts[i + 5]]; out.push([posts[i] / 10, posts[i + 1] / 10, posts[i + 2] / 100, posts[i + 3] / 100, g.start, g.green]); } return { clock, posts: out }; };
   const api = {
-    group, load, size: k => MOD[k], signals, net: () => ({ E, flow, net, time }), update, boxes, cars, pt, err: '', fresh: true, setTime(t) { NT.value = t.st ? 1 : t.sun[1] < .4 ? .25 : 0; hour = t.hr; if (flow?.setHour(hour)) api.reset(); }, setScale(k) { K = k; group.scale.setScalar(k); clear(); }, reset() { clear(); },
+    group, load, /* other streets in place of those it has: a result of loadStreets */ renew: use, size: k => MOD[k], signals, net: () => ({ E, flow, net, time }), update, boxes, cars, pt, err: '', fresh: true, setTime(t) { NT.value = t.st ? 1 : t.sun[1] < .4 ? .25 : 0; hour = t.hr; if (flow?.setHour(hour)) api.reset(); }, setScale(k) { K = k; group.scale.setScalar(k); clear(); }, reset() { clear(); },
     hitAt(x, y, z, r = .3) { x /= K; y /= K; z /= K; let h = false; each((o, m) => { if (h || abs(o.x - x) > 12 || abs(o.z - z) > 12 || y < o.y - r || y > o.y + m.h + r) return; const dx = x - o.x, dz = z - o.z, s = Math.sin(o.a), c = Math.cos(o.a); if (abs(dx * c - dz * s) < m.w + r && abs(dx * s + dz * c) < m.L / 2 + r) h = true; }); return h; },
     under(x, y, z, r) { x /= K; y /= K; z /= K; let f = null; each((o, m, ref, i) => { if (f || abs(o.x - x) > 12 || abs(o.z - z) > 12 || y < o.y - r || y > o.y + m.h + r) return; const dx = x - o.x, dz = z - o.z, s = Math.sin(o.a), c = Math.cos(o.a); if (abs(dx * c - dz * s) < m.w + r && abs(dx * s + dz * c) < m.L / 2 + r) f = [ref, i, m]; }); return f; },
     shot(x, y, z) { const f = api.under(x, y, z, .1); if (!f) return false; const [c, i] = f; c.dm = (c.dm || 0) + 1; if (c.r) { if (c.dm % 5 == 0) kill(c, i, .6); } else if (c.dm >= f[2].shots) kill(c, 0); return true; },

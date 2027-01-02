@@ -192,6 +192,8 @@ Te trzy klucze dopisuje `map/junctions.mjs`:
 | `sculpt.js` | pędzle terenu: podnieś, obniż, wygładź, wyrównaj, rampa, garby, maluj, przywróć |
 | `library.js`, `shelf.js`, `panels.js`, `names.js` | biblioteka modeli i tekstur; półka na dole z katalogami; panel z prawej; polskie nazwy rodzajów |
 | `style-editor.js`, `style-pictures.js` | edytor stylu tunelu w panelu: rysunek przekroju z węzłami i pola; rysunki stylów na półce i kartach |
+| `live-traffic.js` | ruch uliczny i światła widoczne w edytorze („Co widać”): ten sam `traffic.js` co w grze, sieć liczona od nowa 1,2 s po ostatniej zmianie ulic (`renew`) |
+| `heights.js` | ulice nad ziemią: za duży spadek, za mały prześwit, część, pod którą może stanąć most; bez three.js |
 | `cross-section.js` | przekrój drogi w panelu: rysunek, przeciąganie pasów i granic, pola; te same rysunki na półce |
 | `lanes.js` | strona poszerzenia i dołączanie do pasów w trybie „Drogi”: przeliczanie końców po zmianie ulic, nowy pas dla łącznicy, pomarańczowe uchwyty i pasy |
 | `auto.js` | kształt skrzyżowania, którego nikt nie przejął: te same połączenia i nawierzchnia co po przejęciu, ale ulice zostają całe; używa go też `map/joints.mjs`; bez three.js |
@@ -272,6 +274,7 @@ Te trzy klucze dopisuje `map/junctions.mjs`:
 - Most to obiekt `{ id: 'bridge@x,z', kind: 'bridge', style, foot, rail, model, name, street, pylon, deck: [[x, z, y, lewa, prawa krawędź, normalna x, z], …] }`. Bazę mostów (`data/base/bridges.json`, 222 sztuki) i wysokości `y` krzywych leżących na płytach tworzy `map/decks.mjs`. Most z własnym modelem (`model`, klucz z `SITES`) przesuwa się i obraca w całości, a model idzie za nim (`placeBridge` w `edits.js`), usunięty trafia do `razed`.
 - `style` mostu to liczba (wygląd z mapy, rysuje go `tile.js` jak dawniej) albo klucz stylu z `bridge-styles.js`. Własne style są w `atlas.spans`, w bibliotece leżą na półce Drogi, w katalogu Mosty. Stylu nie zmieniamy w miejscu, tylko przez `city.setStyles([], [], lista)`; `from` to wbudowany styl, do którego most wraca po usunięciu własnego.
 - Most narysowany w edytorze albo taki, którego punkt przesunięto w bok, ma `path`: punkty `{ x, z, y, w, skew }` (`w` = szerokość), a `deck` liczy z nich `deckOf`. Kto zmienia `path`, liczy też `deck`, bo resztę kodu obchodzi tylko on. `carriedBy` mówi, dokąd idą punkty ulic leżących na takim moście.
+- Przy rysowaniu drogi i mostu klawisze `[` i `]` ustawiają wysokość następnych punktów nad ziemią (`lift` w `streets.js`). Uniesiona droga leży na własnej płycie z filarami i nie łączy się z tym, co pod spodem. „Postaw most pod drogą” (`stand`) daje pod nią most-obiekt z wybieranym stylem, za którym droga dalej idzie. Ostrzeżenia (`STEEP` 12%, `CLEAR` 4,2 m prześwitu) są w panelu drogi i dotyczą tylko dróg, których położenie ktoś zmienił.
 - Dwie jezdnie Mostu Dworcowego, Lecha i Berdychowskich to osobne mosty.
 - 13. element wiersza `k` to głębokość ścian pod przęsłem przy ziemi (zmieniona ulica między mostem a ziemią).
 - W kwadracie ze zmienionymi ulicami sygnalizator stoi tylko tam, gdzie w pobliżu jest ulica (`restreeted` w `city.js`).

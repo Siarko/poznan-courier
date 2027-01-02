@@ -1,5 +1,5 @@
-import { number } from './names.js';
-const { min, max, abs, round } = Math, SIDE = 34, TOP = 12, FOOT = 20, STEEP = 12; // pixels around the drawing; per cent
+import { number } from './names.js'; import { STEEP } from './heights.js';
+const { min, max, abs, round } = Math, SIDE = 34, TOP = 12, FOOT = 20; // pixels around the drawing
 
 /* The chosen street or bridge from the side: the ground, decks and the carriageway, whose points can be pulled up and down */
 export function createStreetProfile({ box, svg, streets, refresh }) {
