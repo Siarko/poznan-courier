@@ -90,7 +90,7 @@ const isPathEntry = q => q.type == 'line';
    nodes: X, Z, and the lines of the node i are joints[near[i]] … joints[near[i + 1]]
    lines: from, to, way, form, len, on (0 ground, 1 bridge, 2 tunnel), piece (0 = in the main part of its network, otherwise a problem + 1); the points start[i] … start[i + 1] of px, pz, py (NaN = on the ground)
    squares: from readSquares, their lines have the id of the square, the type `square` and a form with `square`
-   ways: ids, types, names; forms: from meaningOf; law: turns forbidden on the map, bans: those together with the rules of people, [line, direction, line, direction, bits, …]; cells: [line, first point, last point, …] of the cell c from first[c] to first[c + 1]
+   ways: ids, types, names; forms: from meaningOf; law: turns forbidden on the map, bans: those together with the rules of people, [line, direction, line, direction, bits, …]; cells: [line, first point, last point, …] of the cell c from first[c] to first[c + 1]; nodes that lie in it: knots, from knot[c] to knot[c + 1] (lines are kept by the middles of their pieces, so a node may lie where none of its lines is)
    movers: own kinds of traffic (rules.js); problems: { kind, layer, x, z, line, size: metres, x2, z2, to: id of the curve or square across a gap, way, minor } */
 export function buildGraph(file, edits = [], laws = null, squares = null) {
   edits = withSlips(edits, file.slips);
@@ -129,7 +129,8 @@ export function buildGraph(file, edits = [], laws = null, squares = null) {
 
 function sorted(g) {
   const runs = Array.from({ length: N * N }, () => []); for (let i = 0; i < g.from.length; i++) { let c = -1, a = g.start[i]; const end = g.start[i + 1] - 1; for (let k = a; k < end; k++) { const d = cellOf((g.px[k] + g.px[k + 1]) / 2, (g.pz[k] + g.pz[k + 1]) / 2); if (d != c) { if (c >= 0) runs[c].push(i, a, k); c = d; a = k; } } if (c >= 0) runs[c].push(i, a, end); }
-  const first = new Int32Array(N * N + 1), cells = new Int32Array(runs.reduce((s, l) => s + l.length, 0)); let k = 0; runs.forEach((l, c) => { cells.set(l, k); k += l.length; first[c + 1] = k; }); return { first, cells };
+  const first = new Int32Array(N * N + 1), cells = new Int32Array(runs.reduce((s, l) => s + l.length, 0)); let k = 0; runs.forEach((l, c) => { cells.set(l, k); k += l.length; first[c + 1] = k; });
+  const count = g.X.length, seat = Int32Array.from({ length: count }, (_, e) => cellOf(g.X[e], g.Z[e])), knots = Int32Array.from({ length: count }, (_, e) => e).sort((a, b) => seat[a] - seat[b]), knot = new Int32Array(N * N + 1); for (const c of seat) knot[c + 1]++; for (let c = 0; c < N * N; c++) knot[c + 1] += knot[c]; return { first, cells, knots, knot };
 }
 
 function check(g, misses) {

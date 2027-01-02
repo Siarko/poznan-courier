@@ -150,12 +150,13 @@ export function createLaneLinks(g, { loose = false } = {}) {
   function ends(e) {
     const arms = meeting(e), all = everything(e), out = []; for (const a of arms) for (const who in WHO) { if (who == 'car' && !drives(a)) continue; for (const into of [true, false]) seatsOf(a.f, driving(a, into), who).forEach((lane, seat, l) => { const q = all.flatMap(q => [q.from, q.to]).find(s => s.line == a.i && s.end == a.end && s.lane == lane), k = keyOf({ line: a.i, end: a.end, lane }), cut = q ? q.cut : arrive?.get(k) ?? dead?.get(k)?.cut ?? min(near4(a)(arms), g.len[a.i] * .45); out.push({ line: a.i, end: a.end, d: driving(a, into), into, who, seat, n: l.length, lane, cut, e: a.e, ...at(a.i, a.end, a.f.lanes[lane].o, cut) }); }); } return out;
   }
-  /* nodes up to r metres from a place */
-  const CELL = 500, EDGE = 9000, N = round(EDGE * 2 / CELL); function nodesNear(x, z, r) { const out = new Set(), at = v => min(N - 1, max(0, Math.floor((v + EDGE) / CELL))); for (let a = at(x - r); a <= at(x + r); a++) for (let b = at(z - r); b <= at(z + r); b++) for (let k = g.first[a * N + b]; k < g.first[a * N + b + 1]; k += 3) for (const e of [g.from[g.cells[k]], g.to[g.cells[k]]]) if (hypot(g.X[e] - x, g.Z[e] - z) <= r) out.add(e); return out; }
+  /* nodes in a box, and those up to r metres from a place */
+  const CELL = 500, EDGE = 9000, N = round(EDGE * 2 / CELL); function nodesIn(x0, z0, x1, z1) { const out = [], at = v => min(N - 1, max(0, Math.floor((v + EDGE) / CELL))); for (let a = at(x0); a <= at(x1); a++) for (let b = at(z0); b <= at(z1); b++) for (let k = g.knot[a * N + b]; k < g.knot[a * N + b + 1]; k++) { const e = g.knots[k]; if (g.X[e] >= x0 && g.X[e] <= x1 && g.Z[e] >= z0 && g.Z[e] <= z1) out.push(e); } return out; }
+  const nodesNear = (x, z, r) => new Set(nodesIn(x - r, z - r, x + r, z + r).filter(e => hypot(g.X[e] - x, g.Z[e] - z) <= r));
   /* ends of all lanes near a place, and all pieces */
   function endsNear(x, z, r) { const out = [], seen = new Set(); for (const e of nodesNear(x, z, r + SPREAD / 2)) { if (seen.has(e)) continue; const h = hubOf(e); for (const n of h < 0 ? [e] : nodes[h]) seen.add(n); for (const q of ends(e)) if (hypot(q.x - x, q.z - z) <= r) out.push(q); } return out; }
   const piecesNear = (x, z, r) => { for (const e of nodesNear(x, z, r)) links(e); return [...nodesNear(x, z, r)].flatMap(pieces); };
-  return { links, around, everything, pieces, endsNear, piecesNear, nodesNear, stubs, whoOf, inside, ends, keyOf, meeting: e => { const h = hubOf(e); return h < 0 ? [e] : nodes[h]; },
+  return { links, around, everything, pieces, endsNear, piecesNear, nodesNear, nodesIn, stubs, whoOf, inside, ends, keyOf, meeting: e => { const h = hubOf(e); return h < 0 ? [e] : nodes[h]; },
     /* after a change of g.links alone */
     again() { own = null; made.clear(); cutUp.clear(); home.clear(); sound.length = 0; }, cut(line, end, lane) { if (inside(line) && car(formOf(line).lanes[lane])) return Infinity; for (const q of around(end ? g.to[line] : g.from[line])) for (const s of [q.from, q.to]) if (s.line == line && s.end == end && s.lane == lane) return s.cut; const k = keyOf({ line, end, lane }); own_(); return arrive.get(k) ?? dead.get(k)?.cut ?? 0; } };
 }
