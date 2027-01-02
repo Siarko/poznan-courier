@@ -25,7 +25,8 @@ import { findPlaces } from './places.js';
 import { parseNumber, number, counted, WALL_NAMES } from './names.js';
 
 const $ = id => document.getElementById(id), canvas = $('c'), { abs, cos, sin, PI, min, max, hypot, round } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), MOST = 500; // objects selected at once
-let noteTimer = 0; const note = (text, stay = false) => { $('note').textContent = text; clearTimeout(noteTimer); if (!stay) noteTimer = setTimeout(() => { $('note').textContent = ''; }, 6000); };
+let noteTimer = 0; /* act: { label, use } of a button beside the text */
+const note = (text, stay = false, act = null) => { $('note').textContent = text; if (act) { const b = document.createElement('button'); b.textContent = act.label; b.onclick = () => { b.blur(); $('note').textContent = ''; act.use(); }; $('note').append(b); } clearTimeout(noteTimer); if (!stay) noteTimer = setTimeout(() => { $('note').textContent = ''; }, act ? 20000 : 6000); };
 const saved = await draft.read(); let looking = null, news = null;
 /* unfinished work may have been made on older data from OpenStreetMap */
 setSource(world); const today = await readData('base/date.json').catch(() => null);
