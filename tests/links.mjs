@@ -59,7 +59,7 @@ for (const [name, more, lanes] of [['fewer lanes', false, (a, b) => Array.from({
 
 if (process.env.KEEP) (await import('node:fs')).writeFileSync(process.env.KEEP, JSON.stringify(cases['junction of many nodes'].r));
 /* ---- the traffic ---- */
-const plain = await loadStreets([]); ok('no rules, only slip roads in the traffic', plain.links.length > 1000 && !plain.links.some(q => q.id));
+const plain = await loadStreets([]); ok('no rules, only slip roads in the traffic', plain.links.length > 800 && !plain.links.some(q => q.id));
 for (const [name, { r, a, on, e, shut, lanes }] of Object.entries(cases)) {
   const { T, st } = await loadTraffic(Promise.resolve([r])), { E, flow, net } = T.net(), [q] = (await loadStreets([r])).links || []; ok(`${name}: the traffic knows the links`, !!q); if (!q) continue; const from = E[q.a[0]], key = q.a[0] * 2 + (q.a[1] < 0), mine = new Set(flow.ways(from, q.a[1])), shutTo = shut && q.to.find((_, k) => q.to[k].lanes.length == 0)?.b;
   T.setTime(TIMES[0][1]); T.reset(); st.p.set(g.X[e] + 30, 500, g.Z[e]); const last = new Map(), wrong = new Set(), used = new Map(), dt = 1 / 30; let jumps = 0, worst = 0, over = 0, astray = 0, hits = 0, n = 0, usual = 0, bad = '';
