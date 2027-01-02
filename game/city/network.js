@@ -4,7 +4,7 @@
 import { pathOf, lengths, lineDistance, beside, beside as aside, classOf, profile, isCurve, tilesOfCurve } from './roads.js';
 import { before, after, risesOf } from './decks.js'; import { isJunction } from './crossroads.js'; import { Grid, createRules, on, strew } from './signal-rules.js'; import { inherit } from './laws.js'; import { isPaved, layoutOfCurve } from './paving.js'; import { pavedTraffic } from './paved-traffic.js'; import { curveOf } from './manual-links.js';
 const { min, max, abs, hypot, round, ceil } = Math, USUAL = [1835, 1434, 631, 34]; // median of flow.json for each class
-const DRIVEN = 4, SHORT = 45, BETWEEN = 60, BEFORE = 30; // classes below it carry traffic; a gap in a route that is simply driven across
+const RANK = { main: 1, yield: -1, stop: -1 }, DRIVEN = 4, SHORT = 45, BETWEEN = 60, BEFORE = 30; // classes below it carry traffic; a gap in a route that is simply driven across
 
 export const forTraffic = list => list.filter(q => isCurve(q) || isJunction(q));
 /* tiles whose ground the new streets lie on */
@@ -75,6 +75,8 @@ export function rewire({ E, lines, daily, signals }, edits, H, reroute = null, c
   /* and what lies between them on one street, as where a ring begins */
   if (paved.length) { const all = [...kept, ...added], at = new Map(); for (const q of all) for (const n of [q.a, q.b]) (at.get(n) || at.set(n, []).get(n)).push(q); for (const o of sites) if (isPaved(o.j)) for (const s of [...o.nodes]) for (const first of at.get(s) || []) { let q = first, n = q.a == s ? q.b : q.a, L = q.L; const on = []; while (L < BETWEEN && !o.nodes.includes(n) && at.get(n).length == 2) { on.push(n); q = at.get(n).find(e => e != q); if (!q) break; n = q.a == n ? q.b : q.a; L += q.L; } if (on.length && L < BETWEEN && o.nodes.includes(n) && n != s) o.nodes.push(...on); } }
   for (const o of sites) for (const n of o.nodes) fresh.add(n);
+  /* right of way and phases set at the ends of streets: [{ n: node, dx, dz: the way into the junction, … }, …] */
+  const rights = paved.flatMap(({ j }) => Object.entries(j.ends || {}).flatMap(([key, { right, phase }]) => { if (!right && !phase) return []; const k = key.lastIndexOf('>'), e = +key.slice(k + 1), c = edits.find(q => q.id == key.slice(0, k) && !q.gone), P = c && after(c).points; if (!P) return []; const p = P.at(-e), b = e ? P.at(-2) : P[1], l = hypot(p.x - b.x, p.z - b.z) || 1, n = known.get(p.id) ?? byPlace(p.x, p.z); return n == null ? [] : [{ n, dx: (p.x - b.x) / l, dz: (p.z - b.z) / l, rank: RANK[right], halt: right == 'stop', phase }]; }));
   for (const o of sites) if (o.j.round) o.nodes = roundabout(o, kept, added, fresh, () => ++top);
   const all = [...kept, ...added]; all.forEach((q, i) => { q.i = i; });
 
@@ -94,7 +96,7 @@ export function rewire({ E, lines, daily, signals }, edits, H, reroute = null, c
   const shifted = (n, m) => { const o = moved[n]; if (!o) return m; const k = o.keep.find(([a, b]) => m >= a && m <= b); return k ? m + k[2] : null; };
   if (signals) for (const q of kept) for (const k of [0, 1]) { const from = id(q.was, k), to = id(q.i, k), s = signals.stop[from]; if (s != null && !(q.part && !(k ? q.sa : q.sb))) stop[to] = s; const l = signals.tracks[from]; if (l && !q.part) { const o = []; for (let i = 0; i < l.length; i += 4) { const m = shifted(l[i + 2], l[i + 3] / 10); if (m != null) o.push(l[i], l[i + 1], l[i + 2], round(m * 10)); } if (o.length) tracks[to] = o; } }
   const routes = Array.from({ length: count }, (_, i) => moved[i]?.line || lines[i]);
-  return { E: all, daily: volumes, lines: routes, joined: sites.filter(o => o.nodes.length > 1 && !o.j.round).map(o => o.nodes), cut: new Map(moved.map((o, i) => [i, o?.cut]).filter(o => o[1])), signals: signals && { streets: all.length, stop, tracks, flip: [] }, finish: (net, flow) => finish({ net, flow, routes, moved, signals, stop, tracks, fresh, sites, shifted, all }) };
+  return { E: all, daily: volumes, lines: routes, joined: sites.filter(o => o.nodes.length > 1 && !o.j.round).map(o => o.nodes), cut: new Map(moved.map((o, i) => [i, o?.cut]).filter(o => o[1])), signals: signals && { streets: all.length, stop, tracks, flip: [] }, finish: (net, flow) => finish({ net, flow, routes, moved, signals, stop, tracks, fresh, sites, shifted, all, rights }) };
 }
 
 /* the place on a street nearest to x, z: number of the point after it, the place, metres from the start, direction */
@@ -108,7 +110,8 @@ function roundabout({ j, nodes }, kept, added, fresh, number) {
 }
 
 /* junctions touched by the changes; posts, routes, tracks and routeTracks as in signals.json */
-function finish({ net, flow, routes, moved, signals, tracks, fresh, sites, shifted, all }) {
+function finish({ net, flow, routes, moved, signals, tracks, fresh, sites, shifted, all, rights }) {
+  for (const { n, dx, dz, ...set } of rights) { const l = (net.of.get(n)?.approaches || []).filter(a => (a.d > 0 ? a.q.b : a.q.a) == n && a.x * dx + a.z * dz > .6); for (const a of l) Object.assign(a, set); }
   const again = new Set(), rules = createRules({ net, flow, lines: routes }), zebras = new Grid(), none = new Grid(), roads = new Grid(), marks = new Map(), around = new Grid(); for (const J of net.list) if (J.approaches.length) around.add(J.x, J.z, J); for (const n of fresh) { const J = net.of.get(n); if (J?.approaches.length) again.add(J); }
   for (const { j, nodes } of sites) { if (!j.shape) continue; const all = [j.shape, ...j.shapes || []], stops = all.flatMap(s => s.stops); for (const n of nodes) { const J = net.of.get(n); if (J) marks.set(J, { stops }); } for (const s of all) for (const z of s.zebras) zebras.add(z[0], z[1], z); }
   /* junctions that only a new course of a route goes through keep their stop lines and signals */
