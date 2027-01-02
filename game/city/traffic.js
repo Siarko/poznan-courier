@@ -158,6 +158,8 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
       for (const c of routes[X[i + 2]].on) { const far = X[i + 3] / 10 - c.s; if (!c.near || c.dead || far < -c.len - 2 || far > c.v * 5 + 9 || c.v < .3 && far > 1.5) continue; if (far > 0 && far / max(c.v, 1) > reach(over + len, v) + 2) continue; return max(0, d); }
     } return Infinity;
   }
+  /* has the car stood at the line, where there is a stop sign */
+  function halted(c, g, d) { if (!g.a.halt || g.J.lit || c.halted == g.a) return true; if (c.v < .3 && d < 1.5) c.halted = g.a; return false; }
   function driveCar(c, dt, px, py, pz) {
     const L = c.e.L, l = lists.get(flow.id(c.e, c.d)), left = L - c.s, H = half(c), fx = Math.sin(c.a), fz = Math.cos(c.a); let gap = 99, go = c.vm, first = null, blocked = 99; const ahead1 = left < 35 && c.path[0], merging = o => ahead1 && goal(o) == goal(c);
     for (const o of l) if (o != c && o.s > c.s && (sameLane(c.e, c.d, o, c) || merging(o))) { gap = o.s - c.s - MOD[o.m].extra; first = o; break; }
@@ -175,9 +177,9 @@ export function createTraffic({ scene, driver, smashFx, rise = null, edits = nul
     if (c.g && !c.g.tuned && !c.claims.length && c.s > 14) seekGate(c);
     const g = c.g; if (g) {
       const d = g.line - c.od - H; if (d < c.v * c.v / 5 + 4) {
-        let ok = d < -3; if (!ok && !(c.bow && g.a.q == c.e && astray(c)) && blocked > d && (c.ask -= dt) <= 0 && !(first && lead < g.line - c.od && !g.J.active.some(o => o.own == first))) { c.ask = .12; ok = mayEnter(c, g, g.a.group, d, H * 2); }
+        let ok = d < -3; if (!ok && !(c.bow && g.a.q == c.e && astray(c)) && halted(c, g, d) && blocked > d && (c.ask -= dt) <= 0 && !(first && lead < g.line - c.od && !g.J.active.some(o => o.own == first))) { c.ask = .12; ok = mayEnter(c, g, g.a.group, d, H * 2); }
         if (ok) {
-          const waited = c.wait; claim(c, g); c.passed = g.end; seekGate(c); const n = c.g; // where there is no room to wait before the next junction, both have to be free
+          const waited = c.wait; claim(c, g); c.halted = null; c.passed = g.end; seekGate(c); const n = c.g; // where there is no room to wait before the next junction, both have to be free
           if (n && n.line - g.end < H * 2 + 3 && d >= -3 && c.idle < 25) { if (mayEnter(c, n, n.a.group, n.line - c.od - H, H * 2)) { claim(c, n); c.passed = n.end; seekGate(c); } else { drop(c.claims[c.claims.length - 1]); c.passed = g.end - .02; c.g = g; c.wait = waited; ok = false; } }
         }
         if (!ok) { go = min(go, d < .3 ? 0 : Math.sqrt(5 * d)); if (c.v < .5 && net.light(g.J, g.a.group, time) == 'green') c.wait += dt; }

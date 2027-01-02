@@ -47,7 +47,7 @@ function cross(a, b) {
 
 const mirror = z => Object.assign([z[2], z[3], z[0], z[1]], { along: z.along, again: z.again && mirror(z.again) });
 
-/* joined: lists of nodes that make one junction because the editor says so */
+/* joined: lists of nodes that make one junction because the editor says so. An approach can have rank (1 main road, -1 gives way), halt (stops first) and phase (1 to 3, those with the same one have green together), set by the editor through network.js */
 export function createJunctions(E, { id, day, out, heading, ways }, baked, joined = []) {
   const endNode = (q, d) => d > 0 ? q.b : q.a, dirs = q => q.one ? [1] : [1, -1];
   const nodes = new Map(), node = k => nodes.get(k) || nodes.set(k, { k, deg: 0, lit: false, x: 0, z: 0, in: [], up: null, box: null }).get(k);
@@ -125,11 +125,12 @@ export function createJunctions(E, { id, day, out, heading, ways }, baked, joine
   function groups(J) {
     if (J.groups) return J.groups; const G = [];
     for (const a of J.approaches) { a.main = null; for (const p of routes(a)) { const m = movement(a, p, p[0][0].via ? p[0][0].from : 1); if (!a.main || m.dot > a.main.dot) a.main = m; } a.load = day[a.k] / lanes(a.q, a.d); }
+    for (const a of J.approaches) if (a.phase) (G[a.phase - 1] ||= []).push(a);
     for (const a of [...J.approaches].sort((a, b) => b.load - a.load)) {
-      const lines = g => abs(g[0].x * a.x + g[0].z * a.z), fits = g => lines(g) > .55 && g.every(b => !a.main || !b.main || !zone(a.main, b.main));
-      let g = G.find(fits); if (!g) { if (G.length < 3) G.push(g = []); else g = G.reduce((p, q) => lines(q) > lines(p) ? q : p); } g.push(a);
+      if (a.phase) continue; const lines = g => abs(g[0].x * a.x + g[0].z * a.z), fits = g => lines(g) > .55 && g.every(b => !a.main || !b.main || !zone(a.main, b.main));
+      let g = G.find(g => g && fits(g)); if (!g) { const free = [0, 1, 2].find(i => !G[i]); if (free != null) G[free] = g = []; else g = G.reduce((p, q) => lines(q) > lines(p) ? q : p); } g.push(a);
     }
-    const need = G.map(g => sqrt(max(300, ...g.map(a => a.load)))), sum = need.reduce((a, b) => a + b, 0), free = CYCLE - G.length * (YELLOW + CLEAR), least = free / G.length * .6; let t = 0;
+    G.splice(0, 3, ...G.filter(Boolean)); const need = G.map(g => sqrt(max(300, ...g.map(a => a.load)))), sum = need.reduce((a, b) => a + b, 0), free = CYCLE - G.length * (YELLOW + CLEAR), least = free / G.length * .6; let t = 0;
     J.groups = G.map((g, i) => { const green = G.length == 1 ? CYCLE - 20 : least + (free - least * G.length) * need[i] / sum, w = { start: ((t - J.shift) % CYCLE + CYCLE) % CYCLE, green, approaches: g }; for (const a of g) a.group = i; t += green + YELLOW + CLEAR; return w; }); return J.groups;
   }
   /* 'green', 'yellow' or 'red'; the lamps in signals.js follow the same rule */
@@ -138,7 +139,7 @@ export function createJunctions(E, { id, day, out, heading, ways }, baked, joine
   /* does movement a have to let b through, when both could go */
   function gives(a, b) {
     const p = a.a, q = b.a; if (p == q) return false;
-    if (!p.J.lit) { if (p.ring != q.ring) return !p.ring; if (p.q.c != q.q.c) return p.q.c > q.q.c; if (day[q.k] > day[p.k] * 2.5) return true; if (day[p.k] > day[q.k] * 2.5) return false; }
+    if (!p.J.lit) { if ((p.rank || 0) != (q.rank || 0)) return (p.rank || 0) < (q.rank || 0); if (p.ring != q.ring) return !p.ring; if (p.q.c != q.q.c) return p.q.c > q.q.c; if (day[q.k] > day[p.k] * 2.5) return true; if (day[p.k] > day[q.k] * 2.5) return false; }
     if (p.x * q.x + p.z * q.z < -.5) return a.turn < 0 && b.turn >= 0;
     return p.x * q.z - p.z * q.x < 0; // the other one comes from the right
   }
