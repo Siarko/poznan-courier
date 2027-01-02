@@ -29,13 +29,13 @@ export function pieces(curves, gone, newId, high = () => null, whole = false) {
 export const mover = (where, curves) => e => { const l = where.filter(w => w.id == e.way); if (!l.length) return e; const o = layoutOfCurve(curves.get(e.way)), u = e.end == null ? nearestOn(o, e.x, e.z).u : e.end ? o.L : 0, w = e.end == null ? l.find((w, i) => !w.end && w.u <= u && l[i + 1].u >= u) : l.find(w => w.end == e.end && abs(w.u - u) < .05); return w ? { ...e, way: w.part } : null; };
 
 /* nodes: [{ x, z }, …] points of streets that belong to the junction. Returns { parts: [[id, curve or null], …], links, taken, x, z } or null when fewer than two streets are left to join. kinds: strips of the lines that take part, as tracks alone where no street goes. whole: the streets will stay as they are; gone: id → [[from, to], …] what lies in the junction */
-export function adopted({ nodes, near, net, newId, high = () => null, whole = false, kinds = DRIVEN }) {
+export function adopted({ nodes, near, net, newId, high = () => null, whole = false, kinds = DRIVEN, within = INNER }) {
   const drive = kinds.has('lane'), linked = new Set(drive ? [...LINKED, ...kinds] : kinds);
   const { g, links: L } = net, curves = new Map(near), idOf = i => g.ids[g.way[i]], find = p => { let e = -1, d = LEVEL; for (let i = 0; i < g.X.length; i++) { const v = hypot(g.X[i] - p.x, g.Z[i] - p.z); if (v < d) { d = v; e = i; } } return e; }, S = new Set(nodes.map(find).filter(e => e >= 0).flatMap(e => L.meeting(e))); if (!S.size) return null;
   const car = i => { const q = curves.get(idOf(i)), f = g.forms[g.form[i]]; return q && q.type != 'line' && (!drive || f.layer < 2 || kinds != DRIVEN) && f.lanes.some(k => kinds.has(k.kind)) && g.on[i] != 2; }, at = new Map(); for (let i = 0; i < g.from.length; i++) if (car(i)) for (const e of new Set([g.from[i], g.to[i]])) (at.get(e) || at.set(e, []).get(e)).push(i);
   const ring = drive ? ringAt() : null, round_ = new Set(ring?.map(r => r.i)); if (ring) { S.clear(); for (const r of ring) S.add(r.e); }
   /* metres along the curve at both ends of a line */
-  const spans = new Map(), spanOf = i => { let s = spans.get(i); if (s) return s; const o = layoutOfCurve(curves.get(idOf(i))), a = g.start[i], b = g.start[i + 1] - 1, u = nearestOn(o, g.px[a], g.pz[a]).u; spans.set(i, s = [u, min(o.L, u + g.len[i])]); if (abs(s[1] - o.L) < .3) s[1] = o.L; return s; }, inner = i => ring ? round_.has(i) : S.has(g.from[i]) && S.has(g.to[i]) && (L.inside(i) || g.len[i] < INNER);
+  const spans = new Map(), spanOf = i => { let s = spans.get(i); if (s) return s; const o = layoutOfCurve(curves.get(idOf(i))), a = g.start[i], b = g.start[i + 1] - 1, u = nearestOn(o, g.px[a], g.pz[a]).u; spans.set(i, s = [u, min(o.L, u + g.len[i])]); if (abs(s[1] - o.L) < .3) s[1] = o.L; return s; }, inner = i => ring ? round_.has(i) : S.has(g.from[i]) && S.has(g.to[i]) && (L.inside(i) || g.len[i] < within);
   const gone = new Map(), take = (i, a, b) => { const id = idOf(i), [u, v] = spanOf(i); (gone.get(id) || gone.set(id, []).get(id)).push([a ?? u, b ?? v]); };
 
   /* ways out of it: each a chain of lines up to the next junction */
