@@ -1,8 +1,8 @@
 /* Junctions of the map taken over to be changed lane by lane, put back as they were, and roundabouts. The rules are in adopt.js and rings.js, this puts them into the changes.
    s: what streets.js lends: composed, put, choose, mend, … In a junction: taken: as in adopt.js, from: ids of other junctions of the map that went with it, kept: rules of the network that were there */
-import { objects as edits } from '../edits.js'; import { readData } from '../data-source.js'; import { isCurve, pathOf, classOf, withWalks, DRIVEN } from '../roads.js'; import { isPaved, endKey, layoutOfCurve, nearestOn } from '../paving.js'; import { isLinks, isSeam } from '../manual-links.js'; import { isRule, isTurn } from '../rules.js'; import { lawsOf as lawsIn } from '../laws.js'; import { isJunction } from '../crossroads.js'; import { newId } from './names.js';
+import { objects as edits } from '../edits.js'; import { readData } from '../data-source.js'; import { isCurve, pathOf, classOf, withWalks, DRIVEN } from '../roads.js'; import { isPaved, endKey, layoutOfCurve, nearestOn } from '../paving.js'; import { isLinks, isSeam } from '../manual-links.js'; import { isRule, isTurn } from '../rules.js'; import { lawsOf as lawsIn } from '../laws.js'; import { isJunction, covers, shapesOf } from '../crossroads.js'; import { newId } from './names.js';
 import { adopted, pieces, mover, restored, renamed, localNetwork } from './adopt.js'; import { unlinkedNow } from './linked.js'; import { isLoop, radiusOf, middleOf, resized, encircled, rounded, cleared, takenToo, LEAST_RING, MOST_RING } from './rings.js';
-const { min, max, hypot } = Math, ROOM = 190, AT = 1.5, ON = .05; // metres: streets around a junction that are looked at; how near to its nodes the rules are that go; a street over its deck
+const { min, max, hypot } = Math, ROOM = 190, AT = 1.5, ON = .05, SWITCHES = 80; // metres: streets around a junction that are looked at; how near to its nodes the rules are that go; a street over its deck; the longest track between two switches that belong to one junction
 /* streets that cars may not use */
 const closedOn = law => { const out = new Set(); for (const [n, f] of lawsIn(law)) if (law.forms[f].allow?.car === false) out.add('osm:w' + n); return out; };
 const HAND = ['radius', 'round', 'arms', 'corners', 'lights'];
@@ -32,10 +32,32 @@ export function createTakeover(s) {
   /* strips that are joined at a place where somebody of this kind goes on: with streets there, those take part */
   const kindsAt = (nodes, near, who) => { if (who == 'car') return DRIVEN; const own = who == 'tram' || who == 'rail' ? ['track'] : ['walk', 'cycle'], street = near.some(([, q]) => q.type != 'line' && q.points.some(p => nodes.some(n => hypot(p.x - n.x, p.z - n.z) < .2)) && q.sections.some(s => s.strips.some(k => DRIVEN.has(k.kind)))); return street ? own[0] == 'track' ? new Set([...DRIVEN, ...own]) : DRIVEN : new Set(own); };
 
+  /* Tracks that part or meet on the surface of a junction belong to it, though on the map they have points of their own. a: as adopted() gave it for the streets; the same with the tracks */
+  function withRails(a, W, near, law, slips, rules) {
+    const now = new Map(W.now); for (const [id, q] of a.parts) if (q) now.set(id, { ...q, id }); else now.delete(id); const rough = s.relaid({ id: 'rough', kind: 'junction', x: a.x, z: a.z, nodes: [], links: a.links.map(l => ({ ...l, fresh: true })) }, new Map([...a.parts, ...W.rest(a.parts, a.links)].map(([id, q]) => [id, q && s.settled(onDecks(q))]))); if (!rough) return a;
+    const rails = q => q.type != 'line' && q.sections.every(k => k.strips.some(t => t.kind == 'track') && !k.strips.some(t => DRIVEN.has(t.kind))), ways = new Map(); for (const [, q] of now) if (rails(q)) q.points.forEach((p, i) => { const o = ways.get(p.id) || { p, next: [] }; o.next.push(...[q.points[i - 1], q.points[i + 1]].filter(Boolean)); ways.set(p.id, o); });
+    const shapes = shapesOf(rough), on = (x, z) => shapes.some(k => covers(k, x, z)), busy = p => ways.get(p.id).next.length > 2 && !p.in, taking = new Map([...ways.values()].filter(({ p }) => busy(p) && on(p.x, p.z)).map(o => [o.p.id, o.p]));
+    /* switches on both sides of the carriageway, when the track between them goes over it */
+    for (const { p } of ways.values()) if (busy(p)) for (const first of ways.get(p.id).next) {
+      const run = [p]; let k = first, d = 0, over = false; for (; ;) { const a = run.at(-1), e = hypot(k.x - a.x, k.z - a.z), n = max(1, Math.ceil(e / 2)); d += e; for (let i = 0; i <= n && !over; i++) over = on(a.x + (k.x - a.x) * i / n, a.z + (k.z - a.z) * i / n); run.push(k); const on_ = ways.get(k.id).next; if (d > SWITCHES || on_.length != 2 || k.in) break; k = on_[0].id == a.id ? on_[1] : on_[0]; }
+      if (over && d < SWITCHES && busy(run.at(-1))) for (const k of run) taking.set(k.id, k);
+    }
+    const nodes = [...taking.values()]; if (!nodes.length) return a; const list = [...now], b = adopted({ nodes, near: list, net: localNetwork(list, law, rules, slips), newId, high, kinds: new Set(['track']), within: SWITCHES }); if (!b) return a;
+    return { ...a, parts: [...new Map([...a.parts, ...b.parts])], links: [...a.links, ...b.links], taken: [...a.taken, ...b.taken], spots: [...a.spots, ...b.spots], rails: nodes, moved: e => { const n = a.moved(e); return n && b.moved(n); } };
+  }
+
+  /* what taking over the junction j would give */
+  async function worked(j, who) {
+    const [[law, slips]] = await Promise.all([lawsOf(), near4(j)]), near = [...s.nearby(j, ROOM)].filter(([, q]) => q.points), W = withPavements(near), nodes = spotsOf(j, near), rules = [...edits.values()].filter(q => isRule(q) || isPaved(q)), a = adopted({ nodes, near: W.now, net: localNetwork(W.now, law, rules, slips), newId, high, kinds: kindsAt(nodes, W.now, who) });
+    return { a: a && who == 'car' ? withRails(a, W, near, law, slips, rules) : a, W };
+  }
+
   const api = {
     /* who: whose links are to be changed there. j: a junction by its old rules, or { x, z, nodes: [id of a point] } where streets just meet. Returns the id of the new one */
     async adopt(j, who = 'car') {
-      const [[law, slips]] = await Promise.all([lawsOf(), near4(j)]), near = [...s.nearby(j, ROOM)].filter(([, q]) => q.points), W = withPavements(near), nodes = spotsOf(j, near), close = q => nodes.some(n => hypot(q.x - n.x, q.z - n.z) < AT), rules = [...edits.values()].filter(q => isRule(q) || isPaved(q)); const a = adopted({ nodes, near: W.now, net: localNetwork(W.now, law, rules, slips), newId, high, kinds: kindsAt(nodes, W.now, who) });
+      let w = await worked(j, who); /* a switch that belongs to a junction of streets is taken over with all of it */
+      if (who == 'tram' || who == 'rail') for (const c of s.beside(j.x, j.z)) { const v = await worked(c, 'car'); if (v.a?.rails?.some(p => hypot(p.x - j.x, p.z - j.z) < AT)) { j = c; w = v; break; } }
+      const { a, W } = w;
       if (!a) { note('Tego miejsca nie da się przejąć: nie schodzą się tu pasy co najmniej dwóch dróg.'); return null; } if (a.taken.some(t => (t.points || t.whole?.points)?.some(p => p.in))) { note('Przez to skrzyżowanie biegnie tunel. Najpierw wyprowadź z niego drogę.'); return null; }
       const id = !edits.has(j.id) && s.mapped(j.id) || isJunction(edits.get(j.id) || {}) ? j.id : 'u:' + newId(), coming = new Map([...a.parts, ...W.rest(a.parts, a.links)].map(([id, q]) => [id, q && s.settled(onDecks(q))])), more = new Map(), at = a.spots, here = q => [q.from, ...(q.to || [])].some(e => e && at.some(([x, z]) => hypot(e.x - x, e.z - z) < AT)) || q.x != null && at.some(([x, z]) => hypot(q.x - x, q.z - z) < AT), kept = [...edits.values()].filter(q => (isLinks(q) || isSeam(q) || isTurn(q)) && here(q));
       for (const q of kept) more.set(q.id, null); for (const [k, o] of others(W.moved(a.moved), [id], W.pieces)) more.set(k, o.links.length ? s.relaid(o, coming) : null); const own = { id, kind: 'junction', x: a.x, z: a.z, nodes: [], links: a.links.map(l => ({ ...l, fresh: true })), taken: a.taken, ends: onMap(a.links, coming), ...(a.areas && { areas: a.areas }), ...(j.lights != null && { lights: j.lights }), ...(a.ring && { lights: false }), ...(kept.length && { kept }) }, made = s.relaid(own, coming); if (!made) { note('Tego skrzyżowania nie udało się przejąć.'); return null; }
