@@ -4,7 +4,7 @@
 import { pathOf, lengths, lineDistance, beside, beside as aside, classOf, profile, isCurve, tilesOfCurve } from './roads.js';
 import { before, after, risesOf } from './decks.js'; import { isJunction } from './crossroads.js'; import { Grid, createRules, on, strew } from './signal-rules.js'; import { inherit } from './laws.js'; import { isPaved, layoutOfCurve } from './paving.js'; import { pavedTraffic } from './paved-traffic.js'; import { curveOf } from './manual-links.js';
 const { min, max, abs, hypot, round, ceil } = Math, USUAL = [1835, 1434, 631, 34]; // median of flow.json for each class
-const DRIVEN = 4, SHORT = 45, BETWEEN = 60; // classes below it carry traffic; a gap in a route that is simply driven across
+const DRIVEN = 4, SHORT = 45, BETWEEN = 60, BEFORE = 30; // classes below it carry traffic; a gap in a route that is simply driven across
 
 export const forTraffic = list => list.filter(q => isCurve(q) || isJunction(q));
 /* tiles whose ground the new streets lie on */
@@ -82,6 +82,8 @@ export function rewire({ E, lines, daily, signals }, edits, H, reroute = null, c
   const place = new Map(), touching = new Map(); for (const q of all) { const n = q.n * 3 - 3; place.set(q.a, [q.p[0], q.p[2]]); place.set(q.b, [q.p[n], q.p[n + 2]]); for (const k of [q.a, q.b]) (touching.get(k) || touching.set(k, []).get(k)).push(q); }
   const light = (n, on) => { for (const q of touching.get(n) || []) { if (q.b == n) q.sb = on ? 16 : 0; if (q.a == n) q.sa = on ? 32 : 0; } }, decided = new Set();
   for (const { j, nodes } of sites) { if (j.round) { for (const n of nodes) { decided.add(n); light(n, false); } continue; } const on = j.lights ?? nodes.some(n => place.has(n) && (lit.has(n) || touching.get(n).some(q => q.b == n ? q.sb : q.sa) || signalled.some(([x, z]) => hypot(x - place.get(n)[0], z - place.get(n)[1]) < 30))); for (const n of nodes) { decided.add(n); light(n, on); } }
+  /* signals that stood before a junction of the map, on a street of their own, go with it */
+  for (const { j, nodes } of sites) if (isPaved(j)) for (const s of nodes) for (const first of touching.get(s) || []) { let q = first, n = q.a == s ? q.b : q.a, L = q.L; while (L < BEFORE && !decided.has(n) && touching.get(n).length == 2) { decided.add(n); light(n, false); q = touching.get(n).find(e => e != q); if (!q) break; n = q.a == n ? q.b : q.a; L += q.L; } }
   for (const n of fresh) if (!decided.has(n) && (lit.has(n) || touching.get(n)?.length > 2 && signalled.some(([x, z]) => hypot(x - place.get(n)[0], z - place.get(n)[1]) < 12))) light(n, true);
 
   /* ---- what is still true of the old signals ---- */

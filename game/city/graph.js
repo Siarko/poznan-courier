@@ -43,7 +43,7 @@ function gather(file, edits, formOf, pathForm, lawOf) {
   for (const e of edits) {
     const q = after(e); if (!q?.points || q.type == 'line' && !isPath(q)) continue; const { xy, at } = pathOf(q), P = q.points, y = P.some(p => p.y != null) ? new Array(xy.length).fill(null) : null;
     if (y) P.forEach((p, i) => { const b = P[i + 1]; y[at[i]] = p.y ?? null; if (b && (p.y != null || b.y != null)) { const u = p.y ?? p.g, v = b.y ?? b.g; if (u != null && v != null) for (let k = at[i] + 1; k < at[i + 1]; k++) y[k] = u + (v - u) * (k - at[i]) / (at[i + 1] - at[i]); } });
-    const parts = isPath(q) ? [[0, pathForm(q)]] : q.sections.map(s => [Math.max(0, P.findIndex(p => p.id == s.at)), formOf(s.type || q.type, s, { level: q.level, footway: q.footway }, e.id.startsWith('osm:w') ? lawOf(+e.id.slice(5)) : -1)]); parts[0][0] = 0;
+    const parts = isPath(q) ? [[0, pathForm(q)]] : q.sections.map(s => [Math.max(0, P.findIndex(p => p.id == s.at)), formOf(s.type || q.type, s, { level: q.level, footway: q.footway }, (q.from || e.id).startsWith?.('osm:w') ? lawOf(+(q.from || e.id).slice(5)) : -1)]); parts[0][0] = 0;
     out.push({ id: e.id, type: q.type, name: q.name || '', x: Float64Array.from(xy, p => p[0]), z: Float64Array.from(xy, p => p[1]), y, keys: P.map(p => origin.get(p.id) ?? (p.id.startsWith('osm:') ? spotOf(p) : p.id)), at, parts, points: P });
   } divide(out, cuts); tie(out); return out;
 }

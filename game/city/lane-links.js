@@ -1,12 +1,13 @@
 /* How lanes go on past the nodes of the graph (graph.js): over a junction, round a bend, and where lanes come or go. Made from the graph whenever it is asked for, never stored. No three.js.
    A lane ends `cut` metres before a node when something leads on from it, and a curve joins it with the lanes that it goes on as. Where the number of lanes changes, lanes go on as cars do in the traffic: 3 → 2 is left → left, middle and right → right.
+   loose: keep junctions whose curves leave the streets, for who makes the surface from the curves
    A junction of streets with two carriageways is many nodes with short pieces of streets between them. They count as one: a single curve leads from every way in to every way out, and the pieces inside have no lanes of their own. */
 import { DRIVEN, beside } from './roads.js'; import { WHO, seatsOf, curveOf, linkCurve } from './manual-links.js';
 const { min, max, abs, hypot, atan2, round, cos, PI } = Math, LEFT = 1, ON = 2, RIGHT = 4, SIDE = 35 * PI / 180, BACK = 150 * PI / 180, MOST = 16, SHIFT = 9, LEVEL = .3, NEAR = 14, MEDIAN = 45, THROUGH = 75, SPREAD = 80, ASTRAY = 6, AROUND = 10, PATH = 2.5; // metres: the longest cut, that of a change of lanes, an offset that needs none; pieces of streets inside a junction: any, between two carriageways, between places that already belong to it; its size, and how far from the streets its curves may go, and from the space between its nodes; the cut of a path
 
 /* links(node) → curves of a node, those of a whole junction at one of its nodes only; around(node) → the same with all curves of its junction; everything(node) → those of all its nodes; inside(line) → does it lie in a junction; cut is Infinity there.
    A curve: { from, to: { line, end: 0 = the line begins at the node, 1 = it ends there, lane: number in form.lanes, cut }, turn: radians, positive = right, both: used in both directions, own: id of the rule when it was made by hand, with its bends, p: [[x, y (NaN = on the ground), z], …] }; cut(line, end, lane) → metres */
-export function createLaneLinks(g) {
+export function createLaneLinks(g, { loose = false } = {}) {
   const made = new Map(), bans = new Map(); for (let k = 0; k < g.bans.length; k += 5) { const key = g.bans[k] + (g.bans[k + 1] > 0 ? '+' : '-') + g.bans[k + 2] + (g.bans[k + 3] > 0 ? '+' : '-'); bans.set(key, bans.get(key) | g.bans[k + 4]); }
   const formOf = i => g.forms[g.form[i]], banned = (a, b) => bans.get(a.i + (a.end ? '+' : '-') + b.i + (b.end ? '-' : '+')) & 1;
   /* where a lane is `cut` metres from an end of its line, and the direction away from the node */
@@ -42,7 +43,7 @@ export function createLaneLinks(g) {
     if (!hub) gather(); const h = hub[e]; if (h < 0 || sound[h]) return h; const out = []; junction(h, out); finish(out);
     const near = new Set(nodes[h].flatMap(streetsAt)), all = nodes[h].map(e => [g.X[e], g.Z[e]]).sort((p, q) => p[0] - q[0] || p[1] - q[1]), half = l => { const o = []; for (const p of l) { while (o.length > 1 && (o.at(-1)[0] - o.at(-2)[0]) * (p[1] - o.at(-2)[1]) - (o.at(-1)[1] - o.at(-2)[1]) * (p[0] - o.at(-2)[0]) <= 0) o.pop(); o.push(p); } return o.slice(0, -1); }, hull = [...half(all), ...half(all.reverse())];
     const between = (x, z) => { let in_ = hull.length > 2, d = 1e9; hull.forEach(([u, v], i) => { const [a, b] = hull[(i + 1) % hull.length], p = a - u, q = b - v, t = min(1, max(0, ((x - u) * p + (z - v) * q) / (p * p + q * q || 1))); if (p * (z - v) - q * (x - u) < 0) in_ = false; d = min(d, hypot(x - u - p * t, z - v - q * t)); }); return in_ || d < AROUND; }, astray = ([x, , z]) => { if (between(x, z)) return false; for (const i of near) for (let k = g.start[i] + 1; k < g.start[i + 1]; k++) { const u = g.px[k - 1], v = g.pz[k - 1], a = g.px[k] - u, b = g.pz[k] - v, t = min(1, max(0, ((x - u) * a + (z - v) * b) / (a * a + b * b || 1))); if (hypot(x - u - a * t, z - v - b * t) < ASTRAY) return false; } return true; };
-    if (out.some(q => street(q.from.line) && street(q.to.line) && q.p.some(astray))) { for (const n of nodes[h]) { hub[n] = -1; for (const i of streetsAt(n)) if (inner.get(i) == h) inner.delete(i); } return -1; } sound[h] = out; return h;
+    if (!loose && out.some(q => street(q.from.line) && street(q.to.line) && q.p.some(astray))) { for (const n of nodes[h]) { hub[n] = -1; for (const i of streetsAt(n)) if (inner.get(i) == h) inner.delete(i); } return -1; } sound[h] = out; return h;
   }
   /* may one set out along a line from that end of it */
   const free = (i, end) => { const w = wayOf(i); return !w || (w > 0) == !end; }, barred = (i, end, j, to) => bans.get(i + (end ? '+' : '-') + j + (to ? '-' : '+')) & 1;
