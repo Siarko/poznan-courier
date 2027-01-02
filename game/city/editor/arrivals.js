@@ -61,7 +61,7 @@ export function createArrivals(s) {
   /* Junctions of the map are taken over first, as links can only lead from end to end. make() gives their nodes until there are none left, and then what came of it; all of it is one step of the history */
   async function afterTaking(nodes, own, make) {
     const { past } = s.history, n = past.length, seen = new Set(); let r = nodes; for (let i = 0; i < 6 && Array.isArray(r); i++) { const fresh = r.filter(p => !seen.has(keyOf(p))); if (!fresh.length) break; for (const p of fresh) { seen.add(keyOf(p)); if (surfaceAt(p)) continue; if (!await s.takeover.adopt(s.takeover.at(p.x, p.z), own.has(true) && !own.has(false) ? 'tram' : 'car')) plain.add(keyOf(p)); } r = make(); } plain = new Set();
-    if (past.length > n + 1) { const { name } = past.at(-1); past.splice(n + 1); past[n].name = name; } return Array.isArray(r) ? false : r;
+    if (past.length > n + 1) { const { name } = past.at(-1); past.splice(n + 1); past[n].name = name; } if (r == 'short' && past.length > n) { s.history.undo(); s.history.future.pop(); } return Array.isArray(r) ? false : r;
   }
   const nodesIn = l => l.flatMap(k => k.m?.node ? [k.m.node] : []), begun = (r, own, make) => Array.isArray(r) ? afterTaking(r, own, make) : r;
 
@@ -89,9 +89,9 @@ export function createArrivals(s) {
   const api = {
     merge, seam,
     suited: q => !!q?.points && q.type != 'line' && !q.type?.endsWith('_link') && kindsOf(q).size > 0, holder, surfaceAt, bound,
-    /* A road drawn through these places. True, or a promise, when it takes care of it; false when the road meets nothing that it can be linked with */
+    /* A road drawn through these places. True, or a promise, when it takes care of it; 'short' when there is no room, with nothing changed; false when the road meets nothing that it can be linked with */
     drawn(l, name, fresh) {
-      if (l.some(p => p.tube) || !api.suited({ ...fresh, points: l })) return false; const own = kindsOf(fresh); l = ledOn(l, own); const made = () => { const ms = l.map(p => met(p, own)), taking = nodesIn(ms.map(m => ({ m }))); if (taking.length) return taking; const { q, cut } = s.laidOut(l.map((p, i) => ms[i] ? { x: p.x, z: p.z, y: p.y ?? null, deck: p.deck } : p), fresh), o = layoutOfCurve(q), at = pathOf(q).at, stops = l.map((p, i) => ({ u: o.s[at[i]], p, m: ms[i] })), id = 'u:' + newId(); stops.push(...crossings(q, own, 0, o.L, stops, new Set())); { const taking = nodesIn(stops); if (taking.length) return taking; } if (!stops.some(k => k.m)) return false; const r = woven(id, q, stops, false); if (r.short) { note(SHORT); return true; } if (!r.links && !r.joined) return false; return done(name, r, cut); };
+      if (l.some(p => p.tube) || !api.suited({ ...fresh, points: l })) return false; const own = kindsOf(fresh); l = ledOn(l, own); const made = () => { const ms = l.map(p => met(p, own)), taking = nodesIn(ms.map(m => ({ m }))); if (taking.length) return taking; const { q, cut } = s.laidOut(l.map((p, i) => ms[i] ? { x: p.x, z: p.z, y: p.y ?? null, deck: p.deck } : p), fresh), o = layoutOfCurve(q), at = pathOf(q).at, stops = l.map((p, i) => ({ u: o.s[at[i]], p, m: ms[i] })), id = 'u:' + newId(); stops.push(...crossings(q, own, 0, o.L, stops, new Set())); { const taking = nodesIn(stops); if (taking.length) return taking; } if (!stops.some(k => k.m)) return false; const r = woven(id, q, stops, false); if (r.short) { note(SHORT); return 'short'; } if (!r.links && !r.joined) return false; return done(name, r, cut); };
       /* streets that were taken over have got other ends and numbers */
       return begun(made(), own, () => { l = l.map(p => { if (!p.id && !p.on) return p; const { id, on, ...o } = p; return get(on) || id && s.meeting(p).length ? p : { ...o, ...(api.caught(null, p, own) || {}), x: p.x, z: p.z }; }); return made(); });
     },
@@ -102,7 +102,7 @@ export function createArrivals(s) {
     /* the end e of the road q, as it is while dragged, dropped at p */
     dropped(id, q, e, p) {
       const own = kindsOf(q), i = e ? q.points.length - 1 : 0, was = get(id), set = c => ({ ...q, points: q.points.map((k, n) => n == i ? { ...k, x: c.x, z: c.z, y: c.y ?? null, deck: c.deck } : k) }), c = api.caught(id, p, own); if (!c) return false;
-      const made = c => { const m = met(c, own, id); if (!m) return false; if (m.node) return [m.node]; const next = set(c), o = layoutOfCurve(next), at = pathOf(next).at, u = e ? o.L : 0, before = o.s[at[e ? i - 1 : 1]], stops = [{ u, p: c, m }], old = new Set([...s.nearby(layoutOfCurve(was).at(0), 2000)].filter(([, k]) => crosses(was, k)).map(k => k[0])); old.add(id); stops.push(...crossings(next, own, min(u, before), max(u, before), stops, old, id)); { const taking = nodesIn(stops); if (taking.length) return taking; } const h = holder(id, e), r = woven(id, next, stops, true, h ? e : null); if (r.short) { note(SHORT); return true; } return r.links || r.joined ? done(r.links ? 'Połączenie z drogą' : 'Przedłużenie drogi', r) : false; };
+      const made = c => { const m = met(c, own, id); if (!m) return false; if (m.node) return [m.node]; const next = set(c), o = layoutOfCurve(next), at = pathOf(next).at, u = e ? o.L : 0, before = o.s[at[e ? i - 1 : 1]], stops = [{ u, p: c, m }], old = new Set([...s.nearby(layoutOfCurve(was).at(0), 2000)].filter(([, k]) => crosses(was, k)).map(k => k[0])); old.add(id); stops.push(...crossings(next, own, min(u, before), max(u, before), stops, old, id)); { const taking = nodesIn(stops); if (taking.length) return taking; } const h = holder(id, e), r = woven(id, next, stops, true, h ? e : null); if (r.short) { note(SHORT); return 'short'; } return r.links || r.joined ? done(r.links ? 'Połączenie z drogą' : 'Przedłużenie drogi', r) : false; };
       return begun(made(c), own, () => made(api.caught(id, p, own) || p));
     },
   };
