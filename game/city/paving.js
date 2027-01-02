@@ -31,7 +31,7 @@ export const leaves = (strip, end) => !strip.dir || end == null || (end ? strip.
 /* the place where a link begins (from) or ends, and the way one drives there: { x, z, dx, dz, w, kind, u, strip, section } or null. near: a place that tells which way one drives on a two-way strip in the middle of a street */
 export function portOf(get, e, from, near) {
   const q = get(e.way); if (!q?.points) return null; const o = layoutOfCurve(q), u = e.end == null ? nearestOn(o, e.x, e.z).u : e.end ? o.L : 0, section = o.sectionAt(e.end ? o.L : e.end == null ? u : 0), strip = section.strips[e.strip]; if (!strip || !GROUP[strip.kind]) return null;
-  const [a, b] = o.offsets(section)[e.strip], m = (a + b) / 2, p = o.at(u), x = p.x - p.dz * m, z = p.z + p.dx * m; let d = Math.sign(strip.dir || 0); if (!d) d = e.end != null ? (e.end ? 1 : -1) * (from ? 1 : -1) : near && ((near.x - x) * p.dx + (near.z - z) * p.dz) * (from ? 1 : -1) < 0 ? -1 : 1;
+  const [a, b] = o.offsets(section)[e.strip], m = (a + b) / 2, p = o.at(u), x = p.x - p.dz * m, z = p.z + p.dx * m; let d = strip.kind == 'track' && e.end != null ? 0 : Math.sign(strip.dir || 0); if (!d) d = e.end != null ? (e.end ? 1 : -1) * (from ? 1 : -1) : near && ((near.x - x) * p.dx + (near.z - z) * p.dz) * (from ? 1 : -1) < 0 ? -1 : 1;
   return { x, z, dx: p.dx * d, dz: p.dz * d, w: strip.width, kind: strip.kind, bed: strip.kind == 'track' && strip.bed != 'grass' && strip.bed != 'gravel' ? classOf(section.type ? section : q) > 7 ? 'plain' : 'road' : strip.bed, u, strip, section, c: classOf(section.type ? section : q) };
 }
 /* the line of a link from port to port: [[x, z], …] */
