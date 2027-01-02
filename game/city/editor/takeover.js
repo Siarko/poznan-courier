@@ -78,6 +78,8 @@ export function createTakeover(s) {
     },
     /* ---- roundabouts ---- */
     async round(j) { await near4(j); const r = rounded(j, get, newId, { high: (x, z) => { const d = s.deckNear(x, z, s.ground(x, z) + 6, 12); return d ? d.y + ON : null; } }); if (!r) { note('Rondo potrzebuje co najmniej trzech końców dróg.'); return null; } const coming = new Map(r.streets.map(([id, q]) => [id, s.settled(onDecks(q))])), { traffic, shape, shapes, ...rest } = j, own = s.relaid({ ...rest, links: r.links, areas: r.areas, lights: false, rounded: true, ...(j.taken && { taken: r.taken }), ends: { ...zebras(r.links, get), ...j.ends } }, coming); s.save('Rondo', settledAll(coming, new Map([[j.id, own]]), j.id), null); return r.id; },
+    /* changed streets of the map, whose other junctions stay as the map has them */
+    save: (name, coming, more) => s.save(name, settledAll(coming, more, null), null),
     high, onDecks, others, isLoop, radiusOf, middleOf, LEAST_RING, MOST_RING,
     /* a ring as it is with another radius */
     sized: (q, r) => s.settled(onDecks(resized(q, r, (x, z) => high(q, x, z)))),
