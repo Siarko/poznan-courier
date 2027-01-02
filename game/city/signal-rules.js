@@ -20,7 +20,7 @@ export function createRules({ net, flow, lines }) {
   const moves = new Map(), at = new Grid(), limit = a => max(1, a.room - 5), ONE = 1.5;
   /* metres along a route from a place to where the next junction can begin; only worth it when a few junctions are worked on */
   const hop = (x, z) => { if (moves.size > 100) return ONE; let d = 1e9; for (const J of moves.keys()) { d = min(d, hypot(x - J.x, z - J.z) - J.r); if (d < ONE) return ONE; } return floor(d / ONE) * ONE; };
-  function examine(J) { if (!J.approaches.length) return null; const all = J.approaches.map(a => net.routes(a).flatMap(p => { const n = max(lanes(a.q, a.d), ...p.map(o => lanes(...o))); return Array.from({ length: n }, (_, i) => net.movement(a, p, n > 1 ? i / (n - 1) : 1)); })); moves.set(J, all); J.r = max(...J.nodes.map(n => hypot(n.x - J.x, n.z - J.z))) + 26; at.add(J.x, J.z, J); return all; }
+  function examine(J) { if (!J.approaches.length) return null; const all = J.approaches.map(a => net.routes(a).flatMap(p => { if (p[0][0].via) return [net.movement(a, p, p[0][0].from)]; const n = max(lanes(a.q, a.d), ...p.map(o => lanes(...o))); return Array.from({ length: n }, (_, i) => net.movement(a, p, n > 1 ? i / (n - 1) : 1)); })); moves.set(J, all); J.r = max(...J.nodes.map(n => hypot(n.x - J.x, n.z - J.z))) + 26; at.add(J.x, J.z, J); return all; }
   /* the front of a waiting car: before all paths that cross its own, and before a zebra or a signal */
   function stopLine(J, i, zebras, posts) {
     const a = J.approaches[i], all = moves.get(J); let clash = -2; for (const m of all[i]) all.forEach((l, j) => { if (j != i) for (const o of l) { const z = net.zone(m, o); if (z) clash = max(clash, -z[0]); } });
