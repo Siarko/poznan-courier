@@ -20,4 +20,4 @@ export function ring(R = 26) {
 }
 export const moved = (list, x, z) => JSON.parse(JSON.stringify(list), (k, v) => v && typeof v.x == 'number' && typeof v.z == 'number' ? { ...v, x: v.x + x, z: v.z + z } : v);
 /* with the surface worked out, as the editor leaves them */
-export function paved(list, pave, H = () => 0, top, trafficOf) { const by = new Map(list.map(q => [q.id, q])), near = list.filter(q => q.kind == 'curve').map(q => [q.id, q]); return list.map(q => { if (!q.links) return q; const { shape, shapes } = pave(q, id => by.get(id), near, H, top); return { ...q, shape, shapes, ...(trafficOf && { traffic: trafficOf(q, id => by.get(id), near, H) }) }; }); }
+export function paved(list, pave, H = () => 0, top, trafficOf) { const by = new Map(list.map(q => [q.id, q])), near = list.filter(q => q.kind == 'curve').map(q => [q.id, q]); return list.map(q => { if (!q.links) return q; const { shape, shapes, feet } = pave(q, id => by.get(id), near, H, top), own = { ...q, shape, shapes, feet }; return { ...own, ...(trafficOf && { traffic: trafficOf(own, id => by.get(id), near, H) }) }; }); }
