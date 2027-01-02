@@ -2,11 +2,11 @@
 // Data and meshes are in metres; city.js applies the city scale.
 import { reopened } from './reopen.js'; import { keep, replaced, build, NOFENCE, NODECK } from './landmarks.js';
 import { NOTREE } from './landmarks2.js';
-import { readData } from './data-source.js'; import earcut from './earcut.js'; import { clearMouths } from './tunnels.js'; import { isCurve, layStreets, stripName, BARE } from './roads.js'; import { isBridge } from './decks.js'; import { spanStyle } from './bridge-styles.js'; import { drawSpan, drawPier } from './bridge-look.js'; import { PATCH, LEVEL, inside, isJunction } from './crossroads.js'; import { whole } from './markings.js';
+import { readData } from './data-source.js'; import earcut from './earcut.js'; import { clearMouths } from './tunnels.js'; import { isCurve, layStreets, stripName, BARE } from './roads.js'; import { isBridge, spanGap } from './decks.js'; import { spanStyle } from './bridge-styles.js'; import { drawSpan, drawPier } from './bridge-look.js'; import { PATCH, LEVEL, inside, isJunction } from './crossroads.js'; import { whole } from './markings.js';
 import { furnish, overGarage, dropGarages } from './garages.js';
 import { faceOf, mapper, repeatOf, roofFrame, onRoof, plain, ROOF_FACE } from './surface.js';
 import { applyCuts, gone, fenceId, objectsAt, makerOf, textures, materials } from './edits.js';
-import { readBase, compileTile, sitsOn, WALLS } from './world.js'; import { builtOf } from './built-textures.js';
+import { readBase, compileTile, sitsOn, WALLS } from './world.js'; import { DECK_LAYER, builtOf } from './built-textures.js';
 import { terrainLevels, levelIndex } from './terrain-mesh.js'; import { boxAround } from './pose.js'; import { refine, shapeGrid, isShaped, riseAt, drawCovers } from './relief.js';
 export const T = 500, R = 9000, NT = 36, REG = 4;   // tile edge, data radius, ground level, tile count, tiles per file
 const hex = h => [1, 3, 5].map(i => 255 * (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2), pal = a => a.map(hex);
@@ -29,7 +29,7 @@ export const sampler = h => { const N = cellsOf(h), M = N - 1e-4; return (x, z) 
 
 /* first layer of the textures from the atlas, see city.js */
 export const FH = [1.5, 1.8, 1.4, 1.4, .8, 4.5, .9]; // metres, usual heights of FENCES
-export const OWN = 24;
+export const OWN = 25;
 const LV = (m, sd, lev) => m == 0 ? (lev <= 2 ? 12 : [0, 8, 9][sd % 3]) : m == 1 ? [1, 10, 1, 11][sd % 4] : m == 3 ? [3, 13][sd % 2] : m;
 
 /* HM has the trenches of tunnels cut in it, D.v holds the ground lying above them: [grid point, cm, ...] */
@@ -164,7 +164,7 @@ export function buildTile(D, HM, hi = false, TOP = null) {
     const Z = z * 10 + 5, l = []; for (let i = 0, k = j.fill.length - 1; i < j.fill.length; k = i++) { const a = j.fill[i], b = j.fill[k]; if (a[1] > Z != b[1] > Z) { const t = (Z - a[1]) / (b[1] - a[1]); l.push([(a[0] + (b[0] - a[0]) * t) / 10, a[2] + (b[2] - a[2]) * t]); } } l.sort((a, b) => a[0] - b[0]); const h = levelled(j); for (let i = 0; i + 1 < l.length; i += 2) { const from = l[i], to = l[i + 1], n = h ? Math.ceil((to[0] - from[0]) / LEVEL) || 1 : 1, P = Array.from({ length: n + 1 }, (_, k) => { const x = from[0] + (to[0] - from[0]) * k / n; return k ? k < n ? [x, h(x * 10, Z)] : to : from; }); for (let k = 0; k < n; k++) { const [a, b] = [P[k], P[k + 1]]; if (b[0] - a[0] > .2) sol.push({ x: (a[0] + b[0]) / 2 + ox, z: z + .5 + oz, y0: Math.min(a[1], b[1]) - .5, y1: Math.max(a[1], b[1]) + .03, ya: a[1] + .03, yb: b[1] + .03, hx: .5, hz: (b[0] - a[0]) / 2, s: 1, c: 0 }); } } }
   for (const j of D.jn || []) if (j.raised) {
     const flat = (l, h, col, layer = 5) => { const s = nv; for (const [x, z, y] of l) v(x / 10, y + h, z / 10, 0, 1, 0, x / 260, z / 260, col, layer); const t = earcut(l.flatMap(p => [p[0], p[1]])); for (let i = 0; i < t.length; i += 3) { const [a, b, c] = [t[i], t[i + 1], t[i + 2]], up = (l[b][0] - l[a][0]) * (l[c][1] - l[a][1]) - (l[b][1] - l[a][1]) * (l[c][0] - l[a][0]) < 0; up ? tri(s + a, s + b, s + c) : tri(s + a, s + c, s + b); } }, wall = (l, h, d) => l.forEach((p, i) => { const q = l[(i + 1) % l.length], a = [p[0] / 10, p[2] + h, p[1] / 10], b = [q[0] / 10, q[2] + h, q[1] / 10], L = Math.hypot(b[0] - a[0], b[2] - a[2]); if (L > .02) quad([a[0], a[1] - d, a[2]], [b[0], b[1] - d, b[2]], b, a, [(b[2] - a[2]) / L, 0, (a[0] - b[0]) / L], side); });
-    const wide = (l, ...more) => { for (const q of squares(l, j)) flat(q, ...more); }; wide(j.fill, .05, j.c == 4 ? SERVICE : ASPHALT); wall(j.fill, .05, .8); for (const [k, ...l] of j.patches) { const h = ['island', 'lawn', 'walk', 'cycle'].includes(PATCH[k]) ? .08 : .065; wide(l, h, { walk: PAVE, cycle: TOPS.cycle, green: TOPS.green, parking: SERVICE, island: PAVE, lawn: TOPS.green, stripe: LINE }[PATCH[k]], PATCH[k] == 'walk' ? 6 : 5); wall(l, h, .8); }
+    const wide = (l, ...more) => { for (const q of squares(l, j)) flat(q, ...more); }; wide(j.fill, .05, j.c == 4 ? SERVICE : ASPHALT, DECK_LAYER); wall(j.fill, .05, .8); for (const [k, ...l] of j.patches) { /* arrows lie on the street itself, and those without a height are painted on the ground */ if (PATCH[k] == 'stripe') { const on = arrowOn(D, j, l); if (on) flat(on, .075, LINE); continue; } const h = ['island', 'lawn', 'walk', 'cycle'].includes(PATCH[k]) ? .08 : .065; wide(l, h, { walk: PAVE, cycle: TOPS.cycle, green: TOPS.green, parking: SERVICE, island: PAVE, lawn: TOPS.green, stripe: LINE }[PATCH[k]], PATCH[k] == 'walk' ? 6 : 5); wall(l, h, .8); }
     /* tracks, and roads for buses along them, go through the middle of a roundabout */
     const lawns = j.patches.filter(p => PATCH[p[0]] == 'lawn').map(p => p.slice(1)), top = lawns.length && (levelled(j) || ((x, z) => { let y = 0, w = 0; for (const p of j.fill) { const k = 1 / ((p[0] - x) ** 2 + (p[1] - z) ** 2 + 1); y += p[2] * k; w += k; } return y / w; })), bed = (c, w, x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(L / 8)), nx = -(z1 - z0) / (L || 1) * w / 2, nz = (x1 - x0) / (L || 1) * w / 2; for (let i = 0; i < n; i++) { const [a, b] = [i / n, (i + 1) / n].map(t => [x0 + (x1 - x0) * t, z0 + (z1 - z0) * t]); if (lawns.some(l => inside(l, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2))) flat([[a[0] + nx, a[1] + nz], [b[0] + nx, b[1] + nz], [b[0] - nx, b[1] - nz], [a[0] - nx, a[1] - nz]].map(([x, z]) => [x, z, top(x, z)]), c == 9 ? .12 : .11, c == 9 ? TRACKS : SERVICE), c == 9 && hi && rails.push([a, b]); } }, rails = [];
     if (lawns.length) for (const c of [4, 9]) { for (const r of D.r) if (r[0] == c) for (let i = 6; i < r.length; i += 2) bed(c, c == 9 ? 24 : r[1], r[i - 2], r[i - 1], r[i], r[i + 1]); for (const q of D.k || []) if (q[0] == c) bed(c, c == 9 ? 24 : q[1], q[2], q[3], q[5], q[6]); }
@@ -177,11 +177,11 @@ export function buildTile(D, HM, hi = false, TOP = null) {
   D.k.forEach(([c, hw, ax, az, ay, bx, bz, by, hm, inn, edges, marks, deep], n_, all) => {
     const n = all[n_].n ?? n_; edges ||= [];
     ax /= 10; az /= 10; bx /= 10; bz /= 10; ay /= 100; by /= 100; const w = hw / 10, dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, e = .25 + w * .06, foot = c > 4 && c < 8, th = deep ? deep / 10 : foot ? .5 : c == 8 ? 1.3 : 1, sl = (by - ay) / L; const A = [ax - ux * e, ay - sl * e, az - uz * e], B = [bx + ux * e, by + sl * e, bz + uz * e];
-    beam(...A, ...B, w, inn ? -.05 : -th, foot ? .06 : c == 4 ? .01 : c == 9 ? .02 : .03, side, 5, TOPS[all[n_].kind] || (c == 8 ? BED : foot ? PAVE : c == 4 ? SERVICE : ASPHALT), c == 8 || foot ? 6 : 5, !inn);
+    beam(...A, ...B, w, inn ? -.05 : -th, foot ? .06 : c == 4 ? .01 : c == 9 ? .02 : .03, side, 5, TOPS[all[n_].kind] || (c == 8 ? BED : foot ? PAVE : c == 4 ? SERVICE : ASPHALT), c == 8 || foot ? 6 : c < 4 ? DECK_LAYER : 5, !inn);
     const on = (t, o, h = 0) => [ax + ux * t - uz * o, ay + sl * t + h, az + uz * t + ux * o];
     for (let i = 0; i < edges.length; i += 4) { // side, 1 = kerb, 2 = parapet with a railing, from, to; runs that reach the end of a span overlap the next one
       const o = edges[i], rail = edges[i + 1] > 1, t0 = edges[i + 2] < 2 ? -e : edges[i + 2] / 10, t1 = edges[i + 3] > L * 10 - 2 ? L + e : edges[i + 3] / 10;
-      if (!rail) { if (c < 4) beam(...on(t0, o * (w - .3)), ...on(t1, o * (w - .3)), .3, 0, .17, KERB, 5); continue; }
+      if (!rail) { if (c < 4 && deep) { /* as along the street on the ground: the span is wider than its road */ const out = o * (w - spanGap(c)); beam(...on(t0, out), ...on(t1, out), .12, 0, .13, KERB, 5); beam(...on(t0, o * (w - .22)), ...on(t1, o * (w - .22)), .26, 0, .06, KERB, 5); } else if (c < 4) beam(...on(t0, o * (w - .3)), ...on(t1, o * (w - .3)), .3, 0, .17, KERB, 5); continue; }
       const p = on(t0, o * (w - .14)), q = on(t1, o * (w - .14)); beam(...p, ...q, .14, 0, foot || c > 7 ? .35 : .55, side, 5); if (hi || t1 - t0 > 6) beam(...p, ...q, .05, .95, 1.07, POST, 5); if (hi) for (let t = Math.max(t0, 0) + 1; t < Math.min(t1, L); t += 2.2) { const [x, y, z] = on(t, o * (w - .14)); box(x, z, ux, uz, .06, .06, y + .3, y + 1, POST, 5); }
     }
     if (c == 8) { beam(...A, ...B, 1.5, .02, .1, BALL, 6, BALL, 14, false, .125); rails(...A, ...B, .1, false); } else if (c == 9) rails(...A, ...B, .03, true);
@@ -297,6 +297,12 @@ export function buildTile(D, HM, hi = false, TOP = null) {
   return out;
 }
 
+/* an arrow before a junction above the ground, with the heights of what it lies on: the spans of its street, or the junction itself. null = on the ground, false = in another tile */
+function arrowOn(D, j, l) {
+  const x = l.reduce((n, p) => n + p[0], 0) / l.length, z = l.reduce((n, p) => n + p[1], 0) / l.length, y = l[0][2]; if (x < 0 || z < 0 || x >= T * 10 || z >= T * 10) return false;
+  const at = (x, z, far) => { let best = null, d = 1e9; for (const [c, hw, ax, az, ay, bx, bz, by] of D.k || []) { if (c > 4) continue; const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, t = ((x - ax) * dx + (z - az) * dz) / L / L; if (Math.abs((x - ax) * dz - (z - az) * dx) / L > hw || t * L < -far || t * L > L + far) continue; const h = (ay + (by - ay) * t) / 100, e = Math.abs(h - (y ?? h)) + Math.max(0, -t, t - 1); if (e < d) { d = e; best = h; } } return best; };
+  if (at(x, z, 3) != null) return l.map(p => [p[0], p[1], at(p[0], p[1], 3) ?? at(p[0], p[1], 60) ?? at(x, z, 3)]); return y != null && inside(j.fill, x, z) ? l : null;
+}
 export const LAND = ['#7d9a48', '#58763a', '#b8a55a', '#a09a7e', '#a29a8f', '#5c9455', '#85934f', '#cdb68a', '#a9a298', '#73874e', '#8a7f74'], ROAD = ['#57545b', '#57545b', '#57545b', '#57545b', '#78736f', '#b3a28e', '#9d8862', '#bab09e'];
 export function drawGround(g, S, D) {
   const k = S / (T * 10); g.setTransform(k, 0, 0, k, 0, 0); g.fillStyle = '#94966a'; g.fillRect(0, 0, T * 10, T * 10); g.lineJoin = g.lineCap = 'round'; if (!D) return;
@@ -323,6 +329,7 @@ export function drawGround(g, S, D) {
   for (const r of R_) if (r.c == 8) line(r, 44, '#80756a');
   for (const c of [5, 4, 3, 2, 1, 0]) for (const r of R_) if (r.c == c) line(r, r.w, ROAD[c]);
   for (const j of D.jn || []) { g.fillStyle = ROAD[j.c]; for (const [x, z, l] of j.near || []) g.fillRect(x - 1, z - 1, l + 2, 12); }
+  for (const j of D.jn || []) if (j.raised) { g.fillStyle = '#e8e2d4'; for (const [k, ...l] of j.patches) if (PATCH[k] == 'stripe' && arrowOn(D, j, l) == null) { g.beginPath(); path(l.flatMap(p => [p[0], p[1]]), 1); g.fill(); } }
   for (const j of D.jn || []) if (!j.raised) {
     const area = l => { g.beginPath(); path(l.flat(), 1); }; area(j.fill); g.fillStyle = ROAD[j.c]; g.fill(); g.lineCap = 'butt'; for (const [k, ...l] of j.patches) { area(l); g.fillStyle = { walk: '#b3aca0', cycle: '#9c4f43', green: LAND[0], parking: ROAD[4], island: '#c9c3b6', lawn: LAND[0], stripe: '#e8e2d4' }[PATCH[k]]; g.fill(); /* tracks, and roads for buses along them, go through the middle of a roundabout */ if (PATCH[k] == 'lawn') { g.save(); g.clip(); for (const r of R_) if (r.c == 4) line(r, r.w, ROAD[4]); for (const r of R_) if (r.c == 9) line(r, 24, '#625f65'); g.restore(); g.lineCap = 'butt'; } }
     const rails = (l, ground) => { g.save(); area(l); g.clip(); for (const l of D.st || []) if (/_track/.test(stripName(l[0]))) { g.beginPath(); path(l.slice(2)); for (const [w, c] of [[17, '#4a4542'], [12.5, ground]]) { g.lineWidth = w; g.strokeStyle = c; g.stroke(); } } g.restore(); }; rails(j.fill, '#625f65'); for (const [k, ...l] of j.patches) if (PATCH[k] == 'lawn') rails(l, LAND[0]); else if (j.bare && PATCH[k] == 'island') rails(l, '#c9c3b6'); g.strokeStyle = '#e8e2d4'; g.lineWidth = 5; for (const l of j.stops) { g.beginPath(); path(l.flat()); g.stroke(); } g.lineCap = 'round';
