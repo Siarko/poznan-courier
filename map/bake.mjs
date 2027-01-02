@@ -3,14 +3,14 @@
 // DATA/slips.json: number of a slip road → its joins without the gores, for the networks.
 // DATA/junctions.json: junctions of several points (joints.mjs) with their shapes, for the editor, without the streets that only a tile needs; the tiles have them in `jn`.
 // usage: node bake.mjs DATA SHAPE.json   (once, on fresh data; signals.mjs, ways.mjs and passing.mjs come after it)
-import fs from 'fs'; import { readBase, T, R, THINGS } from '../game/city/world.js'; import { layStreets, tilesOfCurve, pathOf, lengths, profile, before, after, classOf, DRIVEN } from '../game/city/roads.js'; import { terrain, sampler } from '../game/city/tile.js'; import { readStreets, readRoutes } from '../game/city/flow.js'; import { Grid } from '../game/city/signal-rules.js'; import { withSlips } from '../game/city/slips.js'; import { streetLinks } from '../game/city/manual-links.js'; import { packLinks } from '../game/city/street-network.js'; import { createRouter, streetsWeb } from '../game/city/routing.js'; import { placeIn } from '../game/city/rules.js';
+import fs from 'fs'; import { readBase, T, R, THINGS } from '../game/city/world.js'; import { layStreets, tilesOfCurve, pathOf, lengths, profile, before, after, classOf, DRIVEN } from '../game/city/roads.js'; import { groundOf, sampler } from '../game/city/tile.js'; import { readStreets, readRoutes } from '../game/city/flow.js'; import { Grid } from '../game/city/signal-rules.js'; import { withSlips } from '../game/city/slips.js'; import { streetLinks } from '../game/city/manual-links.js'; import { packLinks } from '../game/city/street-network.js'; import { createRouter, streetsWeb } from '../game/city/routing.js'; import { placeIn } from '../game/city/rules.js';
 import { isJunction, tilesOfJunction, covers } from '../game/city/crossroads.js';
 const [, , dir, from] = process.argv, { round, abs, min, max, hypot, ceil, sign } = Math, read = f => JSON.parse(fs.readFileSync(dir + '/' + f)), all = JSON.parse(fs.readFileSync(from)).objects, edits = all.filter(e => !isJunction(e)), joints = all.filter(isJunction), KEPT = new Set(['i', 'j', 'b', 'l', 'w', 'h', 'v', 'g', 'gw', 'e', 'pl']), LOOSE = ['t', 'c', 'o', 'u', 'p', 'z', 's', 'x', 'f'], dm = v => round(v * 10) / 10;
 if (fs.existsSync(dir + '/plain')) throw new Error('these data are baked already');
 
 /* ---- tiles ---- */
 const files = Object.fromEntries(fs.readdirSync(dir).filter(f => /^r\d.*json$/.test(f)).map(f => [f, read(f)])), tiles = new Map(Object.values(files).flat().map(t => [t.i + '_' + t.j, t])), of = new Map(), made = new Map(), heights = new Map(), left = new Map(); for (const e of all) for (const k of isJunction(e) ? tilesOfJunction(e) : tilesOfCurve(e)) if (tiles.has(k)) (of.get(k) || of.set(k, []).get(k)).push(e);
-for (const [k, t] of tiles) heights.set(k, sampler(await terrain(t))); let lost = {}, plainBytes = 0; fs.mkdirSync(dir + '/plain');
+for (const [k, t] of tiles) heights.set(k, sampler((await groundOf(t, t.i, t.j)).top)); let lost = {}, plainBytes = 0; fs.mkdirSync(dir + '/plain');
 for (const [k, l] of of) {
   const t = tiles.get(k), ox = t.i * T - R, oz = t.j * T - R, near = [-1, 0, 1].flatMap(a => [-1, 0, 1].map(b => a || b ? tiles.get(`${t.i + a}_${t.j + b}`) : null)).filter(Boolean), h = heights.get(k);
   /* crossings and fences carry their numbers through, so that the base can follow */
